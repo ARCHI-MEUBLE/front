@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
-import { Rows3, Columns3, Archive, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
+import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
 import { getChildRatios } from '@/lib/configurator/zoneStats';
 import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
+import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
-// propre sélecteur à l'étape Finitions, voir HandleSelector)
+// propre sélecteur à l'étape Poignées, voir HandleSelector)
 export type ZoneControlSection = 'division' | 'facades' | 'storage' | 'accessories';
 
 export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'storage', 'accessories', 'division'];
@@ -32,6 +33,7 @@ interface ZoneControlsProps {
   onToggleDressing?: (zoneId: string) => void;
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
+  onSetNicheOffset?: (zoneId: string, offsetMm: number | undefined) => void;
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
   depthMm?: number; // Profondeur du meuble en mm
@@ -62,6 +64,10 @@ export function SelectedZoneDimensions({
   const stepMm = 10;
   const [widthInput, setWidthInput] = useState(widthMm.toString());
   const [heightInput, setHeightInput] = useState(heightMm.toString());
+
+  // Le plan 2D éclaire la cote réglée dans la case sélectionnée : au survol du champ ou pendant la saisie
+  useEffect(() => () => setActiveDimension(null), []);
+  const dimensionFocus = (axis: 'width' | 'height') => dimensionFieldHandlers({ scope: 'zone', axis });
 
   // Sync inputs when props change
   useEffect(() => {
@@ -128,7 +134,7 @@ export function SelectedZoneDimensions({
         </>
       )}
       {/* Largeur */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2" {...dimensionFocus('width')}>
         <Columns3 className="h-4 w-4 text-black/65" />
         <span className="text-sm text-black/65">Largeur:</span>
         {canAdjustWidth && onSetWidth ? (
@@ -171,7 +177,7 @@ export function SelectedZoneDimensions({
       <div className="h-6 w-px bg-black/10" />
 
       {/* Hauteur */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2" {...dimensionFocus('height')}>
         <Rows3 className="h-4 w-4 text-black/65" />
         <span className="text-sm text-black/65">Hauteur:</span>
         {canAdjustHeight && onSetHeight ? (
@@ -428,6 +434,7 @@ const DOOR_OPTIONS = [
   { id: 'door' as ZoneContent, icon: DoorClosed, label: 'Porte gauche', desc: 'Une seule porte' },
   { id: 'door_right' as ZoneContent, icon: DoorClosed, label: 'Porte droite', desc: 'Une seule porte' },
   { id: 'door_double' as ZoneContent, icon: DoorClosed, label: 'Double porte', desc: 'Deux portes' },
+  { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' },
   { id: 'push_door' as ZoneContent, icon: Hand, label: 'Porte Push', desc: 'Sans poignée', needsSideChoice: true, dialogType: 'push' as const },
 ];
 
@@ -446,6 +453,7 @@ export default function ZoneControls({
   onToggleDressing,
   onApplyNoBack,
   onGroupZones,
+  onSetNicheOffset,
   zoneHeightMm,
   zoneWidthMm,
   depthMm,
@@ -688,6 +696,16 @@ export default function ZoneControls({
               Tiroirs, niches & rangements
             </SectionLabel>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <OptionTile
+                icon={Minus}
+                label="Aucune"
+                desc="Compartiment ouvert"
+                active={(selectedZone.content ?? 'empty') === 'empty' && !selectedZone.noBack}
+                onClick={() => {
+                  setDoorSideDialog({ isOpen: false, doorType: null });
+                  onSetContent(selectedZone.id, 'empty');
+                }}
+              />
               {STORAGE_OPTIONS.map(({ id, icon, label, desc }) => (
                 <OptionTile
                   key={id}
@@ -705,10 +723,42 @@ export default function ZoneControls({
             </div>
 
             {selectedZone.content === 'niche' && (
-              <div className="mt-3">
+              <div className="mt-3 space-y-3">
                 <InfoNote>
                   Donnez-lui sa couleur à l&apos;étape Matières & couleurs : cliquez sur la niche, puis choisissez une teinte.
                 </InfoNote>
+
+                {onSetNicheOffset && (() => {
+                  const maxOffsetMm = Math.max(10, Math.round((depth * 0.3) / 10) * 10);
+                  const offsetMm = selectedZone.nicheOffset ?? 0;
+                  const clampedOffsetMm = Math.min(maxOffsetMm, Math.max(-maxOffsetMm, offsetMm));
+                  const niveauLabel =
+                    clampedOffsetMm < 0 ? 'Niche encastrée' : clampedOffsetMm > 0 ? 'Niche débordante' : 'Niche affleurante';
+                  return (
+                    <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-medium text-black">{niveauLabel}</span>
+                        <span className="font-mono text-sm text-black/65">
+                          {clampedOffsetMm > 0 ? '+' : ''}{clampedOffsetMm} mm
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-maxOffsetMm}
+                        max={maxOffsetMm}
+                        step={5}
+                        value={clampedOffsetMm}
+                        onChange={(e) => onSetNicheOffset(selectedZone.id, Number(e.target.value) || undefined)}
+                        className="mt-2 w-full"
+                      />
+                      <div className="mt-1 flex items-center justify-between text-xs text-black/50">
+                        <span>Encastrée</span>
+                        <span>Affleurante</span>
+                        <span>Débordante</span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>

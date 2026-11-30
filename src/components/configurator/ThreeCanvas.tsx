@@ -10,6 +10,8 @@ import { getSafeColor, getHingeYPositions } from './scene/utils';
 import { TexturedMaterial } from './scene/TexturedMaterial';
 import { PanelSegmentHitbox, StructuralPanel, DoorHinge } from './scene/StructuralElements';
 import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor } from './scene/AnimatedDoors';
+import { SlidingDoor } from './scene/SlidingDoors';
+import { SLIDING_DOOR } from '@/lib/configurator/slidingDoor';
 import { AnimatedPushDrawer, AnimatedDrawer } from './scene/AnimatedDrawers';
 import { BackPanelWithOpenings } from './scene/BackPanel';
 import { NicheLining } from './scene/Niche';
@@ -24,10 +26,12 @@ import { CameraRig, type CameraApi } from './scene/CameraRig';
 import { CameraToolbar } from './scene/CameraToolbar';
 import { createDoubleClickDetector, isRealClick } from './scene/pointer';
 import { DividerHandles, type DividerChange } from './scene/DividerHandles';
-import { getFurnitureBox, getFurnitureLayout, getZoneBox, unionBoxes, type Box } from '@/lib/configurator/zoneBounds';
+import { getFurnitureBox, getFurnitureLayout, getZoneBox, unionBoxes, type Box, type Vec3 } from '@/lib/configurator/zoneBounds';
 import { getZoneFacade } from '@/lib/configurator/zoneStats';
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
+import { RoundedCorner } from './scene/RoundedCorner';
+import { roundedFootPositions, roundedPlinthProfile, type RoundedSide } from './scene/roundedBase';
 import {
     DEFAULT_HANDLE_DEFAULTS,
     defaultHandleModel,
@@ -41,6 +45,14 @@ export type { ThreeCanvasHandle };
 
 // Référence stable : sans modèles fournis, la scène n'est pas recalculée à chaque rendu
 const NO_HANDLE_MODELS: HandleModel[] = [];
+
+// Derrière une porte coulissante, l'avant du meuble est pris par ses vantaux et son rail : ce qui est dedans recule
+const SLIDING_DOOR_RECESS = SLIDING_DOOR.depthMm / 1000;
+const slidingRecessOf = (door: string | null | undefined) => (door === 'sliding_door' ? SLIDING_DOOR_RECESS : 0);
+
+// Façades d'une feuille dessinées comme une porte
+const LEAF_DOORS = ['door', 'door_right', 'door_double', 'sliding_door', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right'];
+const isLeafDoor = (content: string | undefined) => !!content && LEAF_DOORS.includes(content);
 
 interface ThreeViewerProps {
     width: number;
@@ -75,6 +87,16 @@ interface ThreeViewerProps {
     doorSide?: 'left' | 'right';
     useMultiColor?: boolean;
     mountingStyle?: 'applique' | 'encastre';
+    // Bords avant arrondis, pleine hauteur (voir char=="Z" côté back) : réduit la largeur utile du
+    // meuble du côté concerné pour laisser la place au caisson arrondi, indépendamment l'un de
+    // l'autre. *Width (mm) = de combien il dépasse la planche latérale ("largeur"). *Depth (mm) =
+    // profondeur, côté arrière, de la partie courbe ("profondeur de l'arrondi").
+    roundedLeft?: boolean;
+    roundedLeftWidth?: number;
+    roundedLeftDepth?: number;
+    roundedRight?: boolean;
+    roundedRightWidth?: number;
+    roundedRightDepth?: number;
     onCaptureReady?: (captureFunction: () => string | null) => void;
     // Fourni : les cloisons et étagères portent une poignée qu'on fait glisser, comme dans le plan 2D
     onResizeDivider?: (zoneId: string, ratios: number[]) => void;
@@ -96,6 +118,12 @@ export function Furniture({
                        doorSide = 'left',
                        useMultiColor = false,
                        mountingStyle = 'applique',
+                       roundedLeft = false,
+                       roundedLeftWidth = 60,
+                       roundedLeftDepth = 60,
+                       roundedRight = false,
+                       roundedRightWidth = 60,
+                       roundedRightDepth = 60,
                        selectedZoneIds = [],
                        selectionTint = true,
                        neighborZoneIds = [],
@@ -113,7 +141,7 @@ export function Furniture({
         if (rootZone) {
             const newOpenStates: Record<string, boolean> = {};
             const applyOpenState = (zone: Zone) => {
-                const hasLeafFacade = zone.type === 'leaf' && (zone.content === 'drawer' || zone.content === 'push_drawer' || zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double' || zone.content === 'push_door' || zone.content === 'push_door_right' || zone.content === 'mirror_door' || zone.content === 'mirror_door_right');
+                const hasLeafFacade = zone.type === 'leaf' && (zone.content === 'drawer' || zone.content === 'push_drawer' || isLeafDoor(zone.content));
                 const hasGroupDoor = !!zone.doorContent && zone.doorContent !== 'empty';
                 if (hasLeafFacade || hasGroupDoor) {
                     newOpenStates[zone.id] = doorsOpen || false;
@@ -133,9 +161,21 @@ export function Furniture({
             [id]: !prev[id]
         }));
     }, []);
-    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle), [width, height, depth, hasSocle]);
-    const { w, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess } = useMemo(() => {
-        const { width: w, depth: d, sideHeight, yOffset, thickness } = layout;
+    const leftExtensionMm = roundedLeft ? roundedLeftWidth : 0;
+    const rightExtensionMm = roundedRight ? roundedRightWidth : 0;
+    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm]);
+    const { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess } = useMemo(() => {
+        // "w" (utilisée partout ensuite pour poser portes/cloisons/planches latérales) est déjà
+        // réduite des bords arrondis par getFurnitureLayout ; "declaredW" reste la taille totale du
+        // meuble, pour poser les caissons arrondis à l'extérieur d'elle — même logique que le
+        // retrait g/d côté Python (char=="Z"). Si un seul côté est arrondi, l'intérieur n'est plus
+        // centré dans l'enveloppe déclarée : "offsetX" recentre tout le reste du meuble (posé de
+        // façon symétrique autour de x=0 par le code existant) pour que le côté NON arrondi reste
+        // flush avec son bord déclaré, et que seul le côté arrondi recule de sa largeur voulue.
+        const { width: w, declaredWidth: declaredW, depth: d, sideHeight, yOffset, thickness } = layout;
+        const radiusLeft = leftExtensionMm / 1000;
+        const radiusRight = rightExtensionMm / 1000;
+        const offsetX = (radiusLeft - radiusRight) / 2;
         const h = (height || 730) / 1000;
         // Le fond n'est pas flush contre l'arrière réelle du meuble : il glisse dans une rainure
         // des plaques latérales, en retrait de cette distance (même valeur que RAINURE_FOND_MM
@@ -154,8 +194,8 @@ export function Furniture({
         const mountingOffset = mountingStyle === 'encastre' ? -0.004 - 0.023 : 0;
         const doorOverlap = mountingStyle === 'encastre' ? 0 : thickness;
         const doorRecess = 0;
-        return { w, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess };
-    }, [layout, height, mountingStyle]);
+        return { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess };
+    }, [layout, leftExtensionMm, rightExtensionMm, height, mountingStyle]);
 
     // Une division verticale à la racine est un caisson (double planche : chaque caisson a sa
     // propre paroi, comme en Python) — elle consomme donc 2x l'épaisseur, pas 1x comme une
@@ -299,7 +339,7 @@ export function Furniture({
         if (!rootZone) return false;
 
         const checkZone = (zone: Zone): boolean => {
-            if (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double' || zone.content === 'push_door' || zone.content === 'push_door_right' || zone.content === 'mirror_door' || zone.content === 'mirror_door_right')) {
+            if (zone.type === 'leaf' && isLeafDoor(zone.content)) {
                 return true;
             }
             if (zone.children) {
@@ -376,7 +416,14 @@ export function Furniture({
         segmentIndex: number;
         behindDoor?: boolean;
         isCaisson?: boolean;
+        // Recul (m) derrière une porte coulissante : ses vantaux et son rail occupent l'avant
+        frontRecess?: number;
     }
+
+    // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte (doorRecess, nul
+    // pour l'instant)
+    const separatorRecess = (segment: SeparatorSegment) =>
+        Math.max(segment.frontRecess ?? 0, segment.behindDoor ? doorRecess : 0);
 
     const panelSegments = useMemo(() => {
         const topSegments: PanelSegment[] = [];
@@ -500,6 +547,7 @@ export function Furniture({
             path: string;
             behindDoor: boolean;
             isCaisson?: boolean;
+            frontRecess: number;
         }
 
         const collectSeparators = (
@@ -509,7 +557,8 @@ export function Furniture({
             width: number,
             height: number,
             path: string = '',
-            hasDoorAbove: boolean = false
+            hasDoorAbove: boolean = false,
+            recessAbove: number = 0
         ): SeparatorInfo[] => {
             const separators: SeparatorInfo[] = [];
 
@@ -528,7 +577,8 @@ export function Furniture({
                     width,
                     height,
                     `${path}c0-`,
-                    childHasDoor
+                    childHasDoor,
+                    Math.max(recessAbove, slidingRecessOf(zoneDoor))
                 );
                 separators.push(...childSeparators);
                 return separators;
@@ -536,6 +586,7 @@ export function Furniture({
 
             const zoneDoor = zone.doorContent || zone.content;
             const currentHasDoor = hasDoorAbove || !!(zoneDoor && typeof zoneDoor === 'string' && zoneDoor.includes('door'));
+            const currentRecess = Math.max(recessAbove, slidingRecessOf(zoneDoor));
 
             if (zone.type === 'vertical') {
                 const sepThickness = separatorThickness(zone);
@@ -565,7 +616,8 @@ export function Furniture({
                             orientation: 'vertical',
                             path: `${path}v${i}`,
                             behindDoor: currentHasDoor,
-                            isCaisson
+                            isCaisson,
+                            frontRecess: currentRecess
                         });
                     }
 
@@ -576,7 +628,8 @@ export function Furniture({
                         colWidth,
                         height,
                         `${path}c${i}-`,
-                        currentHasDoor
+                        currentHasDoor,
+                        currentRecess
                     );
                     separators.push(...childSeparators);
 
@@ -611,7 +664,8 @@ export function Furniture({
                             height: thickness,
                             orientation: 'horizontal',
                             path: `${path}h${i}`,
-                            behindDoor: currentHasDoor
+                            behindDoor: currentHasDoor,
+                            frontRecess: currentRecess
                         });
                     }
 
@@ -622,7 +676,8 @@ export function Furniture({
                         width,
                         rowHeight,
                         `${path}r${i}-`,
-                        currentHasDoor
+                        currentHasDoor,
+                        currentRecess
                     );
                     separators.push(...childSeparators);
 
@@ -770,7 +825,8 @@ export function Furniture({
                     orientation: 'vertical',
                     segmentIndex: 0,
                     behindDoor: sep.behindDoor,
-                    isCaisson: sep.isCaisson
+                    isCaisson: sep.isCaisson,
+                    frontRecess: sep.frontRecess
                 });
             } else {
                 // Une étagère est toujours une seule pièce pleine largeur (confinée à sa zone).
@@ -782,7 +838,8 @@ export function Furniture({
                     height: sep.height,
                     orientation: 'horizontal',
                     segmentIndex: 0,
-                    behindDoor: sep.behindDoor
+                    behindDoor: sep.behindDoor,
+                    frontRecess: sep.frontRecess
                 });
             }
         });
@@ -807,7 +864,8 @@ export function Furniture({
         // rien de l'autre côté à ménager), ou la moitié de l'épaisseur du séparateur contre une
         // cloison/caisson interne (les deux portes voisines se partagent la même planche,
         // chacune n'en recouvre que sa moitié pour ne pas se chevaucher).
-        const parseZone = (zone: Zone, x: number, y: number, z: number, width: number, height: number, isAtTop: boolean = true, isAtBottom: boolean = true, hasDoorInFront: boolean = false, isAtLeft: boolean = true, isAtRight: boolean = true, topGap: number = doorOverlap, bottomGap: number = doorOverlap, leftGap: number = doorOverlap, rightGap: number = doorOverlap) => {
+        // frontRecess : recul (m) de tout ce qui est derrière une porte coulissante d'un groupe parent
+        const parseZone = (zone: Zone, x: number, y: number, z: number, width: number, height: number, isAtTop: boolean = true, isAtBottom: boolean = true, hasDoorInFront: boolean = false, isAtLeft: boolean = true, isAtRight: boolean = true, topGap: number = doorOverlap, bottomGap: number = doorOverlap, leftGap: number = doorOverlap, rightGap: number = doorOverlap, frontRecess: number = 0) => {
             const topOverlap = topGap;
             const bottomOverlap = bottomGap;
             const totalDoorOverlap = topOverlap + bottomOverlap;
@@ -881,12 +939,16 @@ export function Furniture({
                     </mesh>
                 );
 
+                // Recul du contenu de la case : derrière une porte coulissante, la sienne ou celle d'un groupe parent
+                const leafRecess = Math.max(frontRecess, slidingRecessOf(zone.doorContent), slidingRecessOf(zone.content));
+
                 if (zone.content === 'shelf') {
                     const behindDoor = hasDoorInFront || !!zone.doorContent;
 
                     // Profondeur réduite de l'épaisseur du fond pour s'arrêter juste devant lui.
-                    const baseDepth = behindDoor && doorRecess > 0 ? d - doorRecess : d;
-                    const baseZ = behindDoor && doorRecess > 0 ? z - doorRecess / 2 : z;
+                    const shelfRecess = Math.max(leafRecess, behindDoor ? doorRecess : 0);
+                    const baseDepth = d - shelfRecess;
+                    const baseZ = z - shelfRecess / 2;
                     const shelfDepth = baseDepth - backPanelThickness;
                     const shelfZ = baseZ + backPanelThickness / 2;
                     items.push(
@@ -908,13 +970,13 @@ export function Furniture({
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedDrawer
-                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009]}
+                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009 - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
                             height={height - compartmentGap + totalDoorOverlap}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
                             boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004}
+                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
                             depth={d}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
@@ -929,13 +991,13 @@ export function Furniture({
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedPushDrawer
-                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009]}
+                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009 - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
                             height={height - compartmentGap + totalDoorOverlap}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
                             boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004}
+                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
                             depth={d}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
@@ -947,15 +1009,29 @@ export function Furniture({
                     // Sans couleur choisie, l'intérieur reprend le fond du meuble en plus sombre
                     const nicheHexColor = zone.zoneColor?.hex || nicheDefaultColor(finalBackColor);
                     const nicheImageUrl = zone.zoneColor?.hex ? zone.zoneColor.imageUrl : null;
+                    // Pour l'instant la même épaisseur que les autres plaques du meuble
+                    const nicheLiningThickness = thickness;
+                    // Position par défaut = affleurante (au nu de la façade). nicheOffset (mm, signé)
+                    // décale le bord avant par rapport à cette position par défaut, en laissant le
+                    // fond fixe (collé au fond réel du meuble) : négatif = encastrée (creusée),
+                    // positif = débordante (dépasse la façade), borné à ±30% de la profondeur du
+                    // meuble (voir ZoneControls.tsx, même borne côté slider).
+                    const flushNicheDepth = d - backPanelThickness - leafRecess;
+                    const maxOffset = d * 0.3;
+                    // Derrière une porte coulissante, la niche ne peut pas déborder dans ses vantaux
+                    const offset = Math.min(leafRecess > 0 ? 0 : maxOffset, Math.max(-maxOffset, (zone.nicheOffset ?? 0) / 1000));
+                    const nicheDepth = Math.max(0.02, flushNicheDepth + offset);
+                    const nicheCenterZ = z + backPanelThickness / 2 - leafRecess / 2 + offset / 2;
                     items.push(
                         <NicheLining
                             key={`${zone.id}-niche`}
-                            position={[x, y, z + backPanelThickness / 2]}
+                            position={[x, y, nicheCenterZ]}
                             width={width}
                             height={height}
-                            depth={d - backPanelThickness}
+                            depth={nicheDepth}
                             hexColor={nicheHexColor}
                             imageUrl={nicheImageUrl}
+                            liningThickness={nicheLiningThickness}
                         />
                     );
                 }
@@ -969,9 +1045,24 @@ export function Furniture({
                     );
                 }
 
-                const doorToRender = zone.doorContent || (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double' || zone.content === 'push_door' || zone.content === 'push_door_right' || zone.content === 'mirror_door' || zone.content === 'mirror_door_right') ? zone.content : null);
+                const doorToRender = zone.doorContent || (zone.type === 'leaf' && isLeafDoor(zone.content) ? zone.content : null);
 
-                if (doorToRender && !hideFacades) {
+                if (doorToRender === 'sliding_door' && !hideFacades) {
+                    // À l'intérieur de la case, quel que soit le montage des autres façades
+                    items.push(
+                        <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)}>
+                            <SlidingDoor
+                                position={[x, y, d / 2]}
+                                width={width}
+                                height={height}
+                                hexColor={zone.zoneColor?.hex || finalDoorColor}
+                                imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
+                                handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                                isOpen={openCompartments[zone.id]}
+                            />
+                        </group>
+                    );
+                } else if (doorToRender && !hideFacades) {
                     const isDouble = doorToRender === 'door_double';
                     const isRight = doorToRender === 'door_right';
                     const isPush = doorToRender === 'push_door' || doorToRender === 'push_door_right';
@@ -1055,15 +1146,30 @@ export function Furniture({
                     items.push(
                         // Le bas de la case est déjà le dessus de l'étagère (les cases excluent les planches) :
                         // un décalage d'une demi-épaisseur faisait flotter les objets 9,5 mm au-dessus
-                        <group key={`${zone.id}-deco`} position={[x, y - height/2, z]}>
-                            <ShelfDecoration width={width} height={height} depth={d} seed={zone.id} />
+                        <group key={`${zone.id}-deco`} position={[x, y - height/2, z - leafRecess / 2]}>
+                            <ShelfDecoration width={width} height={height} depth={d - leafRecess} seed={zone.id} />
                         </group>
                     );
                 }
             }
 
             const groupDoor = zone.doorContent || (zone.children && zone.children.length > 0 ? zone.content : null);
-            if (zone.children && zone.children.length > 0 && groupDoor && groupDoor.includes('door') && groupDoor !== 'empty' && !hideFacades) {
+            if (zone.children && zone.children.length > 0 && groupDoor === 'sliding_door' && !hideFacades) {
+                // Porte coulissante du groupe : dans l'ouverture entre les planches qui l'entourent, rail dans celles-ci
+                items.push(
+                    <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)}>
+                        <SlidingDoor
+                            position={[x, y, d / 2]}
+                            width={width}
+                            height={height}
+                            hexColor={zone.zoneColor?.hex || finalDoorColor}
+                            imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
+                            handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                            isOpen={openCompartments[zone.id]}
+                        />
+                    </group>
+                );
+            } else if (zone.children && zone.children.length > 0 && groupDoor && groupDoor.includes('door') && groupDoor !== 'empty' && !hideFacades) {
                 const doorToRender = groupDoor;
                 const isDouble = doorToRender === 'door_double';
                 const isRight = doorToRender === 'door_right';
@@ -1138,6 +1244,7 @@ export function Furniture({
             if (zone.children && zone.children.length > 0) {
                 const zoneDoorContent = zone.doorContent || zone.content;
                 const zoneHasDoor = hasDoorInFront || !!(zoneDoorContent && typeof zoneDoorContent === 'string' && zoneDoorContent.includes('door'));
+                const childRecess = Math.max(frontRecess, slidingRecessOf(zoneDoorContent));
                 let currentPos = 0;
                 zone.children.forEach((child, i) => {
                     let ratio: number;
@@ -1165,7 +1272,7 @@ export function Furniture({
                         // encastré, où aucune façade ne recouvre une planche, interne ou non.
                         const childTopGap = isFirst ? topGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
                         const childBottomGap = isLast ? bottomGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
-                        parseZone(child, x, (y + height/2) - currentPos - childHeight/2, z, width, childHeight, childIsAtTop, childIsAtBottom, zoneHasDoor, isAtLeft, isAtRight, childTopGap, childBottomGap, leftGap, rightGap);
+                        parseZone(child, x, (y + height/2) - currentPos - childHeight/2, z, width, childHeight, childIsAtTop, childIsAtBottom, zoneHasDoor, isAtLeft, isAtRight, childTopGap, childBottomGap, leftGap, rightGap, childRecess);
                         currentPos += childHeight;
                         if (i < zone.children!.length - 1) currentPos += thickness;
                     } else {
@@ -1182,7 +1289,7 @@ export function Furniture({
                         // recouvrement du tout, quelle que soit l'épaisseur du séparateur.
                         const childLeftGap = isFirst ? leftGap : (mountingStyle === 'encastre' ? 0 : sepThickness / 2);
                         const childRightGap = isLast ? rightGap : (mountingStyle === 'encastre' ? 0 : sepThickness / 2);
-                        parseZone(child, x - width/2 + currentPos + childWidth/2, y, z, childWidth, height, isAtTop, isAtBottom, zoneHasDoor, childIsAtLeft, childIsAtRight, topGap, bottomGap, childLeftGap, childRightGap);
+                        parseZone(child, x - width/2 + currentPos + childWidth/2, y, z, childWidth, height, isAtTop, isAtBottom, zoneHasDoor, childIsAtLeft, childIsAtRight, topGap, bottomGap, childLeftGap, childRightGap, childRecess);
                         currentPos += childWidth;
                         if (i < zone.children!.length - 1) currentPos += sepThickness;
                     }
@@ -1249,7 +1356,8 @@ export function Furniture({
     };
 
     return (
-        <group>
+        <>
+        <group position={[offsetX, 0, 0]}>
             {panelSegments.leftSegments.map((segment) => (
                 !deletedPanelIds.has(segment.id) && (
                     <StructuralPanel
@@ -1366,8 +1474,9 @@ export function Furniture({
                 Un caisson (segment.isCaisson) est une cloison double : 2 planches distinctes,
                 chacune de l'épaisseur normale, plutôt qu'une seule large de segment.width. */}
             {panelSegments.separatorSegments.map((segment) => {
-                const sepBaseDepth = segment.behindDoor && doorRecess > 0 ? d - doorRecess : d;
-                const sepBaseZ = segment.behindDoor && doorRecess > 0 ? -doorRecess / 2 : 0;
+                const recess = separatorRecess(segment);
+                const sepBaseDepth = d - recess;
+                const sepBaseZ = -recess / 2;
                 const sepDepth = sepBaseDepth - backPanelThickness;
                 const sepZ = sepBaseZ + backPanelThickness / 2;
                 if (deletedPanelIds.has(segment.id)) return null;
@@ -1401,8 +1510,9 @@ export function Furniture({
                 );
             })}
             {panelSegments.separatorSegments.map((segment) => {
-                const sepHitBaseDepth = segment.behindDoor && doorRecess > 0 ? d - doorRecess : d;
-                const sepHitBaseZ = segment.behindDoor && doorRecess > 0 ? -doorRecess / 2 : 0;
+                const hitRecess = separatorRecess(segment);
+                const sepHitBaseDepth = d - hitRecess;
+                const sepHitBaseZ = -hitRecess / 2;
                 const sepHitDepth = sepHitBaseDepth - backPanelThickness;
                 const sepHitZ = sepHitBaseZ + backPanelThickness / 2;
                 return <PanelSegmentHitbox
@@ -1472,7 +1582,7 @@ export function Furniture({
                     rootZone={rootZone}
                     zoneId={hoveredZoneId}
                     layout={layout}
-                    widthMm={width}
+                    widthMm={layout.width * 1000}
                     heightMm={height}
                     clickToOpen={!onSelectZone}
                 />
@@ -1481,7 +1591,7 @@ export function Furniture({
                 <DividerHandles
                     rootZone={rootZone}
                     layout={layout}
-                    widthMm={width}
+                    widthMm={layout.width * 1000}
                     heightMm={height}
                     doorsOpen={!!doorsOpen}
                     selectedZoneIds={selectedZoneIds}
@@ -1634,6 +1744,85 @@ export function Furniture({
                 </group>
             )}
         </group>
+        {roundedLeft && (
+            <RoundedSideWithBase
+                side={{ outerX: -declaredW / 2, innerX: -declaredW / 2 + radiusLeft, furnitureDepth: d, roundDepth: roundedLeftDepth / 1000 }}
+                bottomY={yOffset}
+                topY={yOffset + sideHeight}
+                base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
+                structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
+                plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}
+            />
+        )}
+        {roundedRight && (
+            <RoundedSideWithBase
+                side={{ outerX: declaredW / 2, innerX: declaredW / 2 - radiusRight, furnitureDepth: d, roundDepth: roundedRightDepth / 1000 }}
+                bottomY={yOffset}
+                topY={yOffset + sideHeight}
+                base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
+                structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
+                plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}
+            />
+        )}
+        </>
+    );
+}
+
+// Joue arrondie et ce qui la porte quand le meuble est surélevé : le même socle bois que le caisson, épousant
+// l'arrondi, ou deux pieds métal. Sans cela elle flottait à côté du caisson, à la hauteur du socle.
+function RoundedSideWithBase({
+    side,
+    bottomY,
+    topY,
+    base,
+    structure,
+    plinth,
+}: {
+    side: RoundedSide;
+    bottomY: number;
+    topY: number;
+    base: 'wood' | 'metal' | null;
+    structure: { hexColor: string; imageUrl?: string | null };
+    plinth: { hexColor: string; imageUrl?: string | null };
+}) {
+    const width = Math.abs(side.innerX - side.outerX);
+    const plinthProfile = roundedPlinthProfile(side);
+    return (
+        <>
+            <RoundedCorner
+                outerX={side.outerX}
+                innerX={side.innerX}
+                frontZ={-side.furnitureDepth / 2}
+                backZ={side.furnitureDepth / 2}
+                bottomY={bottomY}
+                topY={topY}
+                width={width}
+                depth={side.roundDepth}
+                hexColor={structure.hexColor}
+                imageUrl={structure.imageUrl}
+            />
+            {base === 'wood' && bottomY > 0 && (
+                <RoundedCorner
+                    outerX={side.outerX}
+                    innerX={side.innerX}
+                    frontZ={plinthProfile.wallZ}
+                    backZ={plinthProfile.frontZ}
+                    bottomY={0}
+                    topY={bottomY}
+                    width={width}
+                    depth={plinthProfile.roundDepth}
+                    hexColor={plinth.hexColor}
+                    imageUrl={plinth.imageUrl}
+                />
+            )}
+            {base === 'metal' && bottomY > 0 &&
+                roundedFootPositions(side).map(([x, z]) => (
+                    <mesh key={`${x}-${z}`} position={[x, bottomY / 2, z]} castShadow>
+                        <boxGeometry args={[0.03, bottomY, 0.03]} />
+                        <meshStandardMaterial color="#1a1a1a" roughness={0.3} metalness={0.8} />
+                    </mesh>
+                ))}
+        </>
     );
 }
 
@@ -1658,7 +1847,7 @@ function NavigationHint() {
 }
 
 const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref) => {
-    const { onSelectZone, rootZone, selectedZoneIds, width, height, depth, hasSocle, onResizeDivider, roomScene = 'neutral', roomLightsOn = false } = props;
+    const { onSelectZone, rootZone, selectedZoneIds, width, height, depth, hasSocle, roundedLeft, roundedLeftWidth = 60, roundedRight, roundedRightWidth = 60, onResizeDivider, roomScene = 'neutral', roomLightsOn = false } = props;
     // Interrupteur de la pièce : sans objet dans le studio neutre. Le soir, la lumière du jour baisse pour
     // que les lampes se voient.
     const roomLights = roomScene === 'neutral' ? null : roomLightsOn;
@@ -1710,12 +1899,19 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
     };
 
     // Ce que la caméra doit cadrer : le meuble entier, ou les zones sélectionnées
-    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle), [width, height, depth, hasSocle]);
+    const leftExtensionMm = roundedLeft ? roundedLeftWidth : 0;
+    const rightExtensionMm = roundedRight ? roundedRightWidth : 0;
+    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm]);
     const furnitureBox = useMemo(() => getFurnitureBox(layout), [layout]);
+    // Quand un seul côté est arrondi, getZoneBox (symétrique autour de x=0 par construction) ne
+    // correspond plus à la scène réelle, décalée pour garder le côté non arrondi flush avec son
+    // bord déclaré (voir "offsetX" dans Furniture ci-dessus, même formule).
+    const selectionOffsetX = useMemo(() => (leftExtensionMm - rightExtensionMm) / 2000, [leftExtensionMm, rightExtensionMm]);
     const selectionBox = useMemo(() => {
         if (!rootZone || !selectedZoneIds?.length) return null;
-        return unionBoxes(selectedZoneIds.map((id) => getZoneBox(rootZone, id, layout)).filter((box): box is Box => !!box));
-    }, [rootZone, selectedZoneIds, layout]);
+        const box = unionBoxes(selectedZoneIds.map((id) => getZoneBox(rootZone, id, layout)).filter((box): box is Box => !!box));
+        return box ? { ...box, center: [box.center[0] + selectionOffsetX, box.center[1], box.center[2]] as Vec3 } : null;
+    }, [rootZone, selectedZoneIds, layout, selectionOffsetX]);
 
     return (
         <div
@@ -1765,9 +1961,11 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
 
                 <Suspense fallback={null}>
                     <RoomLightsContext.Provider value={roomLights}>
+                        {/* Largeur déclarée (bords arrondis compris) : layout.width n'est que l'intérieur, entre
+                            les arrondis, et le décor rangé à côté entrait dans les joues arrondies */}
                         <Room
                             scene={roomScene}
-                            furnitureWidth={layout.width}
+                            furnitureWidth={layout.declaredWidth}
                             furnitureDepth={layout.depth}
                             furnitureHeight={layout.sideHeight + layout.yOffset}
                         />
