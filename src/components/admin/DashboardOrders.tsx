@@ -23,6 +23,8 @@ import {
 import PaymentLinkModal from '@/components/admin/PaymentLinkModal';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
 import { OrderInvoicesCard } from '@/components/admin/OrderInvoicesCard';
+import { OrderEmailsCard } from '@/components/admin/OrderEmailsCard';
+import { OrderFromRequestDialog } from '@/components/admin/OrderFromRequestDialog';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -414,6 +416,14 @@ export function DashboardOrders() {
         <Card>
         <CardHeader>
           <CardTitle>Filtrer par statut</CardTitle>
+          <CardAction>
+            <OrderFromRequestDialog
+              onCreated={(orderId) => {
+                loadOrders();
+                loadOrderDetails(String(orderId));
+              }}
+            />
+          </CardAction>
         </CardHeader>
         <CardContent>
           <Tabs value={filterStatus} onValueChange={setFilterStatus}>
@@ -617,6 +627,8 @@ export function DashboardOrders() {
                     selectedOrder.deposit_payment_status === 'paid'
                   }
                 />
+
+                <OrderEmailsCard email={selectedOrder.customer?.email ?? selectedOrder.customer_email} />
 
                 {/* Status Change */}
                 <Card>

@@ -118,7 +118,18 @@ export default function PaymentLinkModal({
         throw new Error(data.error || 'Erreur lors de la génération du lien');
       }
 
-      toast.success('Lien de paiement généré avec succès !');
+      // L'e-mail au client peut échouer alors que le lien existe : on le dit, pour l'envoyer autrement (copier le lien)
+      const link = data.data ?? {};
+      if (link.email_sent === true) {
+        toast.success(`Lien généré et envoyé par e-mail à ${link.email_to}`);
+      } else {
+        toast.error(
+          link.email_to
+            ? `Lien généré, mais l'e-mail à ${link.email_to} n'est PAS parti : copiez le lien et envoyez-le au client.`
+            : "Lien généré, mais le client n'a pas d'adresse e-mail : copiez le lien et envoyez-le-lui.",
+          { duration: 10000 }
+        );
+      }
       setShowCreateForm(false);
       await loadExistingLinks(); // Recharger la liste
     } catch (err: any) {
