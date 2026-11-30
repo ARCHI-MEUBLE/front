@@ -1,0 +1,363 @@
+// Fiche texte d'un meuble commandé, à copier dans l'admin pour la donner à une IA (ou à un menuisier) : tout ce que
+// contient la configuration enregistrée (config_data), rédigé en clair, cotes en millimètres.
+
+import { PANEL_META, ZONE_CONTENT_META, stringToPanelId, type Zone, type ZoneContent } from '@/components/configurator/ZoneEditor/types';
+import { displayColorName, displayMaterialName } from '@/lib/displayNames';
+import { formatPrice } from '@/lib/format';
+import {
+  HANDLE_ORIENTATION_LABELS,
+  HANDLE_SHAPE_LABELS,
+  LEGACY_HANDLE_LABELS,
+  defaultHandleModel,
+  handleFacadeKind,
+  hasSlidingDoor,
+  listHandleFacades,
+  parseHandleDefaults,
+  resolveZoneHandle,
+  shapeHasOrientation,
+  type HandleDefaults,
+  type HandleFacadeKind,
+  type HandleModel,
+  type ResolvedHandle,
+} from './handles';
+import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
+import { computeZoneStats, getChildRatios, isPushContent, listLeafZones } from './zoneStats';
+
+export interface FurnitureSpecInput {
+  // config_data de la ligne de commande : objet, ou texte JSON (parfois encodé deux fois)
+  configData: unknown;
+  name?: string | null;
+  orderNumber?: string | null;
+  configurationId?: number | null;
+  quantity?: number | null;
+  unitPrice?: number | string | null;
+  // Code de fabrication (texte de génération)
+  prompt?: string | null;
+  // Modèles de poignées connus (actifs d'abord, comme le configurateur : le premier sert quand le meuble n'en a pas choisi)
+  handleModels?: HandleModel[];
+  // Noms des teintes par identifiant (échantillons de l'admin)
+  colorNames?: ReadonlyMap<number, string>;
+}
+
+type Json = Record<string, unknown>;
+
+const THICKNESS_MM = Math.round(PANEL_THICKNESS_M * 1000);
+const PLINTH_MM = Math.round(PLINTH_HEIGHT_M * 1000);
+
+const SOCLE_LABELS: Record<string, string> = {
+  none: 'aucun, le meuble est posé au sol',
+  wood: `caisson bois (plinthe) de ${PLINTH_MM} mm de haut`,
+  metal: `pieds métal de ${PLINTH_MM} mm de haut`,
+};
+
+const COMPONENT_LABELS: Array<[string, string]> = [
+  ['structure', 'Structure (côtés, dessus, dessous)'],
+  ['doors', 'Portes'],
+  ['drawers', 'Façades de tiroirs'],
+  ['shelves', 'Étagères et séparations'],
+  ['back', 'Fond'],
+  ['base', 'Socle'],
+];
+
+function parseObject(value: unknown): Json | null {
+  let current = value;
+  // Deux passes : certaines lignes de commande gardent un JSON encodé dans un texte JSON
+  for (let i = 0; i < 2 && typeof current === 'string'; i++) {
+    try {
+      current = JSON.parse(current);
+    } catch {
+      return null;
+    }
+  }
+  return current && typeof current === 'object' && !Array.isArray(current) ? (current as Json) : null;
+}
+
+function obj(value: unknown): Json {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+}
+
+function num(value: unknown): number | null {
+  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function mm(value: number): string {
+  return `${Math.round(value)} mm`;
+}
+
+function percent(value: number): string {
+  return `${String(Math.round(value * 10) / 10).replace('.', ',')} %`;
+}
+
+// Texte brut à coller ailleurs : espaces ordinaires plutôt que les espaces insécables d'Intl (« 1 060 € »)
+function price(value: number): string {
+  return formatPrice(value).replace(/[  ]/g, ' ');
+}
+
+function isZone(value: unknown): value is Zone {
+  const zone = obj(value);
+  return typeof zone.id === 'string' && (zone.type === 'leaf' || zone.type === 'horizontal' || zone.type === 'vertical');
+}
+
+function contentLabel(content: ZoneContent | undefined): string {
+  if (!content || content === 'empty') return 'Vide (espace libre)';
+  return ZONE_CONTENT_META[content]?.label ?? content;
+}
+
+// « Chêne naturel (#D8C7A1) » : nom de la teinte si on le connaît, toujours son code couleur
+function colorText(colorId: unknown, hex: unknown, colorNames: ReadonlyMap<number, string> | undefined, fallbackName?: string | null): string {
+  const id = num(colorId);
+  const name = (id !== null ? colorNames?.get(id) : undefined) ?? (fallbackName ? displayColorName(fallbackName) : null);
+  const code = text(hex);
+  if (name && code) return `${name} (${code})`;
+  return name ?? code ?? 'non précisée';
+}
+
+function modelText(model: HandleModel): string {
+  const details = [
+    HANDLE_SHAPE_LABELS[model.shape] ?? model.shape,
+    model.length_mm ? `longueur ${model.length_mm} mm` : null,
+    model.center_distance_mm ? `entraxe des vis ${model.center_distance_mm} mm` : null,
+    model.width_mm ? `largeur ${model.width_mm} mm` : null,
+    model.projection_mm ? `saillie ${model.projection_mm} mm` : null,
+    text(model.finish_hex) ? `finition ${model.finish_hex}` : null,
+  ].filter(Boolean);
+  return `${model.name} (${details.join(', ')})`;
+}
+
+function resolvedHandleText(resolved: ResolvedHandle, zone: Zone): string {
+  if (resolved.legacyType) {
+    return `${LEGACY_HANDLE_LABELS[resolved.legacyType]} (ancien type de poignée, sans modèle)`;
+  }
+  if (!resolved.model) {
+    return hasSlidingDoor(zone) ? 'aucune, les vantaux se tirent par leur tranche' : 'poignée standard (aucun modèle enregistré)';
+  }
+  const orientation = shapeHasOrientation(resolved.model.shape)
+    ? `, posée ${HANDLE_ORIENTATION_LABELS[resolved.orientation].toLowerCase()}`
+    : '';
+  return `${modelText(resolved.model)}${orientation}`;
+}
+
+interface TreeContext {
+  root: Zone;
+  usableWidth: number;
+  height: number;
+  hasSocle: boolean;
+  leafNumbers: Map<string, number>;
+  models: HandleModel[];
+  defaults: HandleDefaults;
+  colorNames?: ReadonlyMap<number, string>;
+}
+
+// Façade portée par la zone (porte, tiroir), sa poignée si elle a son propre choix, et sa couleur propre
+function facadeNotes(zone: Zone, ctx: TreeContext): string[] {
+  const notes: string[] = [];
+  const kind: HandleFacadeKind | null = handleFacadeKind(zone);
+  const facade = zone.type === 'leaf' ? (zone.content && zone.content !== 'empty' ? zone.content : undefined) : zone.doorContent;
+
+  if (kind) {
+    const resolved = resolveZoneHandle(zone, kind, ctx.models, ctx.defaults);
+    if (resolved.customized || hasSlidingDoor(zone)) notes.push(`poignée propre : ${resolvedHandleText(resolved, zone)}`);
+  } else if (isPushContent(facade) || isPushContent(zone.doorContent)) {
+    notes.push('sans poignée, ouverture par pression (push-to-open)');
+  }
+  if (zone.zoneColor?.hex || zone.zoneColor?.colorId) {
+    notes.push(`couleur propre : ${colorText(zone.zoneColor.colorId, zone.zoneColor.hex, ctx.colorNames)}`);
+  }
+  return notes;
+}
+
+function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number, lines: string[]) {
+  const indent = '  '.repeat(depth);
+  const size = getZoneInteriorSizeMm(ctx.root, zone.id, ctx.usableWidth, ctx.height, ctx.hasSocle);
+  const sizeText = size ? `${mm(size.width)} de large × ${mm(size.height)} de haut (intérieur)` : null;
+  const children = zone.children ?? [];
+
+  if (zone.type === 'leaf' || children.length === 0) {
+    const number = ctx.leafNumbers.get(zone.id);
+    const parts = [contentLabel(zone.content)];
+    if (sizeText) parts.push(sizeText);
+    if (zone.type === 'leaf' && zone.doorContent && zone.doorContent !== 'empty') parts.push(`porte posée devant : ${contentLabel(zone.doorContent)}`);
+    if (zone.hasDressing && zone.content !== 'dressing') parts.push('tringle de penderie');
+    if (zone.hasLight) parts.push('éclairage LED');
+    if (zone.hasCableHole) parts.push('passe-câble');
+    if (zone.isOpenSpace) parts.push('espace ouvert : ni fond ni dessus, le mur reste visible');
+    else if (zone.noBack) parts.push('sans fond');
+    const offset = num(zone.nicheOffset);
+    if (zone.content === 'niche' && offset) {
+      parts.push(`niche ${offset < 0 ? 'en retrait' : 'en saillie'} de ${Math.abs(Math.round(offset))} mm par rapport aux façades`);
+    }
+    parts.push(...facadeNotes(zone, ctx));
+    lines.push(`${indent}- ${label}${number ? ` · compartiment ${number}` : ''} : ${parts.join(' ; ')}`);
+    return;
+  }
+
+  const rows = zone.type === 'horizontal';
+  const ratios = getChildRatios(zone);
+  const parts = [
+    `${children.length} ${rows ? 'niveaux superposés, de haut en bas' : 'colonnes côte à côte, de gauche à droite'}`,
+    `proportions ${ratios.map(percent).join(' / ')}`,
+  ];
+  if (sizeText) parts.unshift(sizeText);
+  if (zone.doorContent && zone.doorContent !== 'empty') parts.push(`façade sur tout ce groupe : ${contentLabel(zone.doorContent)}`);
+  parts.push(...facadeNotes(zone, ctx));
+  lines.push(`${indent}- ${label} : ${parts.join(' ; ')}`);
+
+  children.forEach((child, index) => {
+    describeZone(child, ctx, `${rows ? 'Niveau' : 'Colonne'} ${index + 1}`, depth + 1, lines);
+  });
+}
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count > 1 ? pluralForm : singular}`;
+}
+
+// Panneaux extérieurs retirés (« panel-left-0 », « panel-back-c1- »…), regroupés par type
+function removedPanels(value: unknown): string | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const id of value) {
+    if (typeof id !== 'string') continue;
+    const panel = stringToPanelId(id);
+    const label = panel ? PANEL_META[panel.type].label : id;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  if (counts.size === 0) return null;
+  return Array.from(counts, ([label, count]) => (count > 1 ? `${label} (${count} morceaux)` : label)).join(', ');
+}
+
+export function buildFurnitureSpec(input: FurnitureSpecInput): string {
+  const config = parseObject(input.configData);
+  const lines: string[] = [];
+  const title = text(input.name) ?? text(config?.name) ?? 'Meuble sur mesure';
+
+  lines.push(`FICHE TECHNIQUE — ${title}`);
+  lines.push(
+    "Meuble sur mesure commandé chez ArchiMeuble, conçu dans son configurateur en ligne. Toutes les cotes sont en millimètres ; " +
+      `les panneaux font ${THICKNESS_MM} mm d'épaisseur.`
+  );
+  const reference = [
+    text(input.orderNumber) ? `Commande ${input.orderNumber}` : null,
+    input.configurationId ? `configuration n° ${input.configurationId}` : null,
+    num(input.quantity) ? `quantité ${num(input.quantity)}` : null,
+    num(input.unitPrice) !== null ? `prix unitaire ${price(num(input.unitPrice)!)}` : null,
+  ].filter(Boolean);
+  if (reference.length > 0) lines.push(reference.join(' · '));
+
+  if (!config) {
+    lines.push('', "Configuration détaillée indisponible pour ce meuble : seul le code de fabrication ci-dessous est connu.");
+    if (text(input.prompt)) lines.push('', 'CODE DE FABRICATION', input.prompt!.trim());
+    return lines.join('\n');
+  }
+
+  const dimensions = obj(config.dimensions);
+  const styling = obj(config.styling);
+  const features = obj(config.features);
+  const width = num(dimensions.width);
+  const depth = num(dimensions.depth);
+  const height = num(dimensions.height);
+  const socle = text(styling.socle) ?? 'none';
+  const hasSocle = socle !== 'none';
+
+  // Dimensions et structure
+  lines.push('', 'DIMENSIONS EXTÉRIEURES');
+  lines.push(`- Largeur : ${width !== null ? mm(width) : 'non précisée'}`);
+  lines.push(`- Profondeur : ${depth !== null ? mm(depth) : 'non précisée'}`);
+  lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${hasSocle ? ', socle compris' : ''}`);
+  lines.push(`- Socle : ${SOCLE_LABELS[socle] ?? socle}`);
+  lines.push(
+    `- Montage des façades : ${features.mountingStyle === 'encastre' ? 'encastré (les façades affleurent dans le cadre)' : 'en applique (les façades recouvrent le cadre)'}`
+  );
+  const leftRounded = features.roundedLeft === true;
+  const rightRounded = features.roundedRight === true;
+  if (leftRounded || rightRounded) {
+    const edge = (side: string, w: unknown, d: unknown) => `${side} ${num(w) ?? '?'} mm de large × ${num(d) ?? '?'} mm de profondeur`;
+    const edges = [
+      leftRounded ? edge('gauche', features.roundedLeftWidth, features.roundedLeftDepth) : null,
+      rightRounded ? edge('droit', features.roundedRightWidth, features.roundedRightDepth) : null,
+    ].filter(Boolean);
+    lines.push(`- Bords avant arrondis : ${edges.join(' ; ')} (compris dans la largeur)`);
+  }
+  const removed = removedPanels(config.deletedPanelIds);
+  if (removed) lines.push(`- Panneaux extérieurs retirés : ${removed}`);
+
+  // Matière et couleurs
+  const material = text(styling.materialLabel) ?? text(styling.materialKey) ?? text(styling.finish);
+  lines.push('', 'MATIÈRE ET COULEURS');
+  lines.push(`- Matière : ${material ? displayMaterialName(material) : 'non précisée'}`);
+  lines.push(`- Couleur principale : ${colorText(styling.colorId ?? styling.selectedColorId, styling.color, input.colorNames, text(styling.colorLabel))}`);
+  if (config.useMultiColor === true) {
+    const components = obj(config.componentColors);
+    for (const [key, label] of COMPONENT_LABELS) {
+      const part = obj(components[key]);
+      const own = text(part.hex) || num(part.colorId) !== null;
+      lines.push(`- ${label} : ${own ? colorText(part.colorId, part.hex, input.colorNames) : 'couleur principale'}`);
+    }
+  }
+
+  // Découpage intérieur
+  const root = isZone(config.advancedZones) ? config.advancedZones : null;
+  const models = input.handleModels ?? [];
+  const defaults = parseHandleDefaults(config.handles);
+
+  if (root) {
+    const stats = computeZoneStats(root);
+    const equipment = [
+      stats.doors > 0 && plural(stats.doors, 'porte'),
+      stats.drawers > 0 && plural(stats.drawers, 'tiroir'),
+      stats.niches > 0 && plural(stats.niches, 'niche'),
+      stats.dressings > 0 && plural(stats.dressings, 'penderie'),
+      stats.lights > 0 && `${stats.lights} éclairage${stats.lights > 1 ? 's' : ''} LED`,
+      stats.cableHoles > 0 && plural(stats.cableHoles, 'passe-câble'),
+    ].filter(Boolean);
+    lines.push('', 'ÉQUIPEMENTS');
+    lines.push(`- ${plural(stats.compartments, 'compartiment')}${equipment.length > 0 ? ` : ${equipment.join(', ')}` : ', sans équipement'}`);
+
+    // Poignées : le choix du meuble, puis celui de chaque façade qui en a un autre (dans le découpage)
+    const facades = listHandleFacades(root);
+    lines.push('', 'POIGNÉES');
+    if (facades.length === 0) {
+      lines.push('- Aucune poignée (pas de porte ni de tiroir à poignée)');
+    } else {
+      const furnitureModel = defaultHandleModel(models, defaults);
+      lines.push(`- Modèle pour tout le meuble : ${furnitureModel ? modelText(furnitureModel) : 'poignée standard (aucun modèle enregistré)'}`);
+      if (!furnitureModel || shapeHasOrientation(furnitureModel.shape)) {
+        lines.push(
+          `- Sens de pose : ${HANDLE_ORIENTATION_LABELS[defaults.doorOrientation].toLowerCase()} sur les portes, ${HANDLE_ORIENTATION_LABELS[defaults.drawerOrientation].toLowerCase()} sur les tiroirs`
+        );
+      }
+      const doorCount = facades.filter((facade) => facade.kind === 'door').length;
+      const drawerCount = facades.length - doorCount;
+      lines.push(`- ${plural(facades.length, 'façade')} à poignée : ${[doorCount && plural(doorCount, 'porte'), drawerCount && plural(drawerCount, 'tiroir')].filter(Boolean).join(', ')}`);
+      if (facades.some(({ zone, kind }) => resolveZoneHandle(zone, kind, models, defaults).customized)) {
+        lines.push('- Certaines façades ont leur propre poignée : voir « poignée propre » dans le découpage');
+      }
+    }
+
+    const usableWidth = getUsableWidthMm(
+      width ?? 0,
+      leftRounded ? num(features.roundedLeftWidth) ?? 0 : 0,
+      rightRounded ? num(features.roundedRightWidth) ?? 0 : 0
+    );
+    const leafNumbers = new Map(listLeafZones(root).map((leaf, index) => [leaf.id, index + 1]));
+    lines.push('', 'DÉCOUPAGE INTÉRIEUR');
+    lines.push(
+      "Arbre des divisions : chaque groupe se partage en niveaux (de haut en bas) ou en colonnes (de gauche à droite) selon les " +
+        `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites. Les compartiments sont numérotés comme sur le plan.`
+    );
+    describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colorNames: input.colorNames }, 'Meuble entier', 0, lines);
+  }
+
+  lines.push('', 'OPTIONS');
+  lines.push(`- Pose et montage chez le client : ${features.installation === true ? 'compris' : 'non compris (livraison seule)'}`);
+
+  if (text(input.prompt)) {
+    lines.push('', 'CODE DE FABRICATION (format interne ArchiMeuble, lu par le générateur de plans)', input.prompt!.trim());
+  }
+
+  return lines.join('\n');
+}

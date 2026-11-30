@@ -21,6 +21,7 @@ import {
   IconLoader2,
 } from '@tabler/icons-react';
 import PaymentLinkModal from '@/components/admin/PaymentLinkModal';
+import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -774,6 +775,16 @@ export function DashboardOrders() {
                             {item.prompt || 'N/A'}
                           </code>
                         </div>
+
+                        <FurnitureSpecCopy
+                          configData={item.config_data}
+                          name={item.name}
+                          orderNumber={selectedOrder.order_number}
+                          configurationId={item.configuration_id}
+                          quantity={item.quantity}
+                          unitPrice={item.price}
+                          prompt={item.prompt}
+                        />
 
                         <Button asChild variant="outline" size="sm" className="w-full">
                           <a
