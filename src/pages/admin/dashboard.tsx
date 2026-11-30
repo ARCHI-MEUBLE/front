@@ -10,6 +10,7 @@ import { DashboardCatalogue } from '@/components/admin/DashboardCatalogue';
 import { DashboardConfigs } from '@/components/admin/DashboardConfigs';
 import { DashboardOrders } from '@/components/admin/DashboardOrders';
 import DashboardPayments from '@/components/admin/DashboardPayments';
+import { DashboardInvoices } from '@/components/admin/DashboardInvoices';
 import { DashboardAppointments } from '@/components/admin/DashboardAppointments';
 import { DashboardLeads } from '@/components/admin/DashboardLeads';
 import { DashboardCalendar } from '@/components/admin/DashboardCalendar';
@@ -44,6 +45,7 @@ const sectionTitles: Record<DashboardSection, { title: string; description: stri
   configs: { title: 'Configurations clients', description: 'Configurations enregistrées par les clients' },
   orders: { title: 'Gestion des commandes', description: 'Toutes les commandes et leur statut' },
   payments: { title: 'Paiements', description: 'Historique et gestion des paiements' },
+  invoices: { title: 'Facturation', description: 'Mentions légales des factures et registre des factures émises' },
   leads: { title: 'Demandes clients', description: 'Demandes de devis et messages de contact reçus sur le site' },
   appointments: { title: 'Demandes de rendez-vous', description: 'Nouvelles demandes de rendez-vous' },
   calendar: { title: 'Calendrier', description: 'Planning des rendez-vous' },
@@ -236,6 +238,7 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'configs' && <DashboardConfigs />}
                 {selectedSection === 'orders' && <DashboardOrders />}
                 {selectedSection === 'payments' && <DashboardPayments />}
+                {selectedSection === 'invoices' && <DashboardInvoices />}
                 {selectedSection === 'leads' && <DashboardLeads />}
                 {selectedSection === 'appointments' && <DashboardAppointments />}
                 {selectedSection === 'calendar' && <DashboardCalendar />}

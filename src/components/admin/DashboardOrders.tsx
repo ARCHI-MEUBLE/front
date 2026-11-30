@@ -22,6 +22,7 @@ import {
 } from '@tabler/icons-react';
 import PaymentLinkModal from '@/components/admin/PaymentLinkModal';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
+import { OrderInvoicesCard } from '@/components/admin/OrderInvoicesCard';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -608,6 +609,14 @@ export function DashboardOrders() {
                     </div>
                   </CardContent>
                 </Card>
+
+                <OrderInvoicesCard
+                  orderId={selectedOrder.id}
+                  hasPayment={
+                    ['paid', 'partially_paid', 'refunded', 'partially_refunded'].includes(selectedOrder.payment_status) ||
+                    selectedOrder.deposit_payment_status === 'paid'
+                  }
+                />
 
                 {/* Status Change */}
                 <Card>

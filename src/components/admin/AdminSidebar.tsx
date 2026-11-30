@@ -6,6 +6,7 @@ import {
   IconFileDescription,
   IconShoppingCart,
   IconCreditCard,
+  IconReceipt,
   IconCalendar,
   IconStar,
   IconSettings,
@@ -52,6 +53,7 @@ export type DashboardSection =
   | 'configs'
   | 'orders'
   | 'payments'
+  | 'invoices'
   | 'leads'
   | 'appointments'
   | 'calendar'
@@ -100,6 +102,11 @@ const navMain = [
     id: "payments" as DashboardSection,
     title: "Paiements",
     icon: IconCreditCard,
+  },
+  {
+    id: "invoices" as DashboardSection,
+    title: "Facturation",
+    icon: IconReceipt,
   },
   {
     id: "leads" as DashboardSection,
