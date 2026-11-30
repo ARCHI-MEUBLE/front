@@ -385,3 +385,52 @@ curl -I http://localhost:3000/models/<fichier>.glb
 | Erreur d'hydratation après beaucoup de modifications | Le serveur de développement sert une version périmée : recharger la page, sinon relancer `npm run dev` |
 | La réalité augmentée ne s'ouvre pas sur Android en local | Scene Viewer exige le https : tester sur le site en ligne |
 | Base locale sans catégories ni articles | Normal : elle ne contient pas les données de production ; les créer dans l'administration |
+
+
+# Pipeline Complète
+ CONFIGURATEUR (front/src/pages/configurator/[id].tsx)
+ │  état : width/height/depth, socle, rootZone (arbre de zones), doorType/doorSide, doorsOpen,
+ │         mountingStyle, installation, finish, couleurs (unique / multi / par zone),
+ │         handleDefaults, deletedPanelIds
+ │
+ ├─(A) À CHAQUE CHANGEMENT (debounce 300 ms) → generateModel()
+ │      prompt "génération" = M1(w,d,h) + flags du template (sans P/T/D, sans S)
+ │                            + S/S2 + P2/Pg/Pd (porte globale) + buildPromptFromZoneTree()
+ │      POST /api/generate {prompt, closed, color|colors, deletedPanels?, zones?}
+ │        └ GenerateRoutes.php : regex du prompt, bornes 100–6000 mm, throttle 10/60 min
+ │            └ python/procedure_real.py <prompt> <out.glb> [--closed] [--colors] [--deleted-panels] [--zones]
+ │                 process() (parse M/E/F/V/H/P/T/S/D/c…) → planches → textures/couleurs
+ │                 → scene.export(.glb)  +  DXF (contours, alésages par diamètre)  + python/pieces/piece_general.dxf
+ │        ← {glb_url, dxf_url}  → stockés dans l'état front (glbUrl, dxfUrl)
+ │
+ ├─(B) PRIX : currentPriceOrReason() → POST /api/pricing/estimate (FurniturePriceCalculator)
+ │
+ ├─(C) PARTAGE : buildConfigPayload() → configurations/share.php (code court) → request.php (e-mail devis)
+ │
+ └─(D) « VALIDER » : buildConfigPayload() → { fullPrompt, configData }
+        prompt "sauvegarde" = M1(w,d,h)EbF + S/S2 + buildPromptFromZoneTree()   ← différent du prompt (A)
+        POST /backend/api/configurations/save.php  {prompt, config_data, glb_url, dxf_url, price, status}
+          └ ConfigurationSaveService : recalcule le prix depuis config_data (ignore le prix du front),
+            valide glb/dxf_url (/models/*.glb|dxf), INSERT configurations (status en_attente_validation),
+            mail de notification admin
+                │
+ ADMIN          ▼
+   admin/update-configuration-status → 'validee'
+   admin/configurations/price (prix ajusté + note → price_adjusted=true)
+   files/dxf?id=… → configurations.dxf_url, sinon fallback python/pieces/piece_general.dxf
+                │
+ PANIER         ▼
+   cart/index.php POST → CartRepository.addItem : refuse si status ≠ 'validee'
+   (+ échantillons, catalogue, façades ; CartShipping pour la livraison)
+                │
+ COMMANDE       ▼
+   orders/create.php → OrderCreationService.createFromCart (transaction)
+     contrôles : panier non vide, configs appartenant au client, toutes 'validee'
+     total = Σ configuration.price × qté + lignes annexes + livraison
+     INSERT orders (pending) + order_items(prompt, config_data, glb_url, qté, prix)
+     UPDATE configurations.status = 'en_commande' ; vidage du panier
+                │
+ PAIEMENT       ▼
+   Stripe PaymentIntent (complet / acompte / solde / lien de paiement)
+   webhook → PaymentConfirmationService.confirm : le montant reçu doit égaler total_amount
+     → orders.status='confirmed', payment_status, mails client + admin, facture PDF (legacy/InvoiceService)
