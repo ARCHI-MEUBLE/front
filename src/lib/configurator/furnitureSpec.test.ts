@@ -93,7 +93,7 @@ describe('buildFurnitureSpec', () => {
     const text = spec();
     expect(text).toContain('- Modèle pour tout le meuble : FLAT chromé, entraxe 128 (Barre plate, longueur 143 mm, entraxe des vis 128 mm, finition #D9DCDF)');
     expect(text).toContain('- Sens de pose : verticale sur les portes, horizontale sur les tiroirs');
-    expect(text).toContain('- 3 façades à poignée : 1 porte, 2 tiroirs');
+    expect(text).toContain('- Façades à poignée : 1 porte, 2 tiroirs');
     expect(text).toContain('poignée propre : Bouton chromé (Bouton, finition #D9DCDF)');
   });
 
@@ -122,6 +122,20 @@ describe('buildFurnitureSpec', () => {
     const text = spec(null);
     expect(text).toContain('Configuration détaillée indisponible');
     expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
+  });
+
+  it('counts both leaves of a double door covering a group', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      children: [
+        { id: 'a', type: 'leaf', content: 'drawer' },
+        { id: 'g', type: 'horizontal', doorContent: 'door_double', children: [{ id: 'g0', type: 'leaf' }, { id: 'g1', type: 'leaf' }] },
+      ],
+    };
+    const text = spec({ ...CONFIG, advancedZones: root });
+    expect(text).toContain('- Façades à poignée : 2 portes, 1 tiroir');
+    expect(text).toContain('façade sur tout ce groupe : Double Porte');
   });
 
   it('says a push facade has no handle and a sliding door without a flush model has none', () => {

@@ -21,7 +21,7 @@ import {
   type ResolvedHandle,
 } from './handles';
 import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
-import { computeZoneStats, getChildRatios, isPushContent, listLeafZones } from './zoneStats';
+import { computeZoneStats, getChildRatios, getZoneFacade, isPushContent, listLeafZones } from './zoneStats';
 
 export interface FurnitureSpecInput {
   // config_data de la ligne de commande : objet, ou texte JSON (parfois encodé deux fois)
@@ -330,9 +330,12 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
           `- Sens de pose : ${HANDLE_ORIENTATION_LABELS[defaults.doorOrientation].toLowerCase()} sur les portes, ${HANDLE_ORIENTATION_LABELS[defaults.drawerOrientation].toLowerCase()} sur les tiroirs`
         );
       }
-      const doorCount = facades.filter((facade) => facade.kind === 'door').length;
-      const drawerCount = facades.length - doorCount;
-      lines.push(`- ${plural(facades.length, 'façade')} à poignée : ${[doorCount && plural(doorCount, 'porte'), drawerCount && plural(drawerCount, 'tiroir')].filter(Boolean).join(', ')}`);
+      // Une double porte compte ses deux vantaux, comme le résumé des équipements
+      const doorCount = facades
+        .filter((facade) => facade.kind === 'door')
+        .reduce((count, { zone }) => count + ((getZoneFacade(zone) ?? zone.doorContent) === 'door_double' ? 2 : 1), 0);
+      const drawerCount = facades.filter((facade) => facade.kind === 'drawer').length;
+      lines.push(`- Façades à poignée : ${[doorCount && plural(doorCount, 'porte'), drawerCount && plural(drawerCount, 'tiroir')].filter(Boolean).join(', ')}`);
       if (facades.some(({ zone, kind }) => resolveZoneHandle(zone, kind, models, defaults).customized)) {
         lines.push('- Certaines façades ont leur propre poignée : voir « poignée propre » dans le découpage');
       }
