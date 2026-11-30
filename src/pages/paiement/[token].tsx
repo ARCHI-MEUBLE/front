@@ -18,6 +18,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Label } from '@/components/ui/label';
+import { Header } from '@/components/Header';
+import { Footer } from '@/components/Footer';
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || 'pk_test_YOUR_KEY_HERE');
 
@@ -127,7 +129,7 @@ function CheckoutForm({ token, orderData }: { token: string; orderData: OrderDat
 
       {/* Sécurité */}
       <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-        <IconLock className="w-4 h-4 text-green-600" />
+        <IconLock className="w-4 h-4 text-am-navy" />
         <span>Paiement sécurisé par Stripe</span>
       </div>
     </form>
@@ -234,8 +236,9 @@ export default function PaymentLinkPage() {
     clientSecret: clientSecret || '',
     appearance: {
       theme: 'stripe' as const,
+      // Stripe ne lit pas les variables CSS du site : la couleur navy de la palette, en clair
       variables: {
-        colorPrimary: 'hsl(var(--primary))',
+        colorPrimary: '#3B3E58',
         borderRadius: '0.5rem',
       },
     },
@@ -248,14 +251,14 @@ export default function PaymentLinkPage() {
         <meta name="robots" content="noindex" />
       </Head>
 
-      <div className="min-h-screen bg-am-paper py-8 px-4 sm:py-12">
+      <div className="flex min-h-screen flex-col bg-am-paper">
+        <Header />
         <Toaster position="top-center" />
 
-        <div className="max-w-6xl mx-auto">
-          {/* Header */}
-          <div className="text-center mb-8">
-            <h1 className="text-3xl sm:text-4xl font-semibold mb-2">ArchiMeuble</h1>
-            <p className="text-muted-foreground">Finaliser votre commande</p>
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-12">
+          <div className="mb-8">
+            <h1 className="m-0 text-heading">Paiement sécurisé</h1>
+            <p className="mt-2 text-black/65">Commande {orderData.order.order_number} · réglée par carte bancaire avec Stripe</p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 lg:gap-8">
@@ -346,15 +349,15 @@ export default function PaymentLinkPage() {
                   </div>
 
                   {/* Expiration */}
-                  <Card className="bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-800">
+                  <Card className="border-0 bg-am-mist/40">
                     <CardContent className="pt-4">
                       <div className="flex gap-3">
-                        <IconClock className="w-5 h-5 text-amber-600 dark:text-amber-500 shrink-0" />
+                        <IconClock className="w-5 h-5 text-am-navy shrink-0" />
                         <div>
-                          <p className="text-sm font-medium text-amber-900 dark:text-amber-100">
+                          <p className="text-sm font-medium text-black">
                             Lien valide jusqu&apos;au
                           </p>
-                          <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
+                          <p className="text-xs text-black/65 mt-0.5">
                             {new Date(orderData.payment_link.expires_at).toLocaleDateString('fr-FR', {
                               day: 'numeric',
                               month: 'long',
@@ -388,7 +391,8 @@ export default function PaymentLinkPage() {
               </Card>
             </div>
           </div>
-        </div>
+        </main>
+        <Footer />
       </div>
     </>
   );

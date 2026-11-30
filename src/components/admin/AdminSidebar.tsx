@@ -110,7 +110,7 @@ const navMain = [
   },
   {
     id: "leads" as DashboardSection,
-    title: "Demandes clients",
+    title: "Demandes & devis",
     icon: IconMailbox,
   },
   {

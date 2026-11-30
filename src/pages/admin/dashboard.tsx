@@ -46,7 +46,7 @@ const sectionTitles: Record<DashboardSection, { title: string; description: stri
   orders: { title: 'Gestion des commandes', description: 'Toutes les commandes et leur statut' },
   payments: { title: 'Paiements', description: 'Historique et gestion des paiements' },
   invoices: { title: 'Facturation', description: 'Mentions légales des factures et registre des factures émises' },
-  leads: { title: 'Demandes clients', description: 'Demandes de devis et messages de contact reçus sur le site' },
+  leads: { title: 'Demandes & devis', description: 'Demandes de devis reçues, devis envoyés et réponses des clients, messages de contact' },
   appointments: { title: 'Demandes de rendez-vous', description: 'Nouvelles demandes de rendez-vous' },
   calendar: { title: 'Calendrier', description: 'Planning des rendez-vous' },
   avis: { title: 'Avis clients', description: 'Gérer les avis et témoignages' },
@@ -67,6 +67,15 @@ export default function AdminDashboardPage() {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const lastNotificationIdRef = useRef<number>(0);
   const [adminInfo, setAdminInfo] = useState<{ email: string; name: string } | null>(null);
+  const [linkedRequestId, setLinkedRequestId] = useState<number | null>(null);
+
+  // Lien des e-mails envoyés au chef (« …/dashboard?section=leads&request=12 ») : ouvre directement la demande
+  useEffect(() => {
+    if (!router.isReady) return;
+    const { section, request } = router.query;
+    if (typeof section === 'string' && section in sectionTitles) setSelectedSection(section as DashboardSection);
+    if (typeof request === 'string' && /^\d+$/.test(request)) setLinkedRequestId(Number(request));
+  }, [router.isReady, router.query]);
 
   // overflow-x: hidden sur html/body (globals.css) fait de body une zone de défilement et casse position: sticky.
   // Cette classe le remplace par overflow-x: clip (voir styles/configurator.css) pour que les cadres restent collés à l'écran.
@@ -239,7 +248,7 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'orders' && <DashboardOrders />}
                 {selectedSection === 'payments' && <DashboardPayments />}
                 {selectedSection === 'invoices' && <DashboardInvoices />}
-                {selectedSection === 'leads' && <DashboardLeads />}
+                {selectedSection === 'leads' && <DashboardLeads initialRequestId={linkedRequestId} />}
                 {selectedSection === 'appointments' && <DashboardAppointments />}
                 {selectedSection === 'calendar' && <DashboardCalendar />}
                 {selectedSection === 'avis' && <DashboardAvis />}

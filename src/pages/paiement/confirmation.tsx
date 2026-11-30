@@ -13,6 +13,8 @@ export default function PaymentConfirmation() {
   const [isVerifying, setIsVerifying] = useState(true);
   const [paymentStatus, setPaymentStatus] = useState<'success' | 'processing' | 'failed' | null>(null);
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
+  // Commande issue d'un devis : sa page (/devis/<jeton>) sert de suivi, sans compte
+  const [quoteToken, setQuoteToken] = useState<string | null>(null);
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -42,6 +44,7 @@ export default function PaymentConfirmation() {
       if (response.ok && data.success) {
         setPaymentStatus('success');
         setOrderNumber(data.order?.order_number || null);
+        setQuoteToken(typeof data.order?.quote_token === 'string' ? data.order.quote_token : null);
 
         // Afficher un toast de succès
         if (!data.already_processed) {
@@ -123,8 +126,8 @@ export default function PaymentConfirmation() {
         <Card className="border-2">
           {/* Header */}
           <CardHeader className="text-center space-y-4 pb-8">
-            <div className="inline-flex items-center justify-center w-20 h-20 bg-green-100 rounded-full mx-auto">
-              <svg className="w-10 h-10 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+            <div className="inline-flex items-center justify-center w-20 h-20 bg-am-mist rounded-full mx-auto">
+              <svg className="w-10 h-10 text-am-navy" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
@@ -169,7 +172,7 @@ export default function PaymentConfirmation() {
                     <div>
                       <p className="text-sm font-semibold mb-1">Facture</p>
                       <p className="text-sm text-muted-foreground">
-                        Votre facture sera générée automatiquement
+                        Votre facture est jointe à l&apos;e-mail de confirmation
                       </p>
                     </div>
                   </div>
@@ -230,11 +233,19 @@ export default function PaymentConfirmation() {
 
             {/* Actions */}
             <div className="flex flex-col sm:flex-row gap-4 pt-4">
-              <Link href="/" className="flex-1">
-                <Button className="w-full h-12" size="lg">
-                  Retour à l&apos;accueil
-                </Button>
-              </Link>
+              {quoteToken ? (
+                <Link href={`/devis/${quoteToken}`} className="flex-1">
+                  <Button className="w-full h-12" size="lg">
+                    Suivre ma commande
+                  </Button>
+                </Link>
+              ) : (
+                <Link href="/" className="flex-1">
+                  <Button className="w-full h-12" size="lg">
+                    Retour à l&apos;accueil
+                  </Button>
+                </Link>
+              )}
               {payment_intent && (
                 <Button
                   variant="outline"
