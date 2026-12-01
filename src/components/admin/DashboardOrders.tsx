@@ -25,6 +25,7 @@ import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
 import { OrderInvoicesCard } from '@/components/admin/OrderInvoicesCard';
 import { OrderEmailsCard } from '@/components/admin/OrderEmailsCard';
 import { OrderFromRequestDialog } from '@/components/admin/OrderFromRequestDialog';
+import { orderAdminApi } from '@/lib/orderAdminApi';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -209,10 +210,29 @@ export function DashboardOrders() {
   const [depositDialogKey, setDepositDialogKey] = useState(0);
   // Acompte par défaut (Prix & livraison > Paiement) ; null si le réglage est introuvable
   const [depositDefault, setDepositDefault] = useState<number | null>(null);
+  const [syncingPayment, setSyncingPayment] = useState(false);
 
   useEffect(() => {
     loadOrders();
   }, [filterStatus]);
+
+  // Paiement fait chez Stripe mais absent de la commande (webhook perdu, client parti avant le retour sur le site) :
+  // le serveur interroge Stripe et enregistre ce qui manque, en signalant un éventuel double paiement à rembourser
+  const syncPaymentWithStripe = async (order: Order) => {
+    setSyncingPayment(true);
+    try {
+      const logs = await orderAdminApi.syncPayment(order.id);
+      const report = logs.length > 0 ? logs.join('\n') : 'Aucune mise à jour nécessaire';
+      const needsAttention = logs.some((log) => /NON|double|Erreur|impossible|ignoré/i.test(log));
+      (needsAttention ? toast.error : toast.success)(report, { duration: 10000 });
+      await loadOrders();
+      await loadOrderDetails(order.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Vérification auprès de Stripe impossible');
+    } finally {
+      setSyncingPayment(false);
+    }
+  };
 
   useEffect(() => {
     pricingAdminApi
@@ -881,6 +901,16 @@ export function DashboardOrders() {
                         >
                           <IconLink className="w-4 h-4" />
                           Générer un lien de paiement
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => syncPaymentWithStripe(selectedOrder)}
+                          disabled={syncingPayment}
+                          className="mt-2 w-full gap-2"
+                          title="Retrouver chez Stripe un paiement absent de la commande"
+                        >
+                          {syncingPayment ? <IconLoader2 className="w-4 h-4 animate-spin" /> : <IconRefresh className="w-4 h-4" />}
+                          Vérifier le paiement auprès de Stripe
                         </Button>
                       </div>
                     </CardContent>
