@@ -20,6 +20,25 @@ export const DASHBOARD_SECTIONS = [
 
 export type DashboardSection = (typeof DASHBOARD_SECTIONS)[number];
 
+// Titre de l'en-tête de chaque section (aussi celui des notifications qui s'y rapportent)
+export const SECTION_TITLES: Record<DashboardSection, { title: string; description: string }> = {
+  models: { title: 'Modèles de meubles', description: 'Gérer le catalogue de modèles' },
+  orders: { title: 'Gestion des commandes', description: 'Commandes et configurations des clients, avec leur vue 3D' },
+  payments: { title: 'Paiements', description: 'Historique et gestion des paiements' },
+  invoices: { title: 'Facturation', description: 'Mentions légales des factures et registre des factures émises' },
+  leads: { title: 'Demandes de devis', description: 'Demandes de devis reçues, devis envoyés et réponses des clients, messages de contact' },
+  appointments: { title: 'Demandes de rendez-vous', description: 'Nouvelles demandes de rendez-vous' },
+  calendar: { title: 'Calendrier', description: 'Planning des rendez-vous' },
+  avis: { title: 'Avis clients', description: 'Gérer les avis et témoignages' },
+  pricing: { title: 'Prix & livraison', description: 'Grille du meuble sur mesure, matières, livraison et acompte' },
+  catalogue: { title: 'Catalogue & pièces', description: 'Gérez les articles et accessoires' },
+  facades: { title: 'Façades', description: 'Matériaux, dimensions et tarification des façades sur mesure' },
+  samples: { title: 'Matériaux & couleurs', description: 'Matières, couleurs, prix au m² et prix des échantillons' },
+  handles: { title: 'Modèles de poignées', description: 'Poignées proposées dans le configurateur, étape Finitions' },
+  realisations: { title: 'Réalisations', description: 'Gérer les photos et détails des projets réels' },
+  password: { title: 'Paramètres', description: 'Modifier le mot de passe' },
+};
+
 // « Gestion des commandes » réunit les commandes et les configurations des clients, en deux onglets
 export type OrdersTab = 'orders' | 'configurations';
 
@@ -32,6 +51,22 @@ export function resolveDashboardTarget(target: string): { section: DashboardSect
   if (!(DASHBOARD_SECTIONS as readonly string[]).includes(target)) return null;
   const section = target as DashboardSection;
   return section === 'orders' ? { section, ordersTab: 'orders' } : { section };
+}
+
+// Section et onglet lus dans l'adresse du tableau de bord : ?section=leads, ?section=orders&tab=configurations,
+// ?tab=configurations (retour du configurateur), ?section=configs (ancienne adresse). Sans rien : Gestion des commandes.
+export function dashboardLocation(query: { section?: unknown; tab?: unknown }): { section: DashboardSection; ordersTab: OrdersTab } {
+  const tab: OrdersTab = query.tab === 'configurations' ? 'configurations' : 'orders';
+  const resolved = typeof query.section === 'string' ? resolveDashboardTarget(query.section) : null;
+  if (!resolved) return { section: 'orders', ordersTab: tab };
+  return { section: resolved.section, ordersTab: resolved.ordersTab === 'configurations' ? 'configurations' : tab };
+}
+
+// Adresse d'une section, pour que le rechargement et le bouton Retour du navigateur y ramènent
+export function dashboardSearch(section: DashboardSection, ordersTab: OrdersTab): string {
+  const params = new URLSearchParams({ section });
+  if (section === 'orders' && ordersTab === 'configurations') params.set('tab', 'configurations');
+  return `?${params}`;
 }
 
 // Notification de l'admin (table admin_notifications du back)

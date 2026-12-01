@@ -21,7 +21,10 @@ import { DashboardHandles } from '@/components/admin/DashboardHandles';
 import { DashboardRealisations } from '@/components/admin/DashboardRealisations';
 import { DashboardFacades } from '@/components/admin/DashboardFacades';
 import {
+  SECTION_TITLES,
   countNotificationsBySection,
+  dashboardLocation,
+  dashboardSearch,
   notificationSection,
   resolveDashboardTarget,
   type AdminNotification,
@@ -45,24 +48,6 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   }
 
   return { props: {} };
-};
-
-const sectionTitles: Record<DashboardSection, { title: string; description: string }> = {
-  models: { title: 'Modèles de meubles', description: 'Gérer le catalogue de modèles' },
-  orders: { title: 'Gestion des commandes', description: 'Commandes et configurations des clients, avec leur vue 3D' },
-  payments: { title: 'Paiements', description: 'Historique et gestion des paiements' },
-  invoices: { title: 'Facturation', description: 'Mentions légales des factures et registre des factures émises' },
-  leads: { title: 'Demandes de devis', description: 'Demandes de devis reçues, devis envoyés et réponses des clients, messages de contact' },
-  appointments: { title: 'Demandes de rendez-vous', description: 'Nouvelles demandes de rendez-vous' },
-  calendar: { title: 'Calendrier', description: 'Planning des rendez-vous' },
-  avis: { title: 'Avis clients', description: 'Gérer les avis et témoignages' },
-  pricing: { title: 'Prix & livraison', description: 'Grille du meuble sur mesure, matières, livraison et acompte' },
-  catalogue: { title: 'Catalogue & pièces', description: 'Gérez les articles et accessoires' },
-  facades: { title: 'Façades', description: 'Matériaux, dimensions et tarification des façades sur mesure' },
-  samples: { title: 'Matériaux & couleurs', description: 'Matières, couleurs, prix au m² et prix des échantillons' },
-  handles: { title: 'Modèles de poignées', description: 'Poignées proposées dans le configurateur, étape Finitions' },
-  realisations: { title: 'Réalisations', description: 'Gérer les photos et détails des projets réels' },
-  password: { title: 'Paramètres', description: 'Modifier le mot de passe' },
 };
 
 export default function AdminDashboardPage() {
@@ -120,30 +105,45 @@ export default function AdminDashboardPage() {
     [refreshUnread, setUnread]
   );
 
+  // Section affichée, gardée dans l'adresse (?section=…) : le rechargement et le bouton Retour du navigateur y ramènent.
+  // L'adresse publique (chemin secret de l'admin) est conservée, la page reste /admin/dashboard.
+  const goTo = useCallback(
+    (section: DashboardSection, tab: OrdersTab) => {
+      setSelectedSection(section);
+      setOrdersTab(tab);
+      const search = dashboardSearch(section, tab);
+      if (window.location.search === search) return;
+      const publicPath = router.asPath.split(/[?#]/)[0];
+      router.push(
+        { pathname: router.pathname, query: Object.fromEntries(new URLSearchParams(search)) },
+        `${publicPath}${search}`,
+        { shallow: true, scroll: false }
+      );
+    },
+    [router]
+  );
+
   // Section demandée par un clic, un bouton d'une autre section ou une adresse (« configs » : onglet Configurations)
   const navigateTo = useCallback(
     (target: string) => {
       const resolved = resolveDashboardTarget(target);
       if (!resolved) return;
-      setSelectedSection(resolved.section);
-      if (resolved.ordersTab) setOrdersTab(resolved.ordersTab);
+      goTo(resolved.section, resolved.ordersTab ?? 'orders');
       markSectionRead(resolved.section);
     },
-    [markSectionRead]
+    [goTo, markSectionRead]
   );
 
+  // Section de l'adresse : au chargement, au retour arrière du navigateur et après goTo.
   // Lien des e-mails envoyés au chef (« …/dashboard?section=leads&request=12 ») : ouvre directement la demande.
   // Retour du configurateur (« ?tab=configurations ») : onglet Configurations de Gestion des commandes.
   useEffect(() => {
     if (!router.isReady) return;
-    const { section, request, tab } = router.query;
-    const target = typeof section === 'string' ? section : tab === 'configurations' ? 'configs' : null;
-    const resolved = target ? resolveDashboardTarget(target) : null;
-    if (resolved) {
-      setSelectedSection(resolved.section);
-      if (resolved.ordersTab) setOrdersTab(resolved.ordersTab);
-    }
-    if (typeof request === 'string' && /^\d+$/.test(request)) setLinkedRequestId(Number(request));
+    const location = dashboardLocation(router.query);
+    setSelectedSection(location.section);
+    setOrdersTab(location.ordersTab);
+    const { request } = router.query;
+    setLinkedRequestId(typeof request === 'string' && /^\d+$/.test(request) ? Number(request) : null);
   }, [router.isReady, router.query]);
 
   // Navigation demandée depuis une autre section (goToSection, bouton « Voir la commande »…)
@@ -205,7 +205,7 @@ export default function AdminDashboardPage() {
             lastNotificationIdRef.current = latestNotif.id;
 
             const section = notificationSection(latestNotif.type);
-            toast.success(`${section ? sectionTitles[section].title : 'Nouvelle notification'}\n${latestNotif.message}`, {
+            toast.success(`${section ? SECTION_TITLES[section].title : 'Nouvelle notification'}\n${latestNotif.message}`, {
               duration: 5000,
               position: 'bottom-right',
             });
@@ -259,7 +259,7 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const currentSection = sectionTitles[selectedSection];
+  const currentSection = SECTION_TITLES[selectedSection];
 
   return (
     <>
@@ -282,6 +282,7 @@ export default function AdminDashboardPage() {
           adminEmail={adminInfo?.email}
           adminName={adminInfo?.name}
           badges={badges}
+          onNotificationsClick={() => setIsNotifOpen(true)}
           variant="inset"
         />
         <SidebarInset>
@@ -298,7 +299,7 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'models' && <DashboardModels />}
                 {selectedSection === 'catalogue' && <DashboardCatalogue />}
                 {selectedSection === 'facades' && <DashboardFacades />}
-                {selectedSection === 'orders' && <DashboardOrderManagement tab={ordersTab} onTabChange={setOrdersTab} />}
+                {selectedSection === 'orders' && <DashboardOrderManagement tab={ordersTab} onTabChange={(tab) => goTo('orders', tab)} />}
                 {selectedSection === 'payments' && <DashboardPayments />}
                 {selectedSection === 'invoices' && <DashboardInvoices />}
                 {selectedSection === 'leads' && <DashboardLeads initialRequestId={linkedRequestId} />}

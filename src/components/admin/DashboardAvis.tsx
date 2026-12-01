@@ -90,7 +90,7 @@ export function DashboardAvis() {
       <div className="flex gap-0.5">
         {[1, 2, 3, 4, 5].map((star) => (
           star <= rating ? (
-            <IconStarFilled key={star} className="size-4 text-yellow-500" />
+            <IconStarFilled key={star} className="size-4 text-am-wine" />
           ) : (
             <IconStar key={star} className="size-4 text-muted-foreground" />
           )
@@ -205,7 +205,7 @@ export function DashboardAvis() {
               {ratingDistribution.map(({ rating, count, percentage }) => (
                 <div key={rating} className="flex items-center gap-4">
                   <div className="flex items-center gap-1 w-12">
-                    <IconStarFilled className="size-4 text-yellow-500" />
+                    <IconStarFilled className="size-4 text-am-wine" />
                     <span className="text-sm font-medium">{rating}</span>
                   </div>
                   <div className="flex-1">

@@ -4,6 +4,8 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import { AdminSidebar } from './AdminSidebar';
 import {
   countNotificationsBySection,
+  dashboardLocation,
+  dashboardSearch,
   resolveDashboardTarget,
   type AdminNotification,
 } from './dashboardSections';
@@ -52,6 +54,18 @@ describe('dashboardSections', () => {
     expect(resolveDashboardTarget('orders')).toEqual({ section: 'orders', ordersTab: 'orders' });
     expect(resolveDashboardTarget('leads')).toEqual({ section: 'leads' });
     expect(resolveDashboardTarget('inconnue')).toBeNull();
+  });
+
+  it('keeps the section and the orders tab in the address, and reads every former address back', () => {
+    expect(dashboardSearch('leads', 'orders')).toBe('?section=leads');
+    expect(dashboardSearch('orders', 'orders')).toBe('?section=orders');
+    expect(dashboardSearch('orders', 'configurations')).toBe('?section=orders&tab=configurations');
+    expect(dashboardLocation({ section: 'leads' })).toEqual({ section: 'leads', ordersTab: 'orders' });
+    expect(dashboardLocation({ section: 'orders', tab: 'configurations' })).toEqual({ section: 'orders', ordersTab: 'configurations' });
+    expect(dashboardLocation({ section: 'configs' })).toEqual({ section: 'orders', ordersTab: 'configurations' });
+    expect(dashboardLocation({ tab: 'configurations' })).toEqual({ section: 'orders', ordersTab: 'configurations' });
+    expect(dashboardLocation({})).toEqual({ section: 'orders', ordersTab: 'orders' });
+    expect(dashboardLocation({ section: 'inconnue' })).toEqual({ section: 'orders', ordersTab: 'orders' });
   });
 });
 
@@ -110,5 +124,16 @@ describe('AdminSidebar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Demandes de devis/ }));
     expect(onSelect).toHaveBeenCalledWith('leads');
+  });
+
+  it('puts customer reviews and projects in a Site category, settings alone at the bottom', () => {
+    const { onSelect } = renderSidebar({ selectedSection: 'avis' });
+    const site = screen.getByRole('button', { name: 'Site' });
+    expect(site).toHaveAttribute('aria-expanded', 'true');
+    const siteList = document.getElementById(site.getAttribute('aria-controls')!)!;
+    expect(within(siteList).getAllByRole('button').map((b) => b.textContent)).toEqual(['Avis clients', 'Réalisations']);
+    expect(screen.getAllByRole('button', { name: 'Avis clients' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }));
+    expect(onSelect).toHaveBeenCalledWith('password');
   });
 });

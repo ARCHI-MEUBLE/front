@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { formatPrice } from '@/lib/format';
 
 interface PaymentLink {
   id: number;
@@ -178,7 +179,7 @@ export default function PaymentLinkModal({
   const getStatusLabel = (status: string) => {
     switch (status) {
       case 'active': return { label: 'Actif', color: 'bg-green-100 text-green-800' };
-      case 'used': return { label: 'Utilisé', color: 'bg-blue-100 text-blue-800' };
+      case 'used': return { label: 'Utilisé', color: 'bg-am-mist/50 text-black' };
       case 'expired': return { label: 'Expiré', color: 'bg-gray-100 text-gray-800' };
       case 'revoked': return { label: 'Révoqué', color: 'bg-red-100 text-red-800' };
       default: return { label: status, color: 'bg-gray-100 text-gray-800' };
@@ -324,7 +325,7 @@ export default function PaymentLinkModal({
                                   : 'bg-white border-[#1A1917]/20 text-[#1A1917] hover:border-[#1A1917]'
                               }`}
                             >
-                              Acompte ({depositAmount}€)
+                              Acompte ({formatPrice(depositAmount)})
                             </button>
                           ) : (
                             remainingAmount > 0 && (
@@ -336,7 +337,7 @@ export default function PaymentLinkModal({
                                     : 'bg-white border-[#1A1917]/20 text-[#1A1917] hover:border-[#1A1917]'
                                 }`}
                               >
-                                Solde ({remainingAmount}€)
+                                Solde ({formatPrice(remainingAmount)})
                               </button>
                             )
                           )}

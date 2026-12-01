@@ -11,8 +11,8 @@ import {
   IconStar,
   IconSettings,
   IconLogout,
-  IconUserCircle,
   IconBell,
+  IconWorld,
   IconDotsVertical,
   IconCurrencyEuro,
   IconColorSwatch,
@@ -65,6 +65,8 @@ interface AdminSidebarProps extends Omit<React.ComponentProps<typeof Sidebar>, '
   adminName?: string
   // Notifications non lues par section, affichées en pastille à côté de la section et de sa catégorie
   badges?: Partial<Record<DashboardSection, number>>
+  // Ouvre la fenêtre des notifications (menu du compte, en bas)
+  onNotificationsClick?: () => void
 }
 
 interface NavItem {
@@ -115,6 +117,16 @@ const navGroups: NavGroup[] = [
       { id: "appointments", title: "Demandes de RDV", icon: IconCalendarPlus },
     ],
   },
+  {
+    // Contenu du site vitrine
+    id: "site",
+    title: "Site",
+    icon: IconWorld,
+    items: [
+      { id: "avis", title: "Avis clients", icon: IconStar },
+      { id: "realisations", title: "Réalisations", icon: IconCamera },
+    ],
+  },
 ]
 
 const groupOf = (section: DashboardSection) => navGroups.find((group) => group.items.some((item) => item.id === section))
@@ -137,16 +149,6 @@ function NotificationBadge({ count }: { count: number }) {
 
 const navSecondary = [
   {
-    id: "avis" as DashboardSection,
-    title: "Avis clients",
-    icon: IconStar,
-  },
-  {
-    id: "realisations" as DashboardSection,
-    title: "Réalisations",
-    icon: IconCamera,
-  },
-  {
     id: "password" as DashboardSection,
     title: "Paramètres",
     icon: IconSettings,
@@ -158,7 +160,7 @@ const logoutItem = {
   icon: IconLogout,
 }
 
-export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, adminName, badges = {}, ...props }: AdminSidebarProps) {
+export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, adminName, badges = {}, onNotificationsClick, ...props }: AdminSidebarProps) {
   const { isMobile } = useSidebar()
   const idPrefix = React.useId()
   // Catégories ouvertes : au départ celle de la section affichée
@@ -347,17 +349,15 @@ export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, 
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
                   <DropdownMenuItem onClick={() => onSelect('password')}>
-                    <IconUserCircle className="size-4" />
-                    Profil
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => onSelect('password')}>
                     <IconSettings className="size-4" />
                     Paramètres
                   </DropdownMenuItem>
-                  <DropdownMenuItem>
-                    <IconBell className="size-4" />
-                    Notifications
-                  </DropdownMenuItem>
+                  {onNotificationsClick && (
+                    <DropdownMenuItem onClick={onNotificationsClick}>
+                      <IconBell className="size-4" />
+                      Notifications
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onLogout}>

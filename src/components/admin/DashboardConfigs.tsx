@@ -69,12 +69,52 @@ interface AdminConfiguration {
   dxf_url?: string | null;
 }
 
-const STATUS_CONFIG: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  en_attente_validation: { label: 'En attente', variant: 'outline' },
-  validee: { label: 'Validée', variant: 'secondary' },
-  en_commande: { label: 'En commande', variant: 'default' },
-  annulee: { label: 'Annulée', variant: 'destructive' },
+type BadgeVariant = 'default' | 'secondary' | 'destructive' | 'outline';
+
+// Statuts d'une configuration. « En attente » et « Validée » servent à l'ancien panier : le client ne peut commander
+// depuis son panier qu'une configuration validée. « En commande » est posé par le back quand une commande est créée.
+const STATUS_CONFIG: Record<string, { label: string; variant: BadgeVariant; hint: string }> = {
+  en_attente_validation: {
+    label: 'En attente',
+    variant: 'outline',
+    hint: 'Enregistrée par le client : il ne peut pas encore la commander depuis son panier.',
+  },
+  validee: { label: 'Validée', variant: 'secondary', hint: 'Le client peut la commander depuis son panier.' },
+  en_commande: { label: 'En commande', variant: 'default', hint: 'Une commande existe pour ce meuble.' },
+  annulee: { label: 'Annulée', variant: 'destructive', hint: 'Écartée : le client ne peut pas la commander.' },
 };
+
+// Anciens statuts encore possibles en base : affichés, jamais proposés
+const LEGACY_STATUS: Record<string, { label: string; variant: BadgeVariant }> = {
+  payee: { label: 'Payée', variant: 'default' },
+  en_production: { label: 'En production', variant: 'default' },
+  livree: { label: 'Livrée', variant: 'secondary' },
+};
+
+const statusOf = (status?: string) =>
+  STATUS_CONFIG[status || 'en_attente_validation'] ?? LEGACY_STATUS[status ?? ''] ?? { label: status ?? '—', variant: 'outline' as const };
+
+// Statuts que l'admin peut choisir à la main
+const MANUAL_STATUSES = ['en_attente_validation', 'validee', 'annulee'] as const;
+// Configuration commandée : son statut suit la commande, le changer à la main rouvrirait la modification par le
+// client ou une seconde commande
+const isOrdered = (status?: string) => status === 'en_commande' || status === 'payee';
+// « Créer la commande » : pas pour une configuration déjà commandée ou écartée
+const canCreateOrder = (status?: string) => !isOrdered(status) && status !== 'annulee';
+
+const COLUMN_LABELS: Record<string, string> = {
+  id: 'ID',
+  name: 'Nom',
+  client: 'Client',
+  model: 'Modèle',
+  price: 'Prix',
+  status: 'Statut',
+  date: 'Date',
+};
+
+// Liste des configurations : 200 par appel (le back en accepte 500 au plus), 10 000 au total
+const CONFIGS_PAGE = 200;
+const CONFIGS_MAX = 10000;
 
 export function DashboardConfigs() {
   const [configs, setConfigs] = useState<AdminConfiguration[]>([]);
@@ -85,6 +125,9 @@ export function DashboardConfigs() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
+  // Configuration dont l'admin confirme la création de commande, et erreur éventuelle du back
+  const [orderConfirm, setOrderConfirm] = useState<AdminConfiguration | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
 
   // Column visibility
   const [columnVisibility, setColumnVisibility] = useState({
@@ -110,16 +153,24 @@ export function DashboardConfigs() {
       setLoading(true);
       setError(null);
 
-      const res = await fetch('/api/admin/configurations', { credentials: 'include' });
+      // Toutes les configurations, page par page : la recherche et le filtre portent sur la liste complète
+      const all: AdminConfiguration[] = [];
+      for (let offset = 0; offset < CONFIGS_MAX; offset += CONFIGS_PAGE) {
+        const res = await fetch(`/api/admin/configurations?limit=${CONFIGS_PAGE}&offset=${offset}`, { credentials: 'include' });
 
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        if (res.status === 401) throw new Error("Vous devez être connecté");
-        throw new Error(errorData.error || 'Impossible de charger');
+        if (!res.ok) {
+          const errorData = await res.json().catch(() => ({}));
+          if (res.status === 401) throw new Error("Vous devez être connecté");
+          throw new Error(errorData.error || 'Impossible de charger');
+        }
+
+        const data = await res.json();
+        const page: AdminConfiguration[] = data.configurations || [];
+        all.push(...page);
+        const total = Number(data.total);
+        if (page.length < CONFIGS_PAGE || (Number.isFinite(total) && all.length >= total)) break;
       }
-
-      const data = await res.json();
-      setConfigs(data.configurations || []);
+      setConfigs(all);
     } catch (err: any) {
       setError(err.message || 'Impossible de charger');
     } finally {
@@ -190,10 +241,9 @@ export function DashboardConfigs() {
     }
   };
 
+  // Appelée depuis la fenêtre de confirmation (CreateOrderDialog)
   const createOrderFromConfig = async (configId: number) => {
     if (isCreatingOrder) return;
-
-    if (!confirm('Créer une commande ?')) return;
 
     setIsCreatingOrder(true);
     try {
@@ -211,6 +261,7 @@ export function DashboardConfigs() {
       }
 
       toast.success(`Commande ${data.data.order_number} créée !`);
+      setOrderConfirm(null);
 
       await loadConfigurations();
       setSelectedConfig(null);
@@ -219,10 +270,16 @@ export function DashboardConfigs() {
         window.dispatchEvent(new CustomEvent('navigate-dashboard', { detail: 'orders' }));
       }, 1500);
     } catch (err: any) {
-      toast.error(err.message || 'Erreur');
+      // Affichée dans la fenêtre de confirmation, qui reste ouverte
+      setOrderError(err.message || 'Commande non créée');
     } finally {
       setIsCreatingOrder(false);
     }
+  };
+
+  const askCreateOrder = (config: AdminConfiguration) => {
+    setOrderError(null);
+    setOrderConfirm(config);
   };
 
   if (loading) {
@@ -310,7 +367,7 @@ export function DashboardConfigs() {
                           setColumnVisibility(prev => ({ ...prev, [key]: checked }))
                         }
                       >
-                        {key === 'id' ? 'ID' : key.charAt(0).toUpperCase() + key.slice(1)}
+                        {COLUMN_LABELS[key] ?? key}
                       </DropdownMenuCheckboxItem>
                     ))}
                   </DropdownMenuContent>
@@ -347,7 +404,7 @@ export function DashboardConfigs() {
                       </TableHeader>
                       <TableBody>
                         {filteredConfigs.map((config) => {
-                          const statusConfig = STATUS_CONFIG[config.status || 'en_attente_validation'] || STATUS_CONFIG.en_attente_validation;
+                          const statusConfig = statusOf(config.status);
 
                           return (
                             <TableRow key={config.id} className="hover:bg-muted/30">
@@ -397,7 +454,7 @@ export function DashboardConfigs() {
                                     onClick={() => window.open(adminConfiguratorUrl(config, 'view'), '_blank')}
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 px-2 sm:px-3 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                    className="h-8 px-2 sm:px-3"
                                   >
                                     <IconBox className="h-4 w-4" />
                                     <span className="ml-1 hidden sm:inline">Voir 3D</span>
@@ -411,9 +468,9 @@ export function DashboardConfigs() {
                                     <IconEye className="h-4 w-4" />
                                     <span className="ml-1 hidden sm:inline">Détails</span>
                                   </Button>
-                                  {config.status === 'en_attente_validation' && (
+                                  {canCreateOrder(config.status) && (
                                     <Button
-                                      onClick={() => createOrderFromConfig(config.id)}
+                                      onClick={() => askCreateOrder(config)}
                                       disabled={isCreatingOrder}
                                       size="sm"
                                       className="h-8 px-2 sm:px-3"
@@ -467,7 +524,7 @@ export function DashboardConfigs() {
                     </Button>
                     <Button
                       onClick={() => window.open(adminConfiguratorUrl(selectedConfig, 'edit'), '_blank')}
-                      className="w-full h-10 bg-blue-600 hover:bg-blue-700"
+                      className="w-full h-10"
                     >
                       <IconEdit className="w-4 h-4 mr-2" />
                       Modifier la configuration
@@ -479,38 +536,53 @@ export function DashboardConfigs() {
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-sm sm:text-base">Statut</CardTitle>
-                      <Badge variant={STATUS_CONFIG[selectedConfig.status || 'en_attente_validation']?.variant}>
-                        {STATUS_CONFIG[selectedConfig.status || 'en_attente_validation']?.label}
+                      <Badge variant={statusOf(selectedConfig.status).variant}>
+                        {statusOf(selectedConfig.status).label}
                       </Badge>
                     </div>
                   </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-2 gap-2">
-                      {Object.entries(STATUS_CONFIG).map(([key, { label }]) => (
-                        <Button
-                          key={key}
-                          onClick={() => updateStatus(selectedConfig.id, key)}
-                          disabled={selectedConfig.status === key}
-                          variant={selectedConfig.status === key ? "default" : "outline"}
-                          size="sm"
-                          className="text-xs sm:text-sm h-9"
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
+                  <CardContent className="space-y-3">
+                    {isOrdered(selectedConfig.status) ? (
+                      // Commandée : le statut suit la commande ; le changer rouvrirait la modification par le client
+                      <p className="text-xs sm:text-sm text-muted-foreground">
+                        Une commande existe pour ce meuble : son statut ne se change plus ici. Suivez-la dans l&apos;onglet
+                        Commandes.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-2">
+                          {MANUAL_STATUSES.map((key) => (
+                            <Button
+                              key={key}
+                              onClick={() => updateStatus(selectedConfig.id, key)}
+                              disabled={selectedConfig.status === key}
+                              variant={selectedConfig.status === key ? 'default' : 'outline'}
+                              size="sm"
+                              className="text-xs sm:text-sm h-9"
+                            >
+                              {STATUS_CONFIG[key].label}
+                            </Button>
+                          ))}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {STATUS_CONFIG[selectedConfig.status || 'en_attente_validation']?.hint}
+                        </p>
+                      </>
+                    )}
                   </CardContent>
                 </Card>
 
-                {selectedConfig.status === 'en_attente_validation' && (
+                {canCreateOrder(selectedConfig.status) && (
                   <Card className="border-primary">
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm sm:text-base">Créer commande</CardTitle>
-                      <CardDescription className="text-xs sm:text-sm">Après validation client</CardDescription>
+                      <CardTitle className="text-sm sm:text-base">Créer la commande</CardTitle>
+                      <CardDescription className="text-xs sm:text-sm">
+                        Après accord du client, par exemple par téléphone
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <Button
-                        onClick={() => createOrderFromConfig(selectedConfig.id)}
+                        onClick={() => askCreateOrder(selectedConfig)}
                         disabled={isCreatingOrder}
                         className="w-full h-10"
                       >
@@ -589,7 +661,72 @@ export function DashboardConfigs() {
           )}
         </SheetContent>
       </Sheet>
+
+      <CreateOrderDialog
+        config={orderConfirm}
+        creating={isCreatingOrder}
+        error={orderError}
+        onCancel={() => setOrderConfirm(null)}
+        onConfirm={(config) => createOrderFromConfig(config.id)}
+      />
     </>
+  );
+}
+
+// Confirmation avant de créer la commande d'une configuration (remplace la fenêtre « confirm » du navigateur)
+function CreateOrderDialog({
+  config,
+  creating,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  config: AdminConfiguration | null;
+  creating: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: (config: AdminConfiguration) => void;
+}) {
+  const customer = config
+    ? `${config.customer_first_name ?? ''} ${config.customer_last_name ?? ''}`.trim() || config.customer_email || 'client inconnu'
+    : '';
+  return (
+    <Dialog open={!!config} onOpenChange={(open) => !open && !creating && onCancel()}>
+      <DialogContent className="sm:max-w-md">
+        {config && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Créer la commande ?</DialogTitle>
+              <DialogDescription>
+                {config.name || `Configuration #${config.id}`}, pour {customer}.
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="space-y-1.5 text-sm">
+              <li>
+                Prix du meuble : <span className="font-semibold tabular-nums">{formatPrice(Number(config.price) || 0)}</span>
+                {asBool(config.price_includes_delivery) ? ', livraison comprise' : ', plus la livraison calculée par le serveur'}
+              </li>
+              <li>Adresse de livraison et de facturation : celle du compte client.</li>
+              <li>La commande sera « En attente » : envoyez ensuite le lien de paiement depuis sa fiche.</li>
+            </ul>
+            {error && (
+              <p className="text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={onCancel} disabled={creating}>
+                Annuler
+              </Button>
+              <Button type="button" onClick={() => onConfirm(config)} disabled={creating}>
+                {creating ? <IconRefresh className="w-4 h-4 animate-spin" /> : <IconPackage className="w-4 h-4" />}
+                Créer la commande
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 

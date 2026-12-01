@@ -164,6 +164,10 @@ const getHingeTypeLabel = (hingeType: string): string => {
   return HINGE_TYPE_LABELS[hingeType] || hingeType;
 };
 
+// Liste des commandes : 100 par appel (limite du back), et au plus 10 000 au total
+const ORDERS_PAGE = 100;
+const ORDERS_MAX = 10000;
+
 // Les montants DECIMAL arrivent parfois en texte (« 1290.00 »)
 const amount = (value: unknown): number => {
   const n = Number(value ?? 0);
@@ -200,6 +204,8 @@ function depositPreview(order: Order, percent: number): { deposit: number; balan
 
 export function DashboardOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
+  // Nombre de commandes par statut, toutes commandes confondues (renvoyé par le back)
+  const [statusCounts, setStatusCounts] = useState<Partial<Record<string, number>> | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(true);
@@ -243,21 +249,29 @@ export function DashboardOrders() {
       .catch(() => setDepositDefault(null));
   }, []);
 
+  // Toutes les commandes du filtre, page par page (le back en renvoie 100 au plus par appel) ; les compteurs du
+  // haut viennent du back et portent sur toutes les commandes, quel que soit le filtre
   const loadOrders = async () => {
     try {
-      let url = '/api/admin/orders';
-      if (filterStatus !== 'all') {
-        url += `?status=${filterStatus}`;
+      const all: Order[] = [];
+      let counts: Partial<Record<string, number>> | null = null;
+      for (let offset = 0; offset < ORDERS_MAX; offset += ORDERS_PAGE) {
+        const params = new URLSearchParams({ limit: String(ORDERS_PAGE), offset: String(offset) });
+        if (filterStatus !== 'all') params.set('status', filterStatus);
+        const response = await fetch(`/api/admin/orders?${params}`, { credentials: 'include' });
+        if (!response.ok) {
+          throw new Error('Erreur lors du chargement des commandes');
+        }
+        const data = await response.json();
+        const page: Order[] = data.orders || [];
+        all.push(...page);
+        counts ??= data.stats ?? null;
+        const total = Number(data.total);
+        if (page.length < ORDERS_PAGE || (Number.isFinite(total) && all.length >= total)) break;
       }
-
-      const response = await fetch(url, { credentials: 'include' });
-
-      if (!response.ok) {
-        throw new Error('Erreur lors du chargement des commandes');
-      }
-
-      const data = await response.json();
-      setOrders(data.orders || []);
+      setOrders(all);
+      setStatusCounts(counts);
+      setError('');
     } catch (err: any) {
       setError(err.message || 'Erreur lors du chargement');
     } finally {
@@ -341,11 +355,13 @@ export function DashboardOrders() {
 
   const getOrderTotal = orderTotal;
 
-  // Calculate important stats
+  // Compteurs du haut : toutes les commandes, pas seulement celles du filtre affiché
+  const countOf = (status: string) =>
+    statusCounts ? Number(statusCounts[status] ?? 0) : orders.filter((o) => o.status === status).length;
   const stats = {
-    pending: orders.filter(o => o.status === 'pending').length,
-    in_production: orders.filter(o => o.status === 'in_production').length,
-    shipped: orders.filter(o => o.status === 'shipped').length,
+    pending: countOf('pending'),
+    in_production: countOf('in_production'),
+    shipped: countOf('shipped'),
   };
 
   if (isLoading) {
@@ -372,16 +388,17 @@ export function DashboardOrders() {
             <CardAction>
               <Badge variant="outline">
                 <IconClock className="size-3" />
-                À traiter
+                Paiement attendu
               </Badge>
             </CardAction>
           </CardHeader>
+          {/* Une commande reste « En attente » jusqu'au premier paiement (acompte ou totalité), puis passe « Confirmée » */}
           <CardFooter className="flex-col items-start gap-1.5 text-sm">
             <div className="line-clamp-1 flex gap-2 font-medium">
-              Commandes en attente <IconClock className="size-4" />
+              Aucun paiement reçu <IconClock className="size-4" />
             </div>
             <div className="text-muted-foreground">
-              Nécessitent validation
+              Passent en « Confirmée » au premier paiement
             </div>
           </CardFooter>
         </Card>
@@ -702,7 +719,7 @@ export function DashboardOrders() {
                               <p className="text-xs text-muted-foreground">Finition: {item.variation_name}</p>
                             )}
                             <p className="text-xs font-semibold text-primary mt-1">
-                              {item.quantity} × {item.unit_price}€ = {item.total_price}€
+                              {item.quantity} × {formatPrice(item.unit_price)} = {formatPrice(item.total_price)}
                             </p>
                           </div>
                         </div>
@@ -766,7 +783,7 @@ export function DashboardOrders() {
                                   </p>
                                 )}
                                 <p className="text-xs font-semibold text-primary mt-2">
-                                  {facade.quantity} × {Number(facade.unit_price).toFixed(2)}€ = {Number(facade.total_price).toFixed(2)}€
+                                  {facade.quantity} × {formatPrice(facade.unit_price)} = {formatPrice(facade.total_price)}
                                 </p>
                               </div>
                             </div>
@@ -801,8 +818,8 @@ export function DashboardOrders() {
                           <div>
                             <h4 className="font-medium text-sm">{item.name || 'Sans nom'}</h4>
                             <p className="text-xs text-muted-foreground">
-                              Quantité: {item.quantity} × {item.price}€ ={' '}
-                              <span className="font-semibold">{item.quantity * item.price}€</span>
+                              Quantité : {item.quantity} × {formatPrice(item.price)} ={' '}
+                              <span className="font-semibold">{formatPrice(item.quantity * amount(item.price))}</span>
                             </p>
                           </div>
                           <Badge variant={item.config_data?.features?.installation === true ? 'default' : 'outline'}>
