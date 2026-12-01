@@ -94,13 +94,14 @@ function ModelTile({
       className="group flex min-w-0 flex-col gap-1 text-left"
     >
       <div
-        className={`relative aspect-square border-2 p-0.5 transition-all ${
+        className={`relative aspect-[3/2] border-2 p-0.5 transition-all ${
           selected ? 'border-am-navy ring-4 ring-am-navy/15' : 'border-black/10 group-hover:border-am-navy'
         }`}
         style={{ borderRadius: '2px' }}
       >
-        <div className="h-full w-full overflow-hidden" aria-hidden="true">
-          <HandleModelPreview model={model} orientation={orientation} />
+        {/* Hors du flux : la hauteur d'une photo verticale (LOGGIC) ne doit pas étirer la vignette, qui reste en 3:2 */}
+        <div className="absolute inset-0.5 overflow-hidden" aria-hidden="true">
+          <HandleModelPreview model={model} orientation={orientation} wide />
         </div>
         {model.image_url && (
           // Photo du fabricant : pastille de la finition, pour distinguer les finitions d'une même poignée d'un coup d'œil

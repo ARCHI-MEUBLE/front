@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import type { Zone } from '@/components/configurator/ZoneEditor/types';
+import { buildFurnitureSpec } from './furnitureSpec';
+import type { HandleModel } from './handles';
+
+const FLAT: HandleModel = {
+  id: 7,
+  name: 'FLAT chromé, entraxe 128',
+  shape: 'flat_bar',
+  finish_hex: '#D9DCDF',
+  length_mm: 143,
+  center_distance_mm: 128,
+  image_url: null,
+  position: 1,
+};
+const KNOB: HandleModel = { ...FLAT, id: 9, name: 'Bouton chromé', shape: 'knob', length_mm: null, center_distance_mm: null, position: 2 };
+
+// 3 colonnes : deux tiroirs superposés, une porte éclairée, une niche en retrait avec un bouton… sur rien (niche)
+const ROOT: Zone = {
+  id: 'root',
+  type: 'vertical',
+  children: [
+    {
+      id: 'c0',
+      type: 'horizontal',
+      children: [
+        { id: 'c0-0', type: 'leaf', content: 'drawer' },
+        { id: 'c0-1', type: 'leaf', content: 'drawer', handleModelId: 9 },
+      ],
+    },
+    { id: 'c1', type: 'leaf', content: 'door', hasLight: true, zoneColor: { colorId: 3, hex: '#1F2A44' } },
+    { id: 'c2', type: 'leaf', content: 'niche', nicheOffset: -20, hasCableHole: true },
+  ],
+};
+
+const CONFIG = {
+  dimensions: { width: 1700, depth: 500, height: 730 },
+  styling: { materialKey: 'agglomere', materialLabel: 'Agglomere', color: '#D8C7A1', colorLabel: 'Chene naturel', colorId: 1, socle: 'metal' },
+  features: { mountingStyle: 'applique', installation: true, roundedLeft: false, roundedRight: false },
+  advancedZones: ROOT,
+  handles: { modelId: 7, doorOrientation: 'vertical', drawerOrientation: 'horizontal' },
+  useMultiColor: true,
+  componentColors: {
+    structure: { colorId: 1, hex: '#D8C7A1' },
+    doors: { colorId: null, hex: null },
+    drawers: { colorId: 3, hex: '#1F2A44' },
+    shelves: { colorId: null, hex: null },
+    back: { colorId: null, hex: null },
+    base: { colorId: null, hex: null },
+  },
+  deletedPanelIds: ['panel-back-c2-'],
+};
+
+const COLORS = new Map([
+  [1, 'Chêne naturel'],
+  [3, 'Bleu nuit'],
+]);
+
+function spec(configData: unknown = CONFIG) {
+  return buildFurnitureSpec({
+    configData,
+    name: 'Meuble TV salon',
+    orderNumber: 'CMD-2026-0042',
+    configurationId: 42,
+    quantity: 1,
+    unitPrice: '1060.00',
+    prompt: 'M1(1700,500,730)EbFSV3(H2(T,T2),P,N)',
+    handleModels: [FLAT, KNOB],
+    colorNames: COLORS,
+  });
+}
+
+describe('buildFurnitureSpec', () => {
+  it('gives the outer dimensions, base, mounting, material and colours in plain words', () => {
+    const text = spec();
+    expect(text).toContain('FICHE TECHNIQUE — Meuble TV salon');
+    expect(text).toContain('Commande CMD-2026-0042 · configuration n° 42 · quantité 1 · prix unitaire 1 060 €');
+    expect(text).toContain('- Largeur : 1700 mm');
+    expect(text).toContain('- Profondeur : 500 mm');
+    expect(text).toContain('- Hauteur totale : 730 mm, socle compris');
+    expect(text).toContain('- Socle : pieds métal de 100 mm de haut');
+    expect(text).toContain('en applique');
+    expect(text).toContain('- Matière : Aggloméré');
+    expect(text).toContain('- Couleur principale : Chêne naturel (#D8C7A1)');
+    expect(text).toContain('- Façades de tiroirs : Bleu nuit (#1F2A44)');
+    expect(text).toContain('- Portes : couleur principale');
+    expect(text).toContain('- Panneaux extérieurs retirés : Panneau arrière');
+    expect(text).toContain('- Pose et montage chez le client : compris');
+    expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
+  });
+
+  it('lists the handles of the furniture and the own choice of a facade', () => {
+    const text = spec();
+    expect(text).toContain('- Modèle pour tout le meuble : FLAT chromé, entraxe 128 (Barre plate, longueur 143 mm, entraxe des vis 128 mm, finition #D9DCDF)');
+    expect(text).toContain('- Sens de pose : verticale sur les portes, horizontale sur les tiroirs');
+    expect(text).toContain('- Façades à poignée : 1 porte, 2 tiroirs');
+    expect(text).toContain('poignée propre : Bouton chromé (Bouton, finition #D9DCDF)');
+  });
+
+  it('describes the division tree with interior sizes, numbered like the plan', () => {
+    const text = spec();
+    // 1700 - 2 × 19 = 1662 de large ; 730 - 100 (socle) - 2 × 19 = 592 de haut
+    expect(text).toContain(
+      '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
+    );
+    // (1662 - 2 × 19) / 3 = 541 ; (592 - 19) / 2 = 287
+    expect(text).toContain('  - Colonne 1 : 541 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 287 mm de haut (intérieur)');
+    expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
+    expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 541 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
+    expect(text).toContain('  - Colonne 3 · compartiment 4 : Niche ;');
+    expect(text).toContain('passe-câble');
+    expect(text).toContain('niche en retrait de 20 mm par rapport aux façades');
+    expect(text).toContain('- 4 compartiments : 1 porte, 2 tiroirs, 1 niche, 1 éclairage LED, 1 passe-câble');
+  });
+
+  it('reads config_data stored as JSON text, even encoded twice', () => {
+    expect(spec(JSON.stringify(JSON.stringify(CONFIG)))).toBe(spec());
+  });
+
+  it('falls back to the production code when the configuration is missing', () => {
+    const text = spec(null);
+    expect(text).toContain('Configuration détaillée indisponible');
+    expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
+  });
+
+  it('counts both leaves of a double door covering a group', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      children: [
+        { id: 'a', type: 'leaf', content: 'drawer' },
+        { id: 'g', type: 'horizontal', doorContent: 'door_double', children: [{ id: 'g0', type: 'leaf' }, { id: 'g1', type: 'leaf' }] },
+      ],
+    };
+    const text = spec({ ...CONFIG, advancedZones: root });
+    expect(text).toContain('- Façades à poignée : 2 portes, 1 tiroir');
+    expect(text).toContain('façade sur tout ce groupe : Double Porte');
+  });
+
+  it('says a push facade has no handle and a sliding door without a flush model has none', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      children: [
+        { id: 'a', type: 'leaf', content: 'push_drawer' },
+        { id: 'b', type: 'leaf', content: 'sliding_door' },
+      ],
+    };
+    const text = spec({ ...CONFIG, useMultiColor: false, advancedZones: root });
+    expect(text).toContain('sans poignée, ouverture par pression (push-to-open)');
+    expect(text).toContain('poignée propre : aucune, les vantaux se tirent par leur tranche');
+    expect(text).not.toContain('Façades de tiroirs :');
+  });
+});

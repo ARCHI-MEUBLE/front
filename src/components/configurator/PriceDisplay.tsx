@@ -78,7 +78,7 @@ export default function PriceDisplay({
             <>
               <Box className="h-4 w-4" />
               <span>
-                {isAdmin ? 'Terminer' : 'Valider avec un menuisier'}
+                {isAdmin ? 'Terminer' : 'Demander un devis'}
               </span>
             </>
           )}

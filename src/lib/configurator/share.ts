@@ -20,8 +20,10 @@ export interface SharedConfiguration {
   config_data: ConfigData;
 }
 
+// Demande de devis : le prénom et le nom figurent sur le devis, l'e-mail reçoit le devis et le lien pour l'accepter
 export interface ProjectRequest {
-  name: string;
+  firstName: string;
+  lastName: string;
   phone: string;
   email: string;
   message: string;
@@ -60,7 +62,8 @@ export async function sendProjectRequest(request: ProjectRequest): Promise<void>
   await callBackend(REQUEST_ENDPOINT, {
     method: 'POST',
     body: JSON.stringify({
-      name: request.name,
+      first_name: request.firstName,
+      last_name: request.lastName,
       phone: request.phone,
       email: request.email,
       message: request.message,
