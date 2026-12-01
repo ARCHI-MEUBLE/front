@@ -19,7 +19,9 @@ import {
   IconDownload,
   IconPalette,
   IconLoader2,
+  IconBox,
 } from '@tabler/icons-react';
+import { adminConfiguratorUrl } from '@/lib/adminConfiguratorUrl';
 import PaymentLinkModal from '@/components/admin/PaymentLinkModal';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
 import { OrderInvoicesCard } from '@/components/admin/OrderInvoicesCard';
@@ -827,15 +829,20 @@ export function DashboardOrders() {
                           prompt={item.prompt}
                         />
 
-                        <Button asChild variant="outline" size="sm" className="w-full">
-                          <a
-                            href={`/backend/api/files/dxf.php?id=${item.configuration_id}`}
-                            download={`configuration_${item.configuration_id}.dxf`}
-                          >
-                            <IconRuler className="w-4 h-4 mr-2" />
-                            Télécharger DXF pour la menuiserie
-                          </a>
-                        </Button>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {item.configuration_id > 0 && (
+                            <Configuration3DLink configurationId={item.configuration_id} prompt={item.prompt} />
+                          )}
+                          <Button asChild variant="outline" size="sm" className="w-full">
+                            <a
+                              href={`/backend/api/files/dxf.php?id=${item.configuration_id}`}
+                              download={`configuration_${item.configuration_id}.dxf`}
+                            >
+                              <IconRuler className="w-4 h-4 mr-2" />
+                              Télécharger DXF pour la menuiserie
+                            </a>
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </CardContent>
@@ -954,6 +961,52 @@ export function DashboardOrders() {
         />
       )}
     </>
+  );
+}
+
+// Meuble d'une commande ouvert en 3D, en lecture seule ; le configurateur y propose « Modifier » à l'admin.
+// Les lignes de commande ne portent pas le modèle : il est lu sur la configuration avant d'activer le lien.
+function Configuration3DLink({ configurationId, prompt }: { configurationId: number; prompt: string }) {
+  const [modelId, setModelId] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReady(false);
+    fetch(`/api/admin/configurations?id=${configurationId}`, { credentials: 'include', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const id = Number(data?.configuration?.template_id ?? data?.configuration?.model_id);
+        setModelId(Number.isInteger(id) && id > 0 ? id : null);
+      })
+      .catch(() => setModelId(null))
+      .finally(() => {
+        if (!controller.signal.aborted) setReady(true);
+      });
+    return () => controller.abort();
+  }, [configurationId]);
+
+  if (!ready) {
+    return (
+      <Button variant="outline" size="sm" className="w-full" disabled>
+        <IconLoader2 className="w-4 h-4 mr-2 animate-spin" />
+        Voir en 3D
+      </Button>
+    );
+  }
+
+  return (
+    <Button asChild variant="outline" size="sm" className="w-full">
+      <a
+        href={adminConfiguratorUrl({ id: configurationId, model_id: modelId, prompt }, 'view')}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Vue 3D en lecture seule, avec un bouton Modifier"
+      >
+        <IconBox className="w-4 h-4 mr-2" />
+        Voir en 3D
+      </a>
+    </Button>
   );
 }
 

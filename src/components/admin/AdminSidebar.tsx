@@ -10,7 +10,6 @@ import {
   IconCalendar,
   IconStar,
   IconSettings,
-  IconBuildingStore,
   IconLogout,
   IconUserCircle,
   IconBell,
@@ -21,6 +20,12 @@ import {
   IconCategory,
   IconCamera,
   IconMailbox,
+  IconChevronRight,
+  IconClipboardList,
+  IconCalendarPlus,
+  IconAdjustmentsHorizontal,
+  IconCalendarEvent,
+  type Icon,
 } from "@tabler/icons-react"
 
 import {
@@ -31,10 +36,14 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarGroup,
   SidebarGroupContent,
   useSidebar,
 } from "@/components/ui/sidebar"
+import type { DashboardSection } from "@/components/admin/dashboardSections"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import {
   DropdownMenu,
@@ -46,23 +55,7 @@ import {
   DropdownMenuGroup,
 } from "@/components/ui/dropdown-menu"
 
-export type DashboardSection =
-  | 'models'
-  | 'catalogue'
-  | 'facades'
-  | 'configs'
-  | 'orders'
-  | 'payments'
-  | 'invoices'
-  | 'leads'
-  | 'appointments'
-  | 'calendar'
-  | 'avis'
-  | 'pricing'
-  | 'samples'
-  | 'handles'
-  | 'realisations'
-  | 'password'
+export type { DashboardSection } from "@/components/admin/dashboardSections"
 
 interface AdminSidebarProps extends Omit<React.ComponentProps<typeof Sidebar>, 'onSelect'> {
   selectedSection: DashboardSection
@@ -70,75 +63,77 @@ interface AdminSidebarProps extends Omit<React.ComponentProps<typeof Sidebar>, '
   onLogout: () => void
   adminEmail?: string
   adminName?: string
+  // Notifications non lues par section, affichées en pastille à côté de la section et de sa catégorie
+  badges?: Partial<Record<DashboardSection, number>>
 }
 
-const navMain = [
+interface NavItem {
+  id: DashboardSection
+  title: string
+  icon: Icon
+}
+
+interface NavGroup {
+  id: string
+  title: string
+  icon: Icon
+  items: NavItem[]
+}
+
+// Catégories dépliables de la barre latérale
+const navGroups: NavGroup[] = [
   {
-    id: "models" as DashboardSection,
-    title: "Modèles de meubles",
-    icon: IconPackage,
+    id: "gestion",
+    title: "Gestion",
+    icon: IconAdjustmentsHorizontal,
+    items: [
+      { id: "pricing", title: "Prix & livraison", icon: IconCurrencyEuro },
+      { id: "models", title: "Modèles", icon: IconPackage },
+      { id: "catalogue", title: "Catalogue & pièces", icon: IconFileDescription },
+      { id: "facades", title: "Façades", icon: IconCategory },
+      { id: "handles", title: "Poignées", icon: IconGripHorizontal },
+      { id: "samples", title: "Matériaux & couleurs", icon: IconColorSwatch },
+    ],
   },
   {
-    id: "catalogue" as DashboardSection,
-    title: "Catalogue & Pièces",
-    icon: IconFileDescription,
-  },
-  {
-    id: "facades" as DashboardSection,
-    title: "Façades",
-    icon: IconCategory,
-  },
-  {
-    id: "configs" as DashboardSection,
-    title: "Configurations clients",
-    icon: IconBuildingStore,
-  },
-  {
-    id: "orders" as DashboardSection,
-    title: "Gestion des commandes",
+    id: "commandes",
+    title: "Commandes",
     icon: IconShoppingCart,
+    items: [
+      { id: "leads", title: "Demandes de devis", icon: IconMailbox },
+      { id: "orders", title: "Gestion des commandes", icon: IconClipboardList },
+      { id: "payments", title: "Paiements", icon: IconCreditCard },
+      { id: "invoices", title: "Facturation", icon: IconReceipt },
+    ],
   },
   {
-    id: "payments" as DashboardSection,
-    title: "Paiements",
-    icon: IconCreditCard,
-  },
-  {
-    id: "invoices" as DashboardSection,
-    title: "Facturation",
-    icon: IconReceipt,
-  },
-  {
-    id: "leads" as DashboardSection,
-    title: "Demandes & devis",
-    icon: IconMailbox,
-  },
-  {
-    id: "appointments" as DashboardSection,
-    title: "Demandes de RDV",
-    icon: IconCalendar,
-  },
-  {
-    id: "calendar" as DashboardSection,
-    title: "Calendrier",
-    icon: IconCalendar,
-  },
-  {
-    id: "pricing" as DashboardSection,
-    title: "Prix & livraison",
-    icon: IconCurrencyEuro,
-  },
-  {
-    id: "samples" as DashboardSection,
-    title: "Échantillons",
-    icon: IconColorSwatch,
-  },
-  {
-    id: "handles" as DashboardSection,
-    title: "Poignées",
-    icon: IconGripHorizontal,
+    id: "organisation",
+    title: "Organisation",
+    icon: IconCalendarEvent,
+    items: [
+      { id: "calendar", title: "Calendrier", icon: IconCalendar },
+      { id: "appointments", title: "Demandes de RDV", icon: IconCalendarPlus },
+    ],
   },
 ]
+
+const groupOf = (section: DashboardSection) => navGroups.find((group) => group.items.some((item) => item.id === section))
+
+// Pastille de notifications (même teinte que les actions à traiter des demandes de devis)
+function NotificationBadge({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-am-wine px-1.5 text-[11px] font-semibold leading-none text-white tabular-nums"
+      >
+        {count > 99 ? "99+" : count}
+      </span>
+      <span className="sr-only">{`, ${count} ${count > 1 ? "notifications non lues" : "notification non lue"}`}</span>
+    </>
+  )
+}
 
 const navSecondary = [
   {
@@ -163,8 +158,30 @@ const logoutItem = {
   icon: IconLogout,
 }
 
-export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, adminName, ...props }: AdminSidebarProps) {
+export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, adminName, badges = {}, ...props }: AdminSidebarProps) {
   const { isMobile } = useSidebar()
+  const idPrefix = React.useId()
+  // Catégories ouvertes : au départ celle de la section affichée
+  const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(() => {
+    const group = groupOf(selectedSection)
+    return new Set(group ? [group.id] : [])
+  })
+
+  // Section ouverte depuis une autre page (lien, bouton) : sa catégorie se déplie
+  React.useEffect(() => {
+    const group = groupOf(selectedSection)
+    if (!group) return
+    setOpenGroups((current) => (current.has(group.id) ? current : new Set(current).add(group.id)))
+  }, [selectedSection])
+
+  const toggleGroup = (groupId: string) => {
+    setOpenGroups((current) => {
+      const next = new Set(current)
+      if (next.has(groupId)) next.delete(groupId)
+      else next.add(groupId)
+      return next
+    })
+  }
 
   const getInitials = (name: string) => {
     return name
@@ -197,18 +214,52 @@ export function AdminSidebar({ selectedSection, onSelect, onLogout, adminEmail, 
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu className="space-y-1">
-              {navMain.map((item) => {
-                const Icon = item.icon
+              {navGroups.map((group) => {
+                const GroupIcon = group.icon
+                const open = openGroups.has(group.id)
+                const listId = `${idPrefix}-${group.id}`
+                const groupCount = group.items.reduce((sum, item) => sum + (badges[item.id] ?? 0), 0)
+                const containsSelected = group.items.some((item) => item.id === selectedSection)
                 return (
-                  <SidebarMenuItem key={item.id}>
+                  <SidebarMenuItem key={group.id}>
                     <SidebarMenuButton
-                      onClick={() => onSelect(item.id)}
-                      isActive={selectedSection === item.id}
-                      tooltip={item.title}
+                      onClick={() => toggleGroup(group.id)}
+                      aria-expanded={open}
+                      aria-controls={listId}
+                      // Catégorie repliée qui contient la section affichée : elle reste repérable
+                      isActive={!open && containsSelected}
+                      className="font-medium"
                     >
-                      <Icon className="size-4" />
-                      <span>{item.title}</span>
+                      <GroupIcon className="size-4" />
+                      <span className="flex-1 truncate">{group.title}</span>
+                      <NotificationBadge count={groupCount} />
+                      <IconChevronRight
+                        className={`size-4 shrink-0 text-muted-foreground transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+                        aria-hidden="true"
+                      />
                     </SidebarMenuButton>
+                    {/* Sans marge à droite : « Gestion des commandes » tient avec sa pastille */}
+                    <SidebarMenuSub id={listId} hidden={!open} className={`mr-0 pr-0 ${open ? "mt-1" : "hidden"}`}>
+                      {group.items.map((item) => {
+                        const Icon = item.icon
+                        return (
+                          <SidebarMenuSubItem key={item.id}>
+                            <SidebarMenuSubButton asChild isActive={selectedSection === item.id}>
+                              <button
+                                type="button"
+                                onClick={() => onSelect(item.id)}
+                                aria-current={selectedSection === item.id ? "page" : undefined}
+                                className="w-full cursor-pointer"
+                              >
+                                <Icon className="size-4" />
+                                <span className="flex-1 truncate text-left">{item.title}</span>
+                                <NotificationBadge count={badges[item.id] ?? 0} />
+                              </button>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )
+                      })}
+                    </SidebarMenuSub>
                   </SidebarMenuItem>
                 )
               })}

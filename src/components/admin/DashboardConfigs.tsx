@@ -3,6 +3,7 @@
 import { useState, useEffect, useId } from 'react';
 import { formatDate } from '@/lib/dateUtils';
 import { formatPrice } from '@/lib/format';
+import { adminConfiguratorUrl } from '@/lib/adminConfiguratorUrl';
 import {
   asBool,
   isEstimable,
@@ -393,11 +394,7 @@ export function DashboardConfigs() {
                               <TableCell className="text-right sticky right-0 bg-background">
                                 <div className="flex items-center justify-end gap-1">
                                   <Button
-                                    onClick={() => {
-                                      const match = config.prompt?.match(/^(M[1-5])\(/);
-                                      const templateKey = config.model_id ? String(config.model_id) : (match ? match[1] : 'M1');
-                                      window.open(`/configurator/${templateKey}?mode=view&configId=${config.id}&fromAdmin=true`, '_blank');
-                                    }}
+                                    onClick={() => window.open(adminConfiguratorUrl(config, 'view'), '_blank')}
                                     variant="outline"
                                     size="sm"
                                     className="h-8 px-2 sm:px-3 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
@@ -461,11 +458,7 @@ export function DashboardConfigs() {
                   </CardHeader>
                   <CardContent className="space-y-2">
                     <Button
-                      onClick={() => {
-                        const match = selectedConfig.prompt?.match(/^(M[1-5])\(/);
-                        const templateKey = selectedConfig.model_id ? String(selectedConfig.model_id) : (match ? match[1] : 'M1');
-                        window.open(`/configurator/${templateKey}?mode=view&configId=${selectedConfig.id}&fromAdmin=true`, '_blank');
-                      }}
+                      onClick={() => window.open(adminConfiguratorUrl(selectedConfig, 'view'), '_blank')}
                       variant="outline"
                       className="w-full h-10"
                     >
@@ -473,11 +466,7 @@ export function DashboardConfigs() {
                       Voir en 3D (lecture seule)
                     </Button>
                     <Button
-                      onClick={() => {
-                        const match = selectedConfig.prompt?.match(/^(M[1-5])\(/);
-                        const templateKey = selectedConfig.model_id ? String(selectedConfig.model_id) : (match ? match[1] : 'M1');
-                        window.open(`/configurator/${templateKey}?mode=edit&configId=${selectedConfig.id}&fromAdmin=true`, '_blank');
-                      }}
+                      onClick={() => window.open(adminConfiguratorUrl(selectedConfig, 'edit'), '_blank')}
                       className="w-full h-10 bg-blue-600 hover:bg-blue-700"
                     >
                       <IconEdit className="w-4 h-4 mr-2" />
