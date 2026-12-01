@@ -9,7 +9,7 @@ import type { ThreeCanvasHandle } from './types';
 import { getSafeColor, getHingeYPositions } from './scene/utils';
 import { TexturedMaterial } from './scene/TexturedMaterial';
 import { PanelSegmentHitbox, StructuralPanel, DoorHinge } from './scene/StructuralElements';
-import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor } from './scene/AnimatedDoors';
+import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor, DOOR_BACK_Z } from './scene/AnimatedDoors';
 import { SlidingDoor } from './scene/SlidingDoors';
 import { SLIDING_DOOR } from '@/lib/configurator/slidingDoor';
 import { AnimatedPushDrawer, AnimatedDrawer } from './scene/AnimatedDrawers';
@@ -193,7 +193,11 @@ export function Furniture({
         // faut le compenser pour que ce retrait soit le retrait réel, pas juste décaler le groupe.
         const mountingOffset = mountingStyle === 'encastre' ? -0.004 - 0.023 : 0;
         const doorOverlap = mountingStyle === 'encastre' ? 0 : thickness;
-        const doorRecess = 0;
+        // En encastré, la porte est dans l'ouverture (4 à 22 mm derrière le bord avant) : les étagères, cloisons et
+        // niches qu'elle couvre s'arrêtent 1 mm derrière elle, comme dans procedure_real.py où la porte prend son
+        // épaisseur à l'avant de la case. À 0, elles allaient jusqu'au bord avant et traversaient la porte.
+        // En applique, la porte est devant le meuble : rien à reculer.
+        const doorRecess = mountingStyle === 'encastre' ? -(mountingOffset + DOOR_BACK_Z) + 0.001 : 0;
         return { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess };
     }, [layout, leftExtensionMm, rightExtensionMm, height, mountingStyle]);
 
@@ -420,8 +424,8 @@ export function Furniture({
         frontRecess?: number;
     }
 
-    // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte (doorRecess, nul
-    // pour l'instant)
+    // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte encastrée
+    // (doorRecess, nul en applique)
     const separatorRecess = (segment: SeparatorSegment) =>
         Math.max(segment.frontRecess ?? 0, segment.behindDoor ? doorRecess : 0);
 
@@ -941,12 +945,13 @@ export function Furniture({
 
                 // Recul du contenu de la case : derrière une porte coulissante, la sienne ou celle d'un groupe parent
                 const leafRecess = Math.max(frontRecess, slidingRecessOf(zone.doorContent), slidingRecessOf(zone.content));
+                // Derrière une porte encastrée (la sienne ou celle d'un groupe parent), le contenu reste derrière elle
+                const behindDoor = hasDoorInFront || !!zone.doorContent || isLeafDoor(zone.content);
+                const innerRecess = Math.max(leafRecess, behindDoor ? doorRecess : 0);
 
                 if (zone.content === 'shelf') {
-                    const behindDoor = hasDoorInFront || !!zone.doorContent;
-
                     // Profondeur réduite de l'épaisseur du fond pour s'arrêter juste devant lui.
-                    const shelfRecess = Math.max(leafRecess, behindDoor ? doorRecess : 0);
+                    const shelfRecess = innerRecess;
                     const baseDepth = d - shelfRecess;
                     const baseZ = z - shelfRecess / 2;
                     const shelfDepth = baseDepth - backPanelThickness;
@@ -1016,12 +1021,12 @@ export function Furniture({
                     // fond fixe (collé au fond réel du meuble) : négatif = encastrée (creusée),
                     // positif = débordante (dépasse la façade), borné à ±30% de la profondeur du
                     // meuble (voir ZoneControls.tsx, même borne côté slider).
-                    const flushNicheDepth = d - backPanelThickness - leafRecess;
+                    const flushNicheDepth = d - backPanelThickness - innerRecess;
                     const maxOffset = d * 0.3;
-                    // Derrière une porte coulissante, la niche ne peut pas déborder dans ses vantaux
-                    const offset = Math.min(leafRecess > 0 ? 0 : maxOffset, Math.max(-maxOffset, (zone.nicheOffset ?? 0) / 1000));
+                    // Derrière une porte coulissante ou encastrée, la niche ne peut pas déborder dans la porte
+                    const offset = Math.min(innerRecess > 0 ? 0 : maxOffset, Math.max(-maxOffset, (zone.nicheOffset ?? 0) / 1000));
                     const nicheDepth = Math.max(0.02, flushNicheDepth + offset);
-                    const nicheCenterZ = z + backPanelThickness / 2 - leafRecess / 2 + offset / 2;
+                    const nicheCenterZ = z + backPanelThickness / 2 - innerRecess / 2 + offset / 2;
                     items.push(
                         <NicheLining
                             key={`${zone.id}-niche`}
@@ -1146,8 +1151,8 @@ export function Furniture({
                     items.push(
                         // Le bas de la case est déjà le dessus de l'étagère (les cases excluent les planches) :
                         // un décalage d'une demi-épaisseur faisait flotter les objets 9,5 mm au-dessus
-                        <group key={`${zone.id}-deco`} position={[x, y - height/2, z - leafRecess / 2]}>
-                            <ShelfDecoration width={width} height={height} depth={d - leafRecess} seed={zone.id} />
+                        <group key={`${zone.id}-deco`} position={[x, y - height/2, z - innerRecess / 2]}>
+                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} />
                         </group>
                     );
                 }

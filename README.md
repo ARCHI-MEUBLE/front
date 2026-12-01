@@ -93,7 +93,6 @@ Le site est sur http://localhost:3000.
 | `BACKEND_URL` | Adresse du backend pour le serveur Next seulement, si `NEXT_PUBLIC_API_URL` est vide |
 | `ADMIN_PATH` | Chemin de l'administration (voir [Administration](#administration)) — **indispensable pour y accéder**. Ancien nom : `NEXT_PUBLIC_ADMIN_PATH`, encore lu côté serveur mais recopié dans le code des navigateurs : à renommer |
 | `FRONT_PROXY_SECRET` | Secret partagé avec le backend (même valeur des deux côtés, 32 caractères au moins) : transmet l'adresse des visiteurs pour les limites anti-abus du backend |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Clé publique Stripe (`pk_test_…` en local) |
 | `NEXT_PUBLIC_SITE_URL` | Adresse canonique du site pour le référencement (par défaut `https://www.archimeuble.com`) |
 
 Les variables `NEXT_PUBLIC_*` sont copiées dans le code envoyé aux navigateurs : n'y mettez jamais de secret.
@@ -124,7 +123,8 @@ Les autres réglages (clé secrète Stripe, e-mails Resend, Calendly, Crisp…) 
 | `/contact-request` | Formulaire de contact |
 | `/avis` | Avis clients et formulaire pour en laisser un |
 | `/cart`, `/checkout` | Panier et commande |
-| `/paiement/[token]` | Paiement d'un lien envoyé par l'atelier (Stripe) |
+| `/paiement/[token]` | Lien de paiement envoyé par l'atelier : redirige vers la page de paiement Stripe Checkout |
+| `/paiement/confirmation` | Retour de Stripe après paiement (commandes du panier et liens de paiement) |
 | `/order-confirmation/[orderId]` | Confirmation de commande |
 | `/mentions-legales`, `/confidentialite` | Pages légales |
 | `/sitemap.xml` | Plan du site pour Google (voir [Référencement](#référencement)) |

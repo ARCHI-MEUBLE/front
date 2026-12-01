@@ -13,16 +13,17 @@ const isDev = process.env.NODE_ENV !== 'production';
 // (amorce des fichiers JavaScript de Turbopack, Next 16) que « script-src 'self' » bloquerait, et le site ne
 // fonctionnerait plus. L'appliquer demande un nonce par requête (proxy.ts + _document.tsx) ou 'unsafe-inline'.
 // - blob: et data: : modèles 3D et textures créés dans la page (réalité augmentée, aperçus, QR codes, avatars)
-// - Stripe (paiement) et Calendly (prise de rendez-vous, chargé seulement après accord du visiteur)
+// - Calendly (prise de rendez-vous, chargé seulement après accord du visiteur)
+// - Stripe n'en fait pas partie : le paiement se fait sur checkout.stripe.com, aucun script Stripe ne tourne sur le site
 // - en développement : rechargement à chaud de Next (eval, websocket)
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' https://js.stripe.com https://*.js.stripe.com https://assets.calendly.com${isDev ? " 'unsafe-eval' 'unsafe-inline'" : ''}`,
+  `script-src 'self' https://assets.calendly.com${isDev ? " 'unsafe-eval' 'unsafe-inline'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: https://*.stripe.com${backendUrl ? ` ${backendUrl.origin}` : ''}`,
+  `img-src 'self' data: blob:${backendUrl ? ` ${backendUrl.origin}` : ''}`,
   "font-src 'self' data:",
-  `connect-src 'self' blob: data: https://api.stripe.com${backendUrl ? ` ${backendUrl.origin}` : ''}${isDev ? ' ws: wss:' : ''}`,
-  'frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://calendly.com',
+  `connect-src 'self' blob: data:${backendUrl ? ` ${backendUrl.origin}` : ''}${isDev ? ' ws: wss:' : ''}`,
+  'frame-src https://calendly.com',
   "worker-src 'self' blob:",
   "media-src 'self' blob:",
   "object-src 'none'",
@@ -31,12 +32,12 @@ const contentSecurityPolicy = [
   "frame-ancestors 'self'",
 ].join('; ');
 
-// Fonctions du navigateur ouvertes au site : la caméra et la réalité augmentée (WebXR) pour « Voir chez moi », le
-// paiement pour Stripe. Le reste est fermé, y compris pour les cadres d'autres sites (Calendly…).
+// Fonctions du navigateur ouvertes au site : la caméra et la réalité augmentée (WebXR) pour « Voir chez moi ». Le reste
+// est fermé, y compris pour les cadres d'autres sites (Calendly…), et le paiement : il se fait chez Stripe.
 const permissionsPolicy = [
   'camera=(self)',
   'xr-spatial-tracking=(self)',
-  'payment=(self "https://js.stripe.com")',
+  'payment=()',
   'microphone=()',
   'geolocation=()',
   'usb=()',

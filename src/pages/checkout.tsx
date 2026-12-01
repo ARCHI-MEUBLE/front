@@ -12,12 +12,7 @@ import { MapPin, CreditCard, Package, Truck, Shield, Check, ChevronLeft } from '
 import { fetchCartShipping, shippingLines, type CartShipping, type ShippingLine } from '@/lib/shippingApi';
 import { cartTotals, isTrueFlag, orderPayment, sumItems, toAmount, type OrderPayment } from '@/lib/orderTotals';
 import FacadeDetailsModal from '@/components/facades/FacadeDetailsModal';
-
-// Import dynamique pour éviter les problèmes SSR avec Stripe
-const StripeCheckoutWrapper = dynamic(
-  () => import('@/components/checkout/StripeCheckoutWrapper'),
-  { ssr: false }
-);
+import StripeCheckoutButton from '@/components/checkout/StripeCheckoutButton';
 
 const FacadeCartPreview = dynamic(
   () => import('@/components/facades/FacadeCartPreview'),
@@ -527,12 +522,6 @@ export default function CheckoutStripe() {
   const grandTotal = orderAmounts ? orderAmounts.total : totals.total;
   const shippingKnown = orderAmounts !== null || shipping !== null;
 
-  // Stripe Public Key Check
-  const stripeKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-  if (!stripeKey && process.env.NODE_ENV === 'development') {
-    console.warn('Stripe Public Key is missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)');
-  }
-
   return (
     <>
       <Head>
@@ -797,11 +786,11 @@ export default function CheckoutStripe() {
                           )}
                         </div>
                       )}
-                      <StripeCheckoutWrapper
+                      <StripeCheckoutButton
                         orderId={orderId}
                         paymentType={paymentType}
-                        onAmount={setDueAmount}
-                        onError={(error) => setError(error)}
+                        amount={dueAmount}
+                        cancelled={router.query.annule !== undefined}
                       />
                     </div>
                   )}

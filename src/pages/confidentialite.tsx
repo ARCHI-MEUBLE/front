@@ -218,7 +218,7 @@ export default function Confidentialite() {
                 <ul className="ml-6 list-disc space-y-2">
                   <li><strong className="text-black">Cookie de session</strong> (ARCHIMEUBLE_SESSID) : votre connexion et votre panier, supprimé à la fermeture du navigateur</li>
                   <li><strong className="text-black">Stockage local du navigateur :</strong> le meuble en cours dans le configurateur, le panier d&apos;échantillons et vos préférences d&apos;affichage. Ces informations restent sur votre appareil.</li>
-                  <li><strong className="text-black">Stripe</strong>, sur les pages de paiement seulement : cookies de prévention de la fraude, indispensables au paiement</li>
+                  <li><strong className="text-black">Stripe</strong>, sur sa page de paiement (checkout.stripe.com) seulement : cookies de prévention de la fraude, indispensables au paiement</li>
                 </ul>
                 <p>
                   Le calendrier de prise de rendez-vous (Calendly) dépose ses propres cookies : il ne se charge qu&apos;après
