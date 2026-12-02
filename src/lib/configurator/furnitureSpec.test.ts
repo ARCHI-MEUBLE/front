@@ -128,9 +128,9 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain(
       '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
     );
-    // (1662 - 2 × 19) / 3 = 541 ; (592 - 19) / 2 = 287
+    // (1662 - 2 × 19) / 3 = 541 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
     expect(text).toContain('  - Colonne 1 : 541 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
-    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 287 mm de haut (intérieur)');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 296 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
     expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 541 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
     expect(text).toContain('  - Colonne 3 · compartiment 4 : Niche ;');
@@ -176,5 +176,43 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('sans poignée, ouverture par pression (push-to-open)');
     expect(text).toContain('poignée propre : aucune, les vantaux se tirent par leur tranche');
     expect(text).not.toContain('Façades de tiroirs :');
+  });
+});
+
+describe('buildFurnitureSpec : matières et planches entre tiroirs', () => {
+  const MATERIALS = new Map([
+    [1, 'Agglomere'],
+    [3, 'MDF + revetement (melamine)'],
+  ]);
+
+  it('dit quelle matière va où quand le meuble en mélange plusieurs', () => {
+    const text = buildFurnitureSpec({ configData: CONFIG, colorNames: COLORS, colorMaterials: MATERIALS });
+    expect(text).toContain('- Répartition des matières (2 matières dans ce meuble) :');
+    expect(text).toContain('  - Aggloméré : structure et cloisons verticales, étagères, fond');
+    expect(text).toContain('  - MDF + revêtement (mélaminé) : façades de tiroirs, compartiment 3 (porte gauche, couleur propre)');
+  });
+
+  it('ne fait pas de répartition pour une seule matière, ni sans connaître la matière des teintes', () => {
+    const single = buildFurnitureSpec({ configData: CONFIG, colorNames: COLORS, colorMaterials: new Map([[1, 'Agglomere'], [3, 'Agglomere']]) });
+    expect(single).not.toContain('Répartition des matières');
+    expect(spec()).not.toContain('Répartition des matières');
+  });
+
+  it('range les cloisons verticales avec la structure, les séparations horizontales avec les étagères', () => {
+    const text = spec();
+    expect(text).toContain('- Structure (côtés, dessus, dessous, cloisons verticales) : Chêne naturel (#D8C7A1)');
+    expect(text).toContain('- Étagères (séparations horizontales) : couleur principale');
+  });
+
+  it('signale qu’il n’y a pas de planche entre deux tiroirs voisins', () => {
+    expect(spec()).toContain('pas de planche entre les tiroirs voisins (niveaux 1-2)');
+  });
+
+  it('signale la planche gardée à la demande du client et la déduit des cotes', () => {
+    const [stack, ...others] = ROOT.children!;
+    const text = spec({ ...CONFIG, advancedZones: { ...ROOT, children: [{ ...stack, keepDividers: true }, ...others] } });
+    expect(text).toContain('planche de 19 mm gardée entre les tiroirs voisins (choix du client)');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 287 mm de haut (intérieur)');
+    expect(text).not.toContain('pas de planche entre les tiroirs voisins');
   });
 });
