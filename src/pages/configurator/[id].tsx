@@ -916,7 +916,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Les étapes Portes, Tiroirs et Finitions agissent sur un compartiment précis : on en présélectionne un
+    // Les étapes Portes et Finitions agissent sur un compartiment précis : on en présélectionne un
     const firstLeafId = (zone: Zone | null) => (zone ? listLeafZones(zone)[0]?.id : undefined);
     if (step === STEP.DOORS) {
       const keepSelection =
@@ -924,14 +924,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         (selectedZone !== null && !(selectedZone.id === 'root' && selectedZone.type !== 'leaf'));
       if (!keepSelection) {
         const leafId = firstLeafId(rootZone);
-        if (leafId) {
-          setSelectedZoneIds([leafId]);
-          setZoneTouched(true);
-        }
-      }
-    } else if (step === STEP.DRAWERS) {
-      if (!(selectedZoneIds.length === 1 && selectedZone?.type === 'leaf')) {
-        const leafId = firstLeafId(selectedZone ?? rootZone);
         if (leafId) {
           setSelectedZoneIds([leafId]);
           setZoneTouched(true);
@@ -3142,10 +3134,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
                         </StepSection>
 
-                        <StepSection title="Portes" aside="Pour le compartiment sélectionné">
+                        <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
-                              Cliquez sur un compartiment du meuble pour lui poser une porte.
+                              Cliquez sur un compartiment du meuble pour lui poser une porte, un tiroir ou une niche.
                             </ZoneEmptyState>
                           ) : (
                             <ZoneEditor
@@ -3159,22 +3151,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           </p>
                         </StepSection>
                       </>
-                    )}
-
-                    {activeStep === STEP.DRAWERS && (
-                      <StepSection title="Tiroirs, niches & rangements" aside="Pour le compartiment sélectionné">
-                        {selectedZoneIds.length === 0 ? (
-                          <ZoneEmptyState>
-                            Cliquez sur un compartiment du meuble pour lui poser un tiroir ou une niche.
-                          </ZoneEmptyState>
-                        ) : (
-                          <ZoneEditor
-                            {...zoneEditorProps}
-                            hideDimensions
-                            controlSections={['storage']}
-                          />
-                        )}
-                      </StepSection>
                     )}
 
                     {activeStep === STEP.MATERIALS && (

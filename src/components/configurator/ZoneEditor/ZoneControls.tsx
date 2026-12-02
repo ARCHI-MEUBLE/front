@@ -11,9 +11,9 @@ import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/a
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
 // propre sélecteur à l'étape Poignées, voir HandleSelector)
-export type ZoneControlSection = 'division' | 'facades' | 'storage' | 'accessories';
+export type ZoneControlSection = 'division' | 'facades' | 'accessories';
 
-export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'storage', 'accessories', 'division'];
+export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'accessories', 'division'];
 
 
 
@@ -616,6 +616,23 @@ export default function ZoneControls({
       );
     });
 
+  // Tiroirs & niches : uniquement sur un compartiment seul, ajoutés à la suite des portes dans le même menu
+  const storageOptionTiles = () =>
+    STORAGE_OPTIONS.map(({ id, icon, label, desc }) => (
+      <OptionTile
+        key={id}
+        icon={icon}
+        label={label}
+        desc={desc}
+        active={currentFacade === id}
+        disabledReason={facadeReason(id)}
+        onClick={() => {
+          setDoorSideDialog({ isOpen: false, doorType: null });
+          applyFacade(id);
+        }}
+      />
+    ));
+
   const renderDoorSideDialog = () =>
     doorSideDialog.isOpen && (
       <div className="mt-3 border border-black/10 bg-white p-4" style={{ borderRadius: '2px' }}>
@@ -717,19 +734,19 @@ export default function ZoneControls({
     <div className="space-y-6">
       {renderBreadcrumbs()}
 
-      {/* ── Portes & façades ─────────────────────────────── */}
+      {/* ── Portes, tiroirs & niches ──────────────────────── */}
       {show('facades') && (
         <div>
           <SectionLabel
             hint={
               isLeaf
-                ? undefined
+                ? 'Un tiroir ou une niche remplace la porte de ce compartiment.'
                 : isRoot
                   ? 'Une seule façade couvrira tout le meuble.'
                   : 'Les portes recouvriront tout ce groupe de compartiments.'
             }
           >
-            {isLeaf ? 'Portes & façades' : isRoot ? 'Portes sur tout le meuble' : 'Portes sur ce groupe'}
+            {isLeaf ? 'Portes & tiroirs' : isRoot ? 'Portes sur tout le meuble' : 'Portes sur ce groupe'}
           </SectionLabel>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -744,6 +761,7 @@ export default function ZoneControls({
               }}
             />
             {doorOptionTiles(zoneWidth)}
+            {isLeaf && storageOptionTiles()}
             {isLeaf && onApplyNoBack && (
               <OptionTile
                 icon={PanelBottomClose}
@@ -759,95 +777,79 @@ export default function ZoneControls({
           </div>
 
           {renderDoorSideDialog()}
-        </div>
-      )}
 
-      {/* ── Tiroirs & rangements (compartiments uniquement) ─── */}
-      {show('storage') && (
-        isLeaf ? (
-          <div>
-            <SectionLabel hint="Un tiroir ou une niche remplace la porte de ce compartiment.">
-              Tiroirs, niches & rangements
-            </SectionLabel>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              <OptionTile
-                icon={Minus}
-                label="Aucune"
-                desc="Compartiment ouvert"
-                active={(selectedZone.content ?? 'empty') === 'empty' && !selectedZone.noBack}
-                onClick={() => {
-                  setDoorSideDialog({ isOpen: false, doorType: null });
-                  onSetContent(selectedZone.id, 'empty');
-                }}
-              />
-              {STORAGE_OPTIONS.map(({ id, icon, label, desc }) => (
-                <OptionTile
-                  key={id}
-                  icon={icon}
-                  label={label}
-                  desc={desc}
-                  active={(selectedZone.content ?? 'empty') === id}
-                  disabledReason={facadeReason(id)}
-                  onClick={() => {
-                    setDoorSideDialog({ isOpen: false, doorType: null });
-                    onSetContent(selectedZone.id, id);
-                  }}
-                />
-              ))}
-            </div>
+          {/* Sous-menu tiroir : uniquement un compartiment réglé en tiroir */}
+          {isLeaf && keepDividersRow && <div className="mt-3">{keepDividersRow}</div>}
 
-            {keepDividersRow && <div className="mt-3">{keepDividersRow}</div>}
+          {isLeaf && selectedZone.content === 'niche' && (
+            <div className="mt-3 space-y-3">
+              <InfoNote>
+                Donnez-lui sa couleur à l&apos;étape Matières & couleurs : cliquez sur la niche, puis choisissez une teinte.
+              </InfoNote>
 
-            {selectedZone.content === 'niche' && (
-              <div className="mt-3 space-y-3">
-                <InfoNote>
-                  Donnez-lui sa couleur à l&apos;étape Matières & couleurs : cliquez sur la niche, puis choisissez une teinte.
-                </InfoNote>
-
-                {onSetNicheOffset && (() => {
-                  const maxOffsetMm = Math.max(10, Math.round((depth * 0.3) / 10) * 10);
-                  const offsetMm = selectedZone.nicheOffset ?? 0;
-                  const clampedOffsetMm = Math.min(maxOffsetMm, Math.max(-maxOffsetMm, offsetMm));
-                  const niveauLabel =
-                    clampedOffsetMm < 0 ? 'Niche encastrée' : clampedOffsetMm > 0 ? 'Niche débordante' : 'Niche affleurante';
-                  return (
-                    <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-black">{niveauLabel}</span>
-                        <span className="font-mono text-sm text-black/65">
-                          {clampedOffsetMm > 0 ? '+' : ''}{clampedOffsetMm} mm
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-maxOffsetMm}
-                        max={maxOffsetMm}
-                        step={5}
-                        value={clampedOffsetMm}
-                        onChange={(e) => onSetNicheOffset(selectedZone.id, Number(e.target.value) || undefined)}
-                        className="mt-2 w-full"
-                      />
-                      <div className="mt-1 flex items-center justify-between text-xs text-black/50">
-                        <span>Encastrée</span>
-                        <span>Affleurante</span>
-                        <span>Débordante</span>
-                      </div>
+              {onSetNicheOffset && (() => {
+                const maxOffsetMm = Math.max(10, Math.round((depth * 0.3) / 10) * 10);
+                const offsetMm = selectedZone.nicheOffset ?? 0;
+                const clampedOffsetMm = Math.min(maxOffsetMm, Math.max(-maxOffsetMm, offsetMm));
+                const niveauLabel =
+                  clampedOffsetMm < 0 ? 'Niche encastrée' : clampedOffsetMm > 0 ? 'Niche débordante' : 'Niche affleurante';
+                return (
+                  <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-black">{niveauLabel}</span>
+                      <span className="font-mono text-sm text-black/65">
+                        {clampedOffsetMm > 0 ? '+' : ''}{clampedOffsetMm} mm
+                      </span>
                     </div>
-                  );
-                })()}
+                    <input
+                      type="range"
+                      min={-maxOffsetMm}
+                      max={maxOffsetMm}
+                      step={5}
+                      value={clampedOffsetMm}
+                      onChange={(e) => onSetNicheOffset(selectedZone.id, Number(e.target.value) || undefined)}
+                      className="mt-2 w-full"
+                    />
+                    <div className="mt-1 flex items-center justify-between text-xs text-black/50">
+                      <span>Encastrée</span>
+                      <span>Affleurante</span>
+                      <span>Débordante</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {isLeaf && (selectedZone.content === 'drawer' || selectedZone.content === 'push_drawer') && onSetDrawerModel && (
+            <div className="mt-3 space-y-2">
+              <SectionLabel hint="La profondeur du caisson s'ajuste seule à celle du meuble, selon les glissières disponibles pour cette référence.">
+                Référence du tiroir
+              </SectionLabel>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
+                {DRAWER_MODELS.map((model) => (
+                  <DrawerModelTile
+                    key={model.key}
+                    model={model}
+                    selected={resolveZoneDrawerModel(selectedZone).key === model.key}
+                    disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm)}
+                    onSelect={() => onSetDrawerModel(selectedZone.id, model.key)}
+                  />
+                ))}
               </div>
-            )}
-          </div>
-        ) : keepDividersRow ? (
-          <div>
-            <SectionLabel hint="Sans planche, chaque tiroir coulisse sur ses glissières, fixées aux côtés du meuble.">
-              Tiroirs de ce groupe
-            </SectionLabel>
-            {keepDividersRow}
-          </div>
-        ) : !show('facades') ? (
-          <InfoNote>Ce groupe est divisé : cliquez sur l&apos;un de ses compartiments pour y mettre un tiroir.</InfoNote>
-        ) : null
+            </div>
+          )}
+
+          {/* Sous-menu tiroir d'un groupe : planche à garder ou non entre deux tiroirs empilés */}
+          {!isLeaf && keepDividersRow && (
+            <div className="mt-3">
+              <SectionLabel hint="Sans planche, chaque tiroir coulisse sur ses glissières, fixées aux côtés du meuble.">
+                Tiroirs de ce groupe
+              </SectionLabel>
+              {keepDividersRow}
+            </div>
+          )}
+        </div>
       )}
 
       {/* ── Accessoires (compartiments uniquement) ───────── */}
