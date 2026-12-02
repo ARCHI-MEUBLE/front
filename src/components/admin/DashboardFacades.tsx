@@ -21,7 +21,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import {
   Table,
   TableBody,
@@ -296,17 +297,17 @@ export function DashboardFacades() {
             </div>
           ) : (
             <Tabs value={tab} onValueChange={setTab} className="w-full">
-              <TabsList className="grid w-full grid-cols-3 gap-2 mb-6 bg-muted/50 p-2">
-                <TabsTrigger value="materials" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground font-medium">
+              <AdminTabsList className="mb-6 grid grid-cols-1 sm:grid-cols-3">
+                <AdminTabsTrigger value="materials" size="section" icon={<IconPalette />} hint="Couleurs et textures proposées">
                   Matériaux ({materials.length})
-                </TabsTrigger>
-                <TabsTrigger value="settings" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground font-medium">
+                </AdminTabsTrigger>
+                <AdminTabsTrigger value="settings" size="section" icon={<IconRuler />} hint="Dimensions et charnières">
                   Paramètres
-                </TabsTrigger>
-                <TabsTrigger value="pricing" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground font-medium">
+                </AdminTabsTrigger>
+                <AdminTabsTrigger value="pricing" size="section" icon={<IconCurrencyEuro />} hint="Prix au m² et des charnières">
                   Tarification
-                </TabsTrigger>
-              </TabsList>
+                </AdminTabsTrigger>
+              </AdminTabsList>
 
               {/* Materials Tab */}
               <TabsContent value="materials" className="space-y-6">
@@ -601,16 +602,14 @@ function MaterialModal({
           <div className="space-y-3">
             <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Apparence</Label>
             <Tabs value={renderMode} onValueChange={(val) => setRenderMode(val as 'color' | 'texture')} className="w-full">
-              <TabsList className="grid w-full grid-cols-2 h-9">
-                <TabsTrigger value="color" className="text-xs gap-1.5">
-                  <IconPalette className="w-3.5 h-3.5" />
+              <AdminTabsList className="grid grid-cols-2">
+                <AdminTabsTrigger value="color" size="compact" icon={<IconPalette />}>
                   Couleur
-                </TabsTrigger>
-                <TabsTrigger value="texture" className="text-xs gap-1.5">
-                  <IconPhoto className="w-3.5 h-3.5" />
+                </AdminTabsTrigger>
+                <AdminTabsTrigger value="texture" size="compact" icon={<IconPhoto />}>
                   Image
-                </TabsTrigger>
-              </TabsList>
+                </AdminTabsTrigger>
+              </AdminTabsList>
 
               {/* Mode couleur */}
               <TabsContent value="color" className="pt-3 space-y-3">

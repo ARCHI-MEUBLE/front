@@ -19,18 +19,22 @@ import {
   IconDownload,
   IconPalette,
   IconLoader2,
+  IconBox,
 } from '@tabler/icons-react';
+import { adminConfiguratorUrl } from '@/lib/adminConfiguratorUrl';
 import PaymentLinkModal from '@/components/admin/PaymentLinkModal';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
 import { OrderInvoicesCard } from '@/components/admin/OrderInvoicesCard';
 import { OrderEmailsCard } from '@/components/admin/OrderEmailsCard';
 import { OrderFromRequestDialog } from '@/components/admin/OrderFromRequestDialog';
+import { orderAdminApi } from '@/lib/orderAdminApi';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -161,6 +165,10 @@ const getHingeTypeLabel = (hingeType: string): string => {
   return HINGE_TYPE_LABELS[hingeType] || hingeType;
 };
 
+// Liste des commandes : 100 par appel (limite du back), et au plus 10 000 au total
+const ORDERS_PAGE = 100;
+const ORDERS_MAX = 10000;
+
 // Les montants DECIMAL arrivent parfois en texte (« 1290.00 »)
 const amount = (value: unknown): number => {
   const n = Number(value ?? 0);
@@ -197,6 +205,8 @@ function depositPreview(order: Order, percent: number): { deposit: number; balan
 
 export function DashboardOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
+  // Nombre de commandes par statut, toutes commandes confondues (renvoyé par le back)
+  const [statusCounts, setStatusCounts] = useState<Partial<Record<string, number>> | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(true);
@@ -209,10 +219,29 @@ export function DashboardOrders() {
   const [depositDialogKey, setDepositDialogKey] = useState(0);
   // Acompte par défaut (Prix & livraison > Paiement) ; null si le réglage est introuvable
   const [depositDefault, setDepositDefault] = useState<number | null>(null);
+  const [syncingPayment, setSyncingPayment] = useState(false);
 
   useEffect(() => {
     loadOrders();
   }, [filterStatus]);
+
+  // Paiement fait chez Stripe mais absent de la commande (webhook perdu, client parti avant le retour sur le site) :
+  // le serveur interroge Stripe et enregistre ce qui manque, en signalant un éventuel double paiement à rembourser
+  const syncPaymentWithStripe = async (order: Order) => {
+    setSyncingPayment(true);
+    try {
+      const logs = await orderAdminApi.syncPayment(order.id);
+      const report = logs.length > 0 ? logs.join('\n') : 'Aucune mise à jour nécessaire';
+      const needsAttention = logs.some((log) => /NON|double|Erreur|impossible|ignoré/i.test(log));
+      (needsAttention ? toast.error : toast.success)(report, { duration: 10000 });
+      await loadOrders();
+      await loadOrderDetails(order.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Vérification auprès de Stripe impossible');
+    } finally {
+      setSyncingPayment(false);
+    }
+  };
 
   useEffect(() => {
     pricingAdminApi
@@ -221,21 +250,29 @@ export function DashboardOrders() {
       .catch(() => setDepositDefault(null));
   }, []);
 
+  // Toutes les commandes du filtre, page par page (le back en renvoie 100 au plus par appel) ; les compteurs du
+  // haut viennent du back et portent sur toutes les commandes, quel que soit le filtre
   const loadOrders = async () => {
     try {
-      let url = '/api/admin/orders';
-      if (filterStatus !== 'all') {
-        url += `?status=${filterStatus}`;
+      const all: Order[] = [];
+      let counts: Partial<Record<string, number>> | null = null;
+      for (let offset = 0; offset < ORDERS_MAX; offset += ORDERS_PAGE) {
+        const params = new URLSearchParams({ limit: String(ORDERS_PAGE), offset: String(offset) });
+        if (filterStatus !== 'all') params.set('status', filterStatus);
+        const response = await fetch(`/api/admin/orders?${params}`, { credentials: 'include' });
+        if (!response.ok) {
+          throw new Error('Erreur lors du chargement des commandes');
+        }
+        const data = await response.json();
+        const page: Order[] = data.orders || [];
+        all.push(...page);
+        counts ??= data.stats ?? null;
+        const total = Number(data.total);
+        if (page.length < ORDERS_PAGE || (Number.isFinite(total) && all.length >= total)) break;
       }
-
-      const response = await fetch(url, { credentials: 'include' });
-
-      if (!response.ok) {
-        throw new Error('Erreur lors du chargement des commandes');
-      }
-
-      const data = await response.json();
-      setOrders(data.orders || []);
+      setOrders(all);
+      setStatusCounts(counts);
+      setError('');
     } catch (err: any) {
       setError(err.message || 'Erreur lors du chargement');
     } finally {
@@ -319,11 +356,13 @@ export function DashboardOrders() {
 
   const getOrderTotal = orderTotal;
 
-  // Calculate important stats
+  // Compteurs du haut : toutes les commandes, pas seulement celles du filtre affiché
+  const countOf = (status: string) =>
+    statusCounts ? Number(statusCounts[status] ?? 0) : orders.filter((o) => o.status === status).length;
   const stats = {
-    pending: orders.filter(o => o.status === 'pending').length,
-    in_production: orders.filter(o => o.status === 'in_production').length,
-    shipped: orders.filter(o => o.status === 'shipped').length,
+    pending: countOf('pending'),
+    in_production: countOf('in_production'),
+    shipped: countOf('shipped'),
   };
 
   if (isLoading) {
@@ -350,16 +389,17 @@ export function DashboardOrders() {
             <CardAction>
               <Badge variant="outline">
                 <IconClock className="size-3" />
-                À traiter
+                Paiement attendu
               </Badge>
             </CardAction>
           </CardHeader>
+          {/* Une commande reste « En attente » jusqu'au premier paiement (acompte ou totalité), puis passe « Confirmée » */}
           <CardFooter className="flex-col items-start gap-1.5 text-sm">
             <div className="line-clamp-1 flex gap-2 font-medium">
-              Commandes en attente <IconClock className="size-4" />
+              Aucun paiement reçu <IconClock className="size-4" />
             </div>
             <div className="text-muted-foreground">
-              Nécessitent validation
+              Passent en « Confirmée » au premier paiement
             </div>
           </CardFooter>
         </Card>
@@ -427,15 +467,14 @@ export function DashboardOrders() {
         </CardHeader>
         <CardContent>
           <Tabs value={filterStatus} onValueChange={setFilterStatus}>
-            <TabsList className="grid grid-cols-3 lg:grid-cols-7 w-full">
-              <TabsTrigger value="all">Toutes</TabsTrigger>
+            <AdminTabsList className="grid grid-cols-3 lg:grid-cols-7">
+              <AdminTabsTrigger value="all">Toutes</AdminTabsTrigger>
               {Object.entries(STATUS_CONFIG).map(([status, { label, Icon }]) => (
-                <TabsTrigger key={status} value={status} className="flex items-center gap-1">
-                  <Icon className="w-3 h-3" />
+                <AdminTabsTrigger key={status} value={status} icon={<Icon />} aria-label={label} title={label}>
                   <span className="hidden sm:inline">{label}</span>
-                </TabsTrigger>
+                </AdminTabsTrigger>
               ))}
-            </TabsList>
+            </AdminTabsList>
           </Tabs>
         </CardContent>
       </Card>
@@ -680,7 +719,7 @@ export function DashboardOrders() {
                               <p className="text-xs text-muted-foreground">Finition: {item.variation_name}</p>
                             )}
                             <p className="text-xs font-semibold text-primary mt-1">
-                              {item.quantity} × {item.unit_price}€ = {item.total_price}€
+                              {item.quantity} × {formatPrice(item.unit_price)} = {formatPrice(item.total_price)}
                             </p>
                           </div>
                         </div>
@@ -744,7 +783,7 @@ export function DashboardOrders() {
                                   </p>
                                 )}
                                 <p className="text-xs font-semibold text-primary mt-2">
-                                  {facade.quantity} × {Number(facade.unit_price).toFixed(2)}€ = {Number(facade.total_price).toFixed(2)}€
+                                  {facade.quantity} × {formatPrice(facade.unit_price)} = {formatPrice(facade.total_price)}
                                 </p>
                               </div>
                             </div>
@@ -779,8 +818,8 @@ export function DashboardOrders() {
                           <div>
                             <h4 className="font-medium text-sm">{item.name || 'Sans nom'}</h4>
                             <p className="text-xs text-muted-foreground">
-                              Quantité: {item.quantity} × {item.price}€ ={' '}
-                              <span className="font-semibold">{item.quantity * item.price}€</span>
+                              Quantité : {item.quantity} × {formatPrice(item.price)} ={' '}
+                              <span className="font-semibold">{formatPrice(item.quantity * amount(item.price))}</span>
                             </p>
                           </div>
                           <Badge variant={item.config_data?.features?.installation === true ? 'default' : 'outline'}>
@@ -807,15 +846,20 @@ export function DashboardOrders() {
                           prompt={item.prompt}
                         />
 
-                        <Button asChild variant="outline" size="sm" className="w-full">
-                          <a
-                            href={`/backend/api/files/dxf.php?id=${item.configuration_id}`}
-                            download={`configuration_${item.configuration_id}.dxf`}
-                          >
-                            <IconRuler className="w-4 h-4 mr-2" />
-                            Télécharger DXF pour la menuiserie
-                          </a>
-                        </Button>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {item.configuration_id > 0 && (
+                            <Configuration3DLink configurationId={item.configuration_id} prompt={item.prompt} />
+                          )}
+                          <Button asChild variant="outline" size="sm" className="w-full">
+                            <a
+                              href={`/backend/api/files/dxf.php?id=${item.configuration_id}`}
+                              download={`configuration_${item.configuration_id}.dxf`}
+                            >
+                              <IconRuler className="w-4 h-4 mr-2" />
+                              Télécharger DXF pour la menuiserie
+                            </a>
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </CardContent>
@@ -882,6 +926,16 @@ export function DashboardOrders() {
                           <IconLink className="w-4 h-4" />
                           Générer un lien de paiement
                         </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() => syncPaymentWithStripe(selectedOrder)}
+                          disabled={syncingPayment}
+                          className="mt-2 w-full gap-2"
+                          title="Retrouver chez Stripe un paiement absent de la commande"
+                        >
+                          {syncingPayment ? <IconLoader2 className="w-4 h-4 animate-spin" /> : <IconRefresh className="w-4 h-4" />}
+                          Vérifier le paiement auprès de Stripe
+                        </Button>
                       </div>
                     </CardContent>
                 </Card>
@@ -924,6 +978,52 @@ export function DashboardOrders() {
         />
       )}
     </>
+  );
+}
+
+// Meuble d'une commande ouvert en 3D, en lecture seule ; le configurateur y propose « Modifier » à l'admin.
+// Les lignes de commande ne portent pas le modèle : il est lu sur la configuration avant d'activer le lien.
+function Configuration3DLink({ configurationId, prompt }: { configurationId: number; prompt: string }) {
+  const [modelId, setModelId] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setReady(false);
+    fetch(`/api/admin/configurations?id=${configurationId}`, { credentials: 'include', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const id = Number(data?.configuration?.template_id ?? data?.configuration?.model_id);
+        setModelId(Number.isInteger(id) && id > 0 ? id : null);
+      })
+      .catch(() => setModelId(null))
+      .finally(() => {
+        if (!controller.signal.aborted) setReady(true);
+      });
+    return () => controller.abort();
+  }, [configurationId]);
+
+  if (!ready) {
+    return (
+      <Button variant="outline" size="sm" className="w-full" disabled>
+        <IconLoader2 className="w-4 h-4 mr-2 animate-spin" />
+        Voir en 3D
+      </Button>
+    );
+  }
+
+  return (
+    <Button asChild variant="outline" size="sm" className="w-full">
+      <a
+        href={adminConfiguratorUrl({ id: configurationId, model_id: modelId, prompt }, 'view')}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Vue 3D en lecture seule, avec un bouton Modifier"
+      >
+        <IconBox className="w-4 h-4 mr-2" />
+        Voir en 3D
+      </a>
+    </Button>
   );
 }
 

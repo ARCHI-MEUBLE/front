@@ -8,7 +8,7 @@ import { Header } from '@/components/Header';
 import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import { formatPrice } from '@/lib/format';
 import { Footer } from '@/components/Footer';
-import { MapPin, CreditCard, Package, Truck, Shield, Check, ChevronLeft } from 'lucide-react';
+import { MapPin, CreditCard, Package, Truck, Shield, Check } from 'lucide-react';
 import { fetchCartShipping, shippingLines, type CartShipping, type ShippingLine } from '@/lib/shippingApi';
 import { cartTotals, isTrueFlag, orderPayment, sumItems, toAmount, type OrderPayment } from '@/lib/orderTotals';
 import FacadeDetailsModal from '@/components/facades/FacadeDetailsModal';
@@ -440,7 +440,7 @@ export default function CheckoutStripe() {
           })
         });
 
-        router.push(`/order-confirmation?order_id=${result.order.id}`);
+        router.push(`/order-confirmation/${result.order.id}`);
       } else if (result.order.needs_validation) {
         // Commande avec configurations 3D → nécessite validation admin avant paiement
         router.push(`/order-confirmation/${result.order.id}`);
@@ -795,13 +795,8 @@ export default function CheckoutStripe() {
                     </div>
                   )}
 
-                  <button
-                    onClick={() => setStep('shipping')}
-                    className="inline-flex items-center gap-2 text-sm text-black/65 transition-colors hover:text-black"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    Retour aux informations de livraison
-                  </button>
+                  {/* Pas de retour au formulaire de livraison : la commande est créée et le panier vidé, le
+                      formulaire en recréerait une depuis un panier vide. L'annulation chez Stripe ramène ici. */}
                 </div>
               )}
             </div>
