@@ -40,6 +40,7 @@ import {
     type HandleModel,
     type ResolvedHandle,
 } from '@/lib/configurator/handles';
+import { resolveZoneDrawerModel, resolveDrawerDepthMm } from '@/lib/configurator/drawerModels';
 
 export type { ThreeCanvasHandle };
 
@@ -976,6 +977,11 @@ export function Furniture({
                 } else if (zone.content === 'drawer' && !hideFacades) {
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
+                    // Profondeur réellement disponible jusqu'à la vraie plaque du fond, puis la plus grande
+                    // glissière de la référence posée (drawerModels.ts) qui tient dedans.
+                    const drawerModel = resolveZoneDrawerModel(zone);
+                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedDrawer
@@ -985,8 +991,10 @@ export function Furniture({
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
                             boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
+                            boxDepth={drawerBoxDepth}
                             depth={d}
+                            sideHeight={drawerModel.sideHeightMm / 1000}
+                            topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
                             handle={resolveZoneHandle(zone, 'drawer', handleModels, furnitureHandles)}
@@ -997,6 +1005,9 @@ export function Furniture({
                 } else if (zone.content === 'push_drawer' && !hideFacades) {
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
+                    const drawerModel = resolveZoneDrawerModel(zone);
+                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedPushDrawer
@@ -1006,8 +1017,10 @@ export function Furniture({
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
                             boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
+                            boxDepth={drawerBoxDepth}
                             depth={d}
+                            sideHeight={drawerModel.sideHeightMm / 1000}
+                            topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
                             isOpen={openCompartments[zone.id]}
