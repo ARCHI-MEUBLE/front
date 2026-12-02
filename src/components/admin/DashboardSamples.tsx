@@ -15,7 +15,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { AlertTriangle, Plus, Trash2, ImageIcon, Hash, Loader2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
@@ -597,14 +598,14 @@ function AddColorForm({
         className="h-8 text-xs"
       />
       <Tabs value={mode} onValueChange={(val) => setMode(val as 'image' | 'hex')} className="w-full">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="image" className="text-xs">
-            <ImageIcon className="mr-2 h-3 w-3" /> Image
-          </TabsTrigger>
-          <TabsTrigger value="hex" className="text-xs">
-            <Hash className="mr-2 h-3 w-3" /> HEX
-          </TabsTrigger>
-        </TabsList>
+        <AdminTabsList className="grid grid-cols-2">
+          <AdminTabsTrigger value="image" size="compact" icon={<ImageIcon />}>
+            Image
+          </AdminTabsTrigger>
+          <AdminTabsTrigger value="hex" size="compact" icon={<Hash />}>
+            HEX
+          </AdminTabsTrigger>
+        </AdminTabsList>
 
         <TabsContent value="image" className="pt-2">
           <Input

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { IconAlertTriangle, IconFileTypePdf, IconLoader2 } from '@tabler/icons-react';
+import { IconAlertTriangle, IconFileInvoice, IconFileTypePdf, IconLicense, IconLoader2 } from '@tabler/icons-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { InvoiceSettingsForm } from '@/components/admin/InvoiceSettingsForm';
 import { INVOICE_KIND_LABELS, invoiceAdminApi, type InvoiceRow } from '@/lib/invoiceAdminApi';
 
@@ -57,13 +58,22 @@ export function DashboardInvoices() {
   return (
     <div className="space-y-4">
       <Tabs value={tab} onValueChange={(value) => setTab(value as typeof tab)}>
-        <TabsList>
-          <TabsTrigger value="register">Registre des factures</TabsTrigger>
-          <TabsTrigger value="settings">
-            Mentions légales
-            {missing.length > 0 && <IconAlertTriangle className="ml-1.5 h-4 w-4 text-amber-600" aria-label="Mentions manquantes" />}
-          </TabsTrigger>
-        </TabsList>
+        <AdminTabsList className="grid grid-cols-1 sm:grid-cols-2">
+          <AdminTabsTrigger value="register" size="section" icon={<IconFileInvoice />} hint="Factures émises, conservées 10 ans">
+            Registre des factures
+          </AdminTabsTrigger>
+          <AdminTabsTrigger
+            value="settings"
+            size="section"
+            icon={<IconLicense />}
+            hint={missing.length > 0 ? 'Mentions à compléter' : 'SIREN, statut juridique et TVA'}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              Mentions légales
+              {missing.length > 0 && <IconAlertTriangle className="size-4 text-amber-500" aria-label="Mentions manquantes" />}
+            </span>
+          </AdminTabsTrigger>
+        </AdminTabsList>
       </Tabs>
 
       {tab === 'settings' ? (

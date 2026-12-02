@@ -1,7 +1,9 @@
 import Link from 'next/link';
-import { Check, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { HOME_MONO_SM, HOME_PILL_WINE } from '@/components/home/homeLayout';
+import { OrderProgressSteps } from '@/components/orders/OrderProgressSteps';
 import { formatPrice } from '@/lib/format';
+import { orderSteps } from '@/lib/orderProgress';
 import { formatDate, quotePublicApi, type PublicQuote } from '@/lib/quoteApi';
 
 const INVOICE_LABELS: Record<string, string> = {
@@ -13,20 +15,15 @@ const INVOICE_LABELS: Record<string, string> = {
 
 type Order = NonNullable<PublicQuote['order']>;
 
-function steps(order: Order, acceptedAt: string | null) {
-  const deposit = order.payment_strategy === 'deposit';
-  const made = ['in_production', 'shipped', 'delivered'].includes(order.status);
-  const list = [
-    { label: 'Devis signé', done: true, detail: formatDate(acceptedAt, true) },
-    deposit
-      ? { label: 'Acompte payé', done: order.deposit_payment_status === 'paid', detail: formatPrice(order.deposit_amount) }
-      : { label: 'Commande payée', done: order.payment_status === 'paid', detail: formatPrice(order.total_amount) },
-    { label: 'Fabrication', done: made, detail: order.status === 'in_production' ? 'en cours' : '' },
-  ];
-  if (deposit) list.push({ label: 'Solde payé', done: order.balance_payment_status === 'paid', detail: formatPrice(order.remaining_amount) });
-  list.push({ label: 'Livraison', done: order.status === 'delivered', detail: order.status === 'shipped' ? 'en route' : formatDate(order.delivered_at) });
-  return list;
-}
+const steps = (order: Order, acceptedAt: string | null) =>
+  orderSteps(
+    { ...order, total: order.total_amount },
+    {
+      first: [{ label: 'Devis signé', done: true, detail: formatDate(acceptedAt, true) }],
+      makingLabel: 'Fabrication',
+      deliveryDetail: formatDate(order.delivered_at),
+    }
+  );
 
 // Après l'acceptation, la page du devis devient le suivi de la commande : étapes, paiement à faire, factures
 export function QuoteTracking({ token, data }: { token: string; data: PublicQuote }) {
@@ -43,17 +40,7 @@ export function QuoteTracking({ token, data }: { token: string; data: PublicQuot
         <p className={HOME_MONO_SM}>Commande {order.order_number}</p>
         <h2 className="m-0 mt-1 text-[22px] font-medium">Suivi de votre meuble</h2>
       </div>
-      <ol className="flex flex-col gap-3">
-        {steps(order, data.quote.decided_at).map((step) => (
-          <li key={step.label} className="flex items-center gap-3">
-            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${step.done ? 'border-am-navy bg-am-navy text-white' : 'border-black/20 text-transparent'}`}>
-              <Check className="h-4 w-4" />
-            </span>
-            <span className={step.done ? 'font-medium' : 'text-black/65'}>{step.label}</span>
-            {step.detail && <span className="text-sm text-black/60">{step.detail}</span>}
-          </li>
-        ))}
-      </ol>
+      <OrderProgressSteps steps={steps(order, data.quote.decided_at)} />
       {link && (
         <Link href={`/paiement/${link.token}`} className={`${HOME_PILL_WINE} w-fit`}>
           {payLabel} : {formatPrice(link.amount)}

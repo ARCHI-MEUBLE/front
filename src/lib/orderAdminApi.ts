@@ -89,4 +89,13 @@ export const orderAdminApi = {
     const data = await call<{ emails: EmailLogEntry[] }>(`admin/email-log.php?recipient=${encodeURIComponent(recipient)}&limit=30`);
     return data.emails;
   },
+  // Demande à Stripe les paiements de la commande et enregistre ceux qui manquent (webhook non reçu, client parti
+  // avant le retour sur le site). Renvoie le compte rendu, une ligne par paiement examiné.
+  async syncPayment(orderId: number | string): Promise<string[]> {
+    const data = await call<{ logs?: unknown }>('admin/sync-payment-status.php', {
+      method: 'POST',
+      body: JSON.stringify({ order_id: Number(orderId) }),
+    });
+    return Array.isArray(data.logs) ? data.logs.filter((log): log is string => typeof log === 'string') : [];
+  },
 };

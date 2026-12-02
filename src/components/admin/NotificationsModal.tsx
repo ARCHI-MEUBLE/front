@@ -1,42 +1,46 @@
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/router';
 import Link from 'next/link';
-import { formatDate } from '@/lib/dateUtils';
 import { adminUrl } from '@/lib/adminPath';
 import {
   IconBell,
   IconCheck,
-  IconX,
   IconShoppingCart,
   IconCreditCard,
   IconSettings,
   IconPhone,
   IconVideo,
   IconRefresh,
+  IconMailbox,
+  IconMail,
+  IconMessage,
+  IconCircleCheck,
+  IconCircleX,
+  IconPalette,
 } from '@tabler/icons-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
+import { SECTION_TITLES, notificationSection, type AdminNotification } from '@/components/admin/dashboardSections';
+import { goToSection } from '@/components/admin/pricing/goToSection';
 
-interface Notification {
-  id: number;
-  type: string;
-  title: string;
-  message: string;
-  related_order_id: number | null;
-  is_read: boolean;
-  created_at: string;
-}
+type Notification = AdminNotification;
 
-const NOTIFICATION_CONFIG: { [key: string]: { icon: React.ComponentType<{ className?: string }>; color: string } } = {
-  new_order: { icon: IconShoppingCart, color: 'text-blue-600' },
-  order_update: { icon: IconShoppingCart, color: 'text-indigo-600' },
-  payment: { icon: IconCreditCard, color: 'text-green-600' },
-  system: { icon: IconSettings, color: 'text-gray-600' },
-  calendly_phone: { icon: IconPhone, color: 'text-purple-600' },
-  calendly_video: { icon: IconVideo, color: 'text-pink-600' }
+// Icône de chaque type de notification émis par le back ; les autres prennent celle de « system »
+const NOTIFICATION_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  new_quote_request: IconMailbox,
+  quote_change_requested: IconMessage,
+  quote_declined: IconCircleX,
+  quote_accepted: IconCircleCheck,
+  new_contact_request: IconMail,
+  new_order: IconShoppingCart,
+  order: IconShoppingCart,
+  sample_order: IconPalette,
+  order_update: IconShoppingCart,
+  payment: IconCreditCard,
+  calendly_phone: IconPhone,
+  calendly_video: IconVideo,
+  system: IconSettings,
 };
 
 export default function NotificationsModal({
@@ -48,8 +52,6 @@ export default function NotificationsModal({
   onClose: () => void;
   onUnreadCountChange?: (count: number) => void;
 }) {
-  const router = useRouter();
-
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -128,12 +130,14 @@ export default function NotificationsModal({
     }
   };
 
+  // Ouvre la section où se traite la notification (Demandes de devis, Gestion des commandes…)
   const handleNotificationClick = async (notification: Notification) => {
     if (!notification.is_read) {
       await markAsRead(notification.id);
     }
-    if (notification.related_order_id) {
-      router.push(adminUrl('/orders'));
+    const section = notificationSection(notification.type);
+    if (section) {
+      goToSection(section);
       onClose();
     }
   };
@@ -208,8 +212,8 @@ export default function NotificationsModal({
           )}
 
           {notifications.map((notification) => {
-            const config = NOTIFICATION_CONFIG[notification.type] || NOTIFICATION_CONFIG.system;
-            const NotifIcon = config.icon;
+            const NotifIcon = NOTIFICATION_ICONS[notification.type] ?? NOTIFICATION_ICONS.system;
+            const section = notificationSection(notification.type);
 
             return (
               <div
@@ -223,13 +227,13 @@ export default function NotificationsModal({
                   <div className={`flex-shrink-0 w-10 h-10 rounded-lg flex items-center justify-center transition-colors ${
                     !notification.is_read ? 'bg-primary/10' : 'bg-muted group-hover:bg-primary/10'
                   }`}>
-                    <NotifIcon className={`w-5 h-5 ${config.color}`} />
+                    <NotifIcon className="w-5 h-5 text-am-navy" />
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <h3 className="font-semibold text-sm leading-tight">
-                        {notification.title}
+                        {section ? SECTION_TITLES[section].title : 'Notification'}
                       </h3>
                       {!notification.is_read && (
                         <Badge variant="default" className="shrink-0 h-5 text-xs">Nouveau</Badge>
