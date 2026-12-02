@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Minus, Plus, ShoppingBag } from 'lucide-react';
 import { useCustomer } from '@/context/CustomerContext';
 import { notifyCartChanged } from '@/lib/cartCount';
 import { formatDecimal, formatPrice } from '@/lib/format';
-import { displayColorName } from '@/lib/displayNames';
+import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import { parsePlanLength } from '@/lib/configurator/planDimensions';
 import StepNav from '@/components/configurator/steps/StepNav';
 import StepIntro from '@/components/configurator/steps/StepIntro';
@@ -24,6 +24,7 @@ import {
   type FacadeSettings,
 } from '@/components/facades/facadePricing';
 import { HINGE_COUNTS, HINGE_TYPES, hingeTypeLabel, recommendedHingeCount } from '@/components/facades/facadeHinges';
+import { facadeColorGroups, facadeMaterialKey, isSameFacadeColor } from '@/components/facades/facadeColors';
 
 // Panneau du configurateur de façades : mêmes étapes, titres, curseurs et barre de prix que le configurateur de meubles
 interface FacadeControlsProps {
@@ -518,38 +519,74 @@ function ColorStep({
   settings: FacadeSettings;
   onUpdateConfig: (config: Partial<FacadeConfig>) => void;
 }) {
+  const groups = useMemo(() => facadeColorGroups(materials), [materials]);
+  const selectedKey = facadeMaterialKey(config.material);
+  // Matière parcourue : celle de la couleur choisie au départ, puis celle que le client ouvre
+  const [browsedKey, setBrowsedKey] = useState(selectedKey);
+  const browsed = groups.find((group) => group.key === browsedKey) ?? groups.find((group) => group.key === selectedKey) ?? groups[0];
+
   return (
     <StepSection title="Couleur" aside={displayColorName(config.material.name)}>
-      {materials.length === 0 ? (
+      {!browsed ? (
         <p className="text-xs text-black/65">Aucune couleur n&apos;est disponible pour le moment. Réessayez un peu plus tard.</p>
       ) : (
-        <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
-          {materials.map((material) => {
-            const active = material.id === config.material.id;
-            const pricePerM2 = facadePricePerM2(material, settings);
-            return (
-              <button
-                key={material.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onUpdateConfig({ material })}
-                className="group flex flex-col items-center gap-1.5 text-center outline-none"
-              >
-                <span
-                  className={`relative block aspect-square w-full border transition-all group-focus-visible:ring-2 group-focus-visible:ring-am-navy ${
-                    active ? 'border-am-navy ring-2 ring-am-navy ring-offset-2 ring-offset-am-paper' : 'border-black/10 group-hover:border-am-navy'
-                  }`}
-                  style={swatchStyle(material)}
-                >
-                  {active && <ColorCheckBadge />}
-                </span>
-                <span className={`text-[11px] leading-tight ${active ? 'font-semibold text-black' : 'font-medium text-black/65 group-hover:text-black'}`}>
-                  {displayColorName(material.name)}
-                </span>
-                {pricePerM2 !== null && <span className="font-mono text-[10px] text-black/65">{formatPrice(pricePerM2)}/m²</span>}
-              </button>
-            );
-          })}
+        <div className="space-y-5">
+          {groups.length > 1 && (
+            <div className="space-y-3">
+              <span className="eyebrow-lg text-black/65">Matière</span>
+              <div className="flex flex-wrap gap-2">
+                {groups.map((group) => {
+                  const isBrowsed = group.key === browsed.key;
+                  return (
+                    <button
+                      key={group.key}
+                      type="button"
+                      aria-pressed={isBrowsed}
+                      onClick={() => setBrowsedKey(group.key)}
+                      className={`border px-3 py-2 text-xs font-medium transition-colors sm:px-4 sm:text-sm ${
+                        isBrowsed ? 'border-am-navy bg-am-navy text-white' : 'border-black/10 bg-white text-black hover:border-am-navy'
+                      }`}
+                      style={{ borderRadius: '2px' }}
+                    >
+                      {group.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          <div className="space-y-3">
+            {groups.length > 1 && <span className="eyebrow-lg text-black/65">Couleur · {browsed.label}</span>}
+            <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
+              {browsed.colors.map((material) => {
+                const active = isSameFacadeColor(material, config.material);
+                const pricePerM2 = facadePricePerM2(material, settings);
+                return (
+                  <button
+                    key={material.sample_color_id ?? material.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onUpdateConfig({ material })}
+                    className="group flex flex-col items-center gap-1.5 text-center outline-none"
+                  >
+                    <span
+                      className={`relative block aspect-square w-full border transition-all group-focus-visible:ring-2 group-focus-visible:ring-am-navy ${
+                        active ? 'border-am-navy ring-2 ring-am-navy ring-offset-2 ring-offset-am-paper' : 'border-black/10 group-hover:border-am-navy'
+                      }`}
+                      style={swatchStyle(material)}
+                    >
+                      {active && <ColorCheckBadge />}
+                    </span>
+                    <span className={`text-[11px] leading-tight ${active ? 'font-semibold text-black' : 'font-medium text-black/65 group-hover:text-black'}`}>
+                      {displayColorName(material.name)}
+                    </span>
+                    {pricePerM2 !== null && <span className="font-mono text-[10px] text-black/65">{formatPrice(pricePerM2)}/m²</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-black/65">Les mêmes couleurs et les mêmes prix au m² que nos meubles sur mesure.</p>
+          </div>
         </div>
       )}
     </StepSection>
@@ -753,6 +790,7 @@ function SummaryStep({
               {displayColorName(config.material.name)}
             </span>
           </Row>
+          {config.material.material && <Row label="Matière">{displayMaterialName(config.material.material)}</Row>}
           <Row label="Charnières">
             {hinges.type === NO_HINGE
               ? 'Sans perçage'

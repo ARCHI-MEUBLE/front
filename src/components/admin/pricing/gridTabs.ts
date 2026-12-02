@@ -35,14 +35,14 @@ export const GRID_TABS: GridTab[] = [
     label: 'Matières',
     categories: ['materials'],
     intro:
-      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut.',
+      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut. Les façades sur mesure vendues seules reprennent ces prix, avec la majoration façade.',
   },
   {
     key: 'fronts',
     label: 'Portes & tiroirs',
     categories: ['fronts'],
     intro:
-      'Chaque porte ou tiroir coûte un forfait (charnières ou coulisses, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Une double porte compte deux forfaits. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m². Une porte coulissante compte un forfait et une cuvette par vantail (2 jusqu’à 1,60 m d’ouverture, 3 au-delà), plus le rail et sa défonce au mètre, en haut et en bas.',
+      'Chaque porte ou tiroir coûte un forfait (charnières ou coulisses, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Cette majoration s’applique aussi aux façades vendues seules. Une double porte compte deux forfaits. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m². Une porte coulissante compte un forfait et une cuvette par vantail (2 jusqu’à 1,60 m d’ouverture, 3 au-delà), plus le rail et sa défonce au mètre, en haut et en bas.',
   },
   {
     key: 'options',

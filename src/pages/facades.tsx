@@ -7,6 +7,7 @@ import FacadeControls from '@/components/facades/FacadeControls';
 import { useFacadeSettings } from '@/components/facades/facadePricing';
 import { withHingeHoles } from '@/components/facades/facadeHinges';
 import { useCartCount } from '@/hooks/useCartCount';
+import { DEFAULT_COLOR_HEX, DEFAULT_COLOR_NAME } from '@/lib/configurator/materials';
 import type { FacadeConfig, FacadeMaterial } from '@/types/facade';
 
 // Import dynamique pour éviter les erreurs SSR avec Three.js
@@ -19,20 +20,18 @@ const FacadeViewer = dynamic(() => import('@/components/facades/FacadeViewer'), 
   ),
 });
 
-// Configuration de départ. Matériau provisoire sans prix (remplacé par le premier matériau de l'admin) : s'il n'y en a
-// aucun, le prix au m² par défaut des réglages s'applique, comme côté serveur.
+// Configuration de départ. Couleur provisoire sans prix, remplacée par la première couleur d'Échantillons dès son
+// chargement : les façades utilisent les mêmes couleurs et les mêmes prix au m² que les meubles.
 const INITIAL_CONFIG: FacadeConfig = {
   width: 600,
   height: 800,
   depth: 19,
   material: {
-    id: 1,
-    name: 'Chêne Naturel',
-    color_hex: '#D8C7A1',
-    texture_url: '',
-    price_modifier: 0,
+    id: 0,
+    name: DEFAULT_COLOR_NAME,
+    color_hex: DEFAULT_COLOR_HEX,
+    texture_url: null,
     price_per_m2: 0,
-    is_active: true,
   },
   hinges: { type: 'no-hole-no-hinge', count: 3, direction: 'right' },
   drillings: [],
@@ -57,14 +56,15 @@ export default function FacadesPage() {
     const fetchMaterials = async () => {
       try {
         const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
-        const response = await fetch(`${apiUrl}/backend/api/facade-materials.php?active=1`);
+        // Couleurs actives d'Échantillons, avec leur matière et leur prix au m² calculé par le serveur
+        const response = await fetch(`${apiUrl}/backend/api/facade-colors.php`);
         const data = await response.json();
         if (data.success && data.data.length > 0) {
           setMaterials(data.data);
           setConfig((prev) => ({ ...prev, material: data.data[0] }));
         }
       } catch (error) {
-        console.error('Erreur lors du chargement des matériaux:', error);
+        console.error('Erreur lors du chargement des couleurs :', error);
       } finally {
         setLoading(false);
       }

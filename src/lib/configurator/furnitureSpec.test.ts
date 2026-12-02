@@ -89,6 +89,31 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
   });
 
+  it('gives the material of a part or a facade whose colour comes from another material', () => {
+    const text = buildFurnitureSpec({
+      configData: CONFIG,
+      colorNames: COLORS,
+      colorMaterials: new Map([
+        [1, 'Agglomere'],
+        [3, 'MDF + revetement (melamine)'],
+      ]),
+    });
+    expect(text).toContain('- Matière : Aggloméré');
+    expect(text).toContain('- Façades de tiroirs : Bleu nuit (#1F2A44), en MDF + revêtement (mélaminé)');
+    expect(text).toContain('couleur propre : Bleu nuit (#1F2A44), en MDF + revêtement (mélaminé)');
+    // Même matière que le meuble : rien à préciser
+    expect(text).not.toContain('Chêne naturel (#D8C7A1), en');
+  });
+
+  it('takes the material of the main colour over the saved label', () => {
+    const text = buildFurnitureSpec({
+      configData: { ...CONFIG, styling: { ...CONFIG.styling, materialLabel: 'Plaque bois', materialKey: 'plaque_bois' } },
+      colorNames: COLORS,
+      colorMaterials: new Map([[1, 'Agglomere']]),
+    });
+    expect(text).toContain('- Matière : Aggloméré');
+  });
+
   it('lists the handles of the furniture and the own choice of a facade', () => {
     const text = spec();
     expect(text).toContain('- Modèle pour tout le meuble : FLAT chromé, entraxe 128 (Barre plate, longueur 143 mm, entraxe des vis 128 mm, finition #D9DCDF)');

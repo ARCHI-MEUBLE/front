@@ -11,6 +11,7 @@ import { handleModelsApi } from '@/lib/handleModelsApi';
 interface SpecReferences {
   handleModels: HandleModel[];
   colorNames: Map<number, string>;
+  colorMaterials: Map<number, string>;
 }
 
 // Modèles de poignées et noms des teintes, chargés une fois pour toutes les fiches de la page (oublié en cas d'échec)
@@ -22,6 +23,7 @@ function loadReferences(): Promise<SpecReferences> {
       // Actifs d'abord, dans l'ordre du configurateur : le premier est la poignée d'un meuble qui n'en a pas choisi
       handleModels: [...models].sort((a, b) => Number(b.active) - Number(a.active) || a.position - b.position),
       colorNames: new Map(types.flatMap((type) => type.colors.map((color) => [color.id, displayColorName(color.name)] as const))),
+      colorMaterials: new Map(types.flatMap((type) => type.colors.map((color) => [color.id, type.material] as const))),
     }))
     .catch((error: unknown) => {
       referencesPromise = null;

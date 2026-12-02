@@ -894,6 +894,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return list;
   }, [materialTypesForSelection]);
 
+  // Toutes les couleurs, toutes matières : une partie ou une façade peut venir d'une autre matière que le meuble
+  const allColorOptions = useMemo<SampleColor[]>(
+    () => Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])),
+    [materialsMap]
+  );
+
   const selectedColorOption = useMemo<SampleColor | null>(() => {
     if (selectedColorId == null) return null;
     return colorsForMaterial.find((option) => option.id === selectedColorId) || null;
@@ -1175,7 +1181,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       selectedZone?.content === 'drawer' || selectedZone?.content === 'push_drawer' ? 'drawers' : 'doors'
     ];
   const selectedFacadeDefaultName =
-    colorsForMaterial.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
+    allColorOptions.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
   // Une niche, elle, prend par défaut le fond du meuble en plus sombre
   const selectedIsNiche = selectedZone?.content === 'niche';
 
@@ -1186,7 +1192,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       componentColors.drawers.colorId === componentColors.structure.colorId);
   const facadeColorLabel = facadeSameAsStructure
     ? null
-    : colorsForMaterial.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
+    : allColorOptions.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
 
   // Prix : estimé par le backend, qui refait le même calcul à l'enregistrement. Un quart de seconde après le dernier
   // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
