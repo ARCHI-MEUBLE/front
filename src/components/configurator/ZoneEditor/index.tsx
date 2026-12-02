@@ -422,6 +422,22 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange]
   );
 
+  // Poser la référence de tiroir choisie sur ce seul compartiment (voir lib/configurator/drawerModels.ts)
+  const setDrawerModel = useCallback(
+    (zoneId: string, modelKey: string) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, drawerModelId: modelKey };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
 
   // Réinitialiser une zone
   const resetZone = useCallback(
@@ -737,6 +753,7 @@ export default function ZoneEditor({
             onApplyNoBack={onApplyNoBack || applyNoBack}
             onGroupZones={groupZones}
             onSetNicheOffset={setNicheOffset}
+            onSetDrawerModel={setDrawerModel}
             zoneHeightMm={selectedZoneHeightMm}
             zoneWidthMm={selectedZoneWidthMm}
             depthMm={depth}

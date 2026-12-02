@@ -4,6 +4,9 @@ import { Zone, ZoneContent } from './types';
 import { getChildRatios } from '@/lib/configurator/zoneStats';
 import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
+import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
+import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
+import ColorCheckBadge from '../ColorCheckBadge';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
 // propre sélecteur à l'étape Finitions, voir HandleSelector)
@@ -33,6 +36,7 @@ interface ZoneControlsProps {
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
   onSetNicheOffset?: (zoneId: string, offsetMm: number | undefined) => void;
+  onSetDrawerModel?: (zoneId: string, modelKey: string) => void;
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
   depthMm?: number; // Profondeur du meuble en mm
@@ -287,6 +291,51 @@ function OptionTile({
   );
 }
 
+// Vignette d'une référence de tiroir : même sélection (bordure, anneau, coche) que les tuiles de couleur et
+// de poignée, mais grisée (comme OptionTile) quand aucune profondeur de la référence ne tient dans le meuble.
+function DrawerModelTile({
+  model,
+  selected,
+  disabledReason,
+  onSelect,
+}: {
+  model: DrawerModel;
+  selected: boolean;
+  disabledReason?: string;
+  onSelect: () => void;
+}) {
+  const disabled = !!disabledReason && !selected;
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      disabled={disabled}
+      aria-pressed={selected}
+      title={disabledReason ?? model.name}
+      className="group flex min-w-0 flex-col gap-1.5 text-left"
+    >
+      <div
+        className={`relative aspect-square border-2 p-0.5 transition-all ${
+          selected
+            ? 'border-am-navy ring-4 ring-am-navy/15'
+            : disabled
+              ? 'cursor-not-allowed border-black/10 opacity-40'
+              : 'border-black/10 group-hover:border-am-navy'
+        }`}
+        style={{ borderRadius: '2px' }}
+      >
+        <div className="h-full w-full overflow-hidden" aria-hidden="true">
+          <DrawerModelPreview model={model} />
+        </div>
+        {selected && <ColorCheckBadge />}
+      </div>
+      <span className={`line-clamp-2 text-[11px] leading-tight ${selected ? 'font-medium text-black' : 'text-black/65'}`}>
+        {disabledReason ?? model.name}
+      </span>
+    </button>
+  );
+}
+
 function ToggleRow({
   icon: Icon,
   iconActiveClass,
@@ -448,6 +497,7 @@ export default function ZoneControls({
   onApplyNoBack,
   onGroupZones,
   onSetNicheOffset,
+  onSetDrawerModel,
   zoneHeightMm,
   zoneWidthMm,
   depthMm,
@@ -470,6 +520,9 @@ export default function ZoneControls({
   const zoneWidth = zoneWidthMm ?? 0;
   const zoneHeight = zoneHeightMm ?? 0;
   const depth = depthMm ?? Infinity;
+  // Profondeur utile approchée (marge fond + montage) : juste pour griser une référence trop juste dans ce
+  // sélecteur, le calcul exact se refait dans la vue 3D (voir ThreeCanvas, resolveDrawerDepthMm).
+  const drawerUsableDepthMm = Number.isFinite(depth) ? Math.max(depth - 20, 0) : Infinity;
   const knownSize = zoneWidth > 0 && zoneHeight > 0;
   const facadeReason = (content: ZoneContent, width = zoneWidth) =>
     width > 0 ? facadeAvailability(content, width, depth).reason : undefined;
@@ -753,6 +806,25 @@ export default function ZoneControls({
                     </div>
                   );
                 })()}
+              </div>
+            )}
+
+            {(selectedZone.content === 'drawer' || selectedZone.content === 'push_drawer') && onSetDrawerModel && (
+              <div className="mt-3 space-y-2">
+                <SectionLabel hint="La profondeur du caisson s'ajuste seule à celle du meuble, selon les glissières disponibles pour cette référence.">
+                  Référence du tiroir
+                </SectionLabel>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
+                  {DRAWER_MODELS.map((model) => (
+                    <DrawerModelTile
+                      key={model.key}
+                      model={model}
+                      selected={resolveZoneDrawerModel(selectedZone).key === model.key}
+                      disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm)}
+                      onSelect={() => onSetDrawerModel(selectedZone.id, model.key)}
+                    />
+                  ))}
+                </div>
               </div>
             )}
           </div>

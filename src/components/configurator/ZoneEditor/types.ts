@@ -25,6 +25,9 @@ export type Zone = {
   // Poignée propre à cette porte ou ce tiroir (sinon celle du meuble, voir lib/configurator/handles.ts)
   handleModelId?: number;
   handleOrientation?: 'horizontal' | 'vertical';
+  // Référence de caisson de tiroir posée sur ce compartiment (voir lib/configurator/drawerModels.ts) ;
+  // sans elle, la référence par défaut s'applique. Sans effet hors tiroir / tiroir Push.
+  drawerModelId?: string;
   zoneColor?: ZoneColor; // Couleur spécifique pour cette zone (tiroir/porte/niche)
   isOpenSpace?: boolean; // Espace ouvert (pas de fond, pas de haut) pour laisser voir le mur
   noBack?: boolean; // Fond retiré sur ce seul compartiment
