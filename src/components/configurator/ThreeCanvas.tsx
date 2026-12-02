@@ -27,7 +27,7 @@ import { CameraToolbar } from './scene/CameraToolbar';
 import { createDoubleClickDetector, isRealClick } from './scene/pointer';
 import { DividerHandles, type DividerChange } from './scene/DividerHandles';
 import { getFurnitureBox, getFurnitureLayout, getZoneBox, unionBoxes, type Box, type Vec3 } from '@/lib/configurator/zoneBounds';
-import { getZoneFacade } from '@/lib/configurator/zoneStats';
+import { getZoneFacade, horizontalGap } from '@/lib/configurator/zoneStats';
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import { RoundedCorner } from './scene/RoundedCorner';
@@ -256,6 +256,11 @@ export function Furniture({
         return (hex && hex !== '') ? hex : baseStructureColor;
     }, [useMultiColor, componentColors?.structure?.hex, baseStructureColor]);
 
+    // Une partie qui a sa propre couleur (hex) n'hérite pas de la texture de la structure :
+    // son imageUrl nul signifie « aucune image », pas « hériter ».
+    const resolvePartImageUrl = (part: { hex: string | null; imageUrl?: string | null } | undefined, inherited: string | null) =>
+        part?.hex ? (part.imageUrl ?? null) : (part?.imageUrl ?? inherited);
+
     const finalStructureImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
         return componentColors?.structure?.imageUrl ?? baseStructureImageUrl;
@@ -269,7 +274,7 @@ export function Furniture({
 
     const finalShelfImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.shelves?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.shelves, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.shelves?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDoorColor = useMemo(() => {
@@ -280,7 +285,7 @@ export function Furniture({
 
     const finalDoorImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.doors?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.doors, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.doors?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalBackColor = useMemo(() => {
@@ -291,7 +296,7 @@ export function Furniture({
 
     const finalBackImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.back?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.back, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.back?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDrawerColor = useMemo(() => {
@@ -302,7 +307,7 @@ export function Furniture({
 
     const finalDrawerImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.drawers?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.drawers, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.drawers?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalBaseColor = useMemo(() => {
@@ -313,7 +318,7 @@ export function Furniture({
 
     const finalBaseImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.base?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.base, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.base?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const separatorColor = finalStructureColor;
@@ -381,11 +386,12 @@ export function Furniture({
                     const numSeparators = zone.children!.length - 1;
 
                     if (zone.type === 'horizontal') {
-                        const availableHeight = height - numSeparators * thickness;
+                        const rowGap = horizontalGap(zone, thickness);
+                        const availableHeight = height - numSeparators * rowGap;
                         const childHeight = availableHeight * ratio;
                         collectOpenSpaces(child, x, (y + height/2) - currentPos - childHeight/2, width, childHeight);
                         currentPos += childHeight;
-                        if (i < zone.children!.length - 1) currentPos += thickness;
+                        if (i < zone.children!.length - 1) currentPos += rowGap;
                     } else {
                         const sepThickness = separatorThickness(zone);
                         const availableWidth = width - numSeparators * sepThickness;
@@ -508,7 +514,8 @@ export function Furniture({
                 });
             } else if (zone.type === 'horizontal') {
                 const numSeparators = zone.children.length - 1;
-                const availableHeight = height - (numSeparators * thickness);
+                const rowGap = horizontalGap(zone, thickness);
+                const availableHeight = height - (numSeparators * rowGap);
                 let currentY = y + height / 2;
 
                 zone.children.forEach((child, i) => {
@@ -534,7 +541,7 @@ export function Furniture({
                     cells.push(...childCells);
                     currentY -= rowHeight;
                     if (i < zone.children!.length - 1) {
-                        currentY -= thickness;
+                        currentY -= rowGap;
                     }
                 });
             }
@@ -644,7 +651,8 @@ export function Furniture({
                 });
             } else if (zone.type === 'horizontal') {
                 const numSeparators = zone.children.length - 1;
-                const availableHeight = height - (numSeparators * thickness);
+                const rowGap = horizontalGap(zone, thickness);
+                const availableHeight = height - (numSeparators * rowGap);
                 let currentY = y + height / 2;
 
                 zone.children.forEach((child, i) => {
@@ -659,7 +667,8 @@ export function Furniture({
 
                     const rowHeight = availableHeight * ratio;
 
-                    if (i < zone.children!.length - 1) {
+                    // Pile de tiroirs : pas de planche à dessiner entre deux tiroirs
+                    if (i < zone.children!.length - 1 && rowGap > 0) {
                         const sepY = currentY - rowHeight - thickness / 2;
                         separators.push({
                             x: x,
@@ -687,7 +696,7 @@ export function Furniture({
 
                     currentY -= rowHeight;
                     if (i < zone.children!.length - 1) {
-                        currentY -= thickness;
+                        currentY -= rowGap;
                     }
                 });
             }
@@ -1265,7 +1274,8 @@ export function Furniture({
                     const numSeparators = zone.children!.length - 1;
 
                     if (zone.type === 'horizontal') {
-                        const availableHeight = height - numSeparators * thickness;
+                        const rowGap = horizontalGap(zone, thickness);
+                        const availableHeight = height - numSeparators * rowGap;
                         const childHeight = availableHeight * ratio;
                         const isFirst = i === 0;
                         const isLast = i === zone.children!.length - 1;
@@ -1275,11 +1285,12 @@ export function Furniture({
                         // division : elle n'est pas doublée (une coupe horizontale n'est jamais un
                         // caisson), donc chaque porte voisine n'en recouvre que la moitié — sauf en
                         // encastré, où aucune façade ne recouvre une planche, interne ou non.
-                        const childTopGap = isFirst ? topGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
-                        const childBottomGap = isLast ? bottomGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
+                        // Pile de tiroirs : pas de planche, donc rien à recouvrir entre deux façades.
+                        const childTopGap = isFirst ? topGap : (mountingStyle === 'encastre' ? 0 : rowGap / 2);
+                        const childBottomGap = isLast ? bottomGap : (mountingStyle === 'encastre' ? 0 : rowGap / 2);
                         parseZone(child, x, (y + height/2) - currentPos - childHeight/2, z, width, childHeight, childIsAtTop, childIsAtBottom, zoneHasDoor, isAtLeft, isAtRight, childTopGap, childBottomGap, leftGap, rightGap, childRecess);
                         currentPos += childHeight;
-                        if (i < zone.children!.length - 1) currentPos += thickness;
+                        if (i < zone.children!.length - 1) currentPos += rowGap;
                     } else {
                         const sepThickness = separatorThickness(zone);
                         const availableWidth = width - numSeparators * sepThickness;

@@ -2,7 +2,7 @@ import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { DIMENSION_LIMITS, PANEL_THICKNESS_MM, clampDimension, type DimensionKey } from './constraints';
 import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M } from './zoneBounds';
 import { applySplitRatios, moveDivider, type ResizeAxis } from './zoneResize';
-import { findParentZone, findZoneById, getChildRatios, getZoneSize } from './zoneStats';
+import { findParentZone, findZoneById, getChildRatios, getZoneSize, horizontalGap } from './zoneStats';
 
 // Saisie d'une cote dans le plan 2D (double-clic sur un nombre). Les cases affichent leur taille intérieure utile
 // (planches déduites, voir getZoneInteriorSizeMm) : la valeur saisie est donc une taille intérieure.
@@ -74,7 +74,8 @@ export function resizeFromPlan(
   if (!interior || !nominal || index < 0) return null;
 
   // Longueur que se partagent les enfants, séparations déduites (même calcul que la scène 3D)
-  const available = interior[axis] - (children.length - 1) * PANEL_THICKNESS_MM;
+  const gap = axis === 'height' ? horizontalGap(parent, PANEL_THICKNESS_MM) : PANEL_THICKNESS_MM;
+  const available = interior[axis] - (children.length - 1) * gap;
   if (!(available > 0)) return null;
 
   const ratios = getChildRatios(parent);

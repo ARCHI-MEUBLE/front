@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeZoneStats, findParentZone, getZoneFacade, getZoneSize, isPushContent, listLeafZones } from './zoneStats';
+import { computeZoneStats, findParentZone, getZoneFacade, getZoneSize, horizontalGap, isDrawerStack, isPushContent, listLeafZones } from './zoneStats';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 
 function leaf(id: string, extra: Partial<Zone> = {}): Zone {
@@ -175,5 +175,29 @@ describe('findParentZone', () => {
   it('returns null for the root and for unknown ids', () => {
     expect(findParentZone(root, 'root')).toBeNull();
     expect(findParentZone(root, 'nope')).toBeNull();
+  });
+});
+
+describe('isDrawerStack / horizontalGap', () => {
+  const stack = (...contents: Zone['content'][]): Zone => ({
+    id: 'root',
+    type: 'horizontal',
+    children: contents.map((content, i) => ({ id: `z${i}`, type: 'leaf', content })),
+  });
+
+  it('is a stack when every level of a horizontal division is a drawer', () => {
+    expect(isDrawerStack(stack('drawer', 'push_drawer', 'drawer'))).toBe(true);
+    expect(horizontalGap(stack('drawer', 'drawer'), 19)).toBe(0);
+  });
+
+  it('keeps the board as soon as one level is not a drawer', () => {
+    expect(isDrawerStack(stack('drawer', 'empty'))).toBe(false);
+    expect(horizontalGap(stack('drawer', 'shelf'), 19)).toBe(19);
+  });
+
+  it('never applies to columns or to a single drawer', () => {
+    expect(isDrawerStack({ ...stack('drawer', 'drawer'), type: 'vertical' })).toBe(false);
+    expect(isDrawerStack(stack('drawer'))).toBe(false);
+    expect(isDrawerStack({ id: 'root', type: 'leaf', content: 'drawer' })).toBe(false);
   });
 });

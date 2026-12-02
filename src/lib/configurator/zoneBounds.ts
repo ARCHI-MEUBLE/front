@@ -1,5 +1,5 @@
 import { ZONE_CONTENT_META, type Zone } from '@/components/configurator/ZoneEditor/types';
-import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, listLeafZones } from './zoneStats';
+import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, horizontalGap, listLeafZones } from './zoneStats';
 
 // Position des zones dans la scène 3D (mètres). Reproduit le découpage fait par la scène : l'intérieur du
 // meuble se partage entre les compartiments selon leurs proportions.
@@ -120,7 +120,8 @@ export function getZoneInteriorSizeMm(
 
     const ratios = getChildRatios(zone);
     const isVertical = zone.type === 'vertical';
-    const available = (isVertical ? width : height) - (children.length - 1) * thicknessMm;
+    const gap = isVertical ? thicknessMm : horizontalGap(zone, thicknessMm);
+    const available = (isVertical ? width : height) - (children.length - 1) * gap;
 
     for (let i = 0; i < children.length; i++) {
       const childSize = (available * ratios[i]) / 100;
@@ -215,7 +216,9 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
         x += childWidth + t;
       });
     } else if (zone.type === 'horizontal') {
-      const available = height - (children.length - 1) * t;
+      // Pile de tiroirs : pas de planche, la limite n'a pas d'épaisseur (la poignée de glissement reste utilisable)
+      const gap = horizontalGap(zone, t);
+      const available = height - (children.length - 1) * gap;
       const top = cy + height / 2;
       let y = top;
       children.forEach((child, i) => {
@@ -223,13 +226,13 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
         if (i < children.length - 1) {
           dividers.push({
             zoneId: zone.id, index: i, axis: 'y',
-            center: [cx, y - childHeight - t / 2, layout.depth / 2],
-            length: width, start: top, available, thickness: t,
+            center: [cx, y - childHeight - gap / 2, layout.depth / 2],
+            length: width, start: top, available, thickness: gap,
             panelId: `separator-h-${path}h${i}-0`, behindDoor,
           });
         }
         visit(child, cx, y - childHeight / 2, width, childHeight, `${path}r${i}-`, behindDoor);
-        y -= childHeight + t;
+        y -= childHeight + gap;
       });
     }
   };
