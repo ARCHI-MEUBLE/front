@@ -4,25 +4,22 @@ import { useState, useEffect, useId } from 'react';
 import toast from 'react-hot-toast';
 import {
   IconRefresh,
-  IconEdit,
-  IconTrash,
-  IconPlus,
   IconCurrencyEuro,
   IconRuler,
   IconCheck,
-  IconPhoto,
   IconPalette,
   IconAlertTriangle,
 } from '@tabler/icons-react';
-import { uploadImage } from '@/lib/apiClient';
 import { formatEuro } from '@/components/admin/pricing/gridUnits';
-import { Separator } from '@/components/ui/separator';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
+import { goToSection } from '@/components/admin/pricing/goToSection';
+import { facadeColorGroups } from '@/components/facades/facadeColors';
+import { displayColorName } from '@/lib/displayNames';
 import {
   Table,
   TableBody,
@@ -32,24 +29,27 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 
-interface FacadeMaterial {
+// Couleur proposée sur le configurateur de façades : une couleur active d'Échantillons, au prix au m² des meubles
+interface FacadeColor {
   id: number;
+  sample_color_id: number;
   name: string;
+  material: string;
   color_hex: string;
-  texture_url: string;
-  price_modifier: number;
+  texture_url: string | null;
+  // Prix au m² facturé : base × majoration façade de la grille (comme une porte de meuble), ou prix de secours
   price_per_m2: number;
-  is_active: boolean;
-  created_at: string;
+  base_price_per_m2: number;
+  // D'où vient le prix : celui de la couleur, celui de sa matière (Prix › Matières) ou le prix de secours des façades
+  price_source: 'color' | 'material' | 'default';
 }
+
+const PRICE_SOURCE_LABEL: Record<FacadeColor['price_source'], string> = {
+  color: 'Prix de la couleur',
+  material: 'Prix de la matière',
+  default: 'Prix de secours des façades',
+};
 
 interface FacadeSetting {
   id: number;
@@ -119,12 +119,13 @@ const PRICING_FIELDS: FacadeField[] = [
   },
   {
     key: 'material_price_per_m2',
-    title: 'Prix au m² par défaut',
+    title: 'Prix au m² de secours',
     kind: 'eur_m2',
     min: 0,
     max: 100000,
     step: 0.01,
-    description: 'Appliqué aux matériaux de façade qui n’ont pas leur propre prix au m².',
+    description:
+      'Les façades sont comptées comme les portes des meubles : prix au m² de la couleur, sinon de sa matière (Prix & livraison › Matières), × majoration façade (Portes & tiroirs). Ce prix ne sert qu’aux couleurs sans aucun prix.',
   },
 ];
 
@@ -178,13 +179,11 @@ async function putSetting(key: string, value: string): Promise<void> {
 }
 
 export function DashboardFacades() {
-  const [materials, setMaterials] = useState<FacadeMaterial[]>([]);
+  const [colors, setColors] = useState<FacadeColor[]>([]);
   const [settings, setSettings] = useState<FacadeSetting[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [showMaterialModal, setShowMaterialModal] = useState(false);
-  const [editingMaterial, setEditingMaterial] = useState<FacadeMaterial | null>(null);
-  const [tab, setTab] = useState('materials');
+  const [tab, setTab] = useState('colors');
 
   useEffect(() => {
     fetchData();
@@ -196,25 +195,25 @@ export function DashboardFacades() {
     setLoadError(null);
     const problems: string[] = [];
     try {
-      const [materialsRes, settingsRes] = await Promise.all([
-        fetch('/backend/api/facade-materials.php'),
+      const [colorsRes, settingsRes] = await Promise.all([
+        fetch('/backend/api/facade-colors.php'),
         fetch('/backend/api/facade-settings.php'),
       ]);
 
       // Vérifier si les réponses sont OK avant de parser le JSON
-      if (materialsRes.ok) {
-        const text = await materialsRes.text();
+      if (colorsRes.ok) {
+        const text = await colorsRes.text();
         try {
-          const materialsData = JSON.parse(text);
-          if (materialsData.success) {
-            setMaterials(materialsData.data || []);
+          const colorsData = JSON.parse(text);
+          if (colorsData.success) {
+            setColors(colorsData.data || []);
           }
         } catch {
-          console.error('Erreur parsing materials:', text.substring(0, 100));
-          problems.push('matériaux illisibles');
+          console.error('Erreur parsing colors:', text.substring(0, 100));
+          problems.push('couleurs illisibles');
         }
       } else {
-        problems.push(`matériaux (${materialsRes.status})`);
+        problems.push(`couleurs (${colorsRes.status})`);
       }
 
       if (settingsRes.ok) {
@@ -240,27 +239,6 @@ export function DashboardFacades() {
     }
   };
 
-  const handleDeleteMaterial = async (id: number) => {
-    if (!confirm('Voulez-vous vraiment supprimer ce matériau ?')) return;
-
-    try {
-      const response = await fetch(`/backend/api/facade-materials.php?id=${id}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json();
-
-      if (data.success) {
-        setMaterials(materials.filter((m) => m.id !== id));
-        toast.success('Matériau supprimé');
-      } else {
-        toast.error('Erreur lors de la suppression');
-      }
-    } catch (error) {
-      console.error('Erreur:', error);
-      toast.error('Erreur lors de la suppression');
-    }
-  };
-
   const defaultSetting = settings.find((s) => s.setting_key === 'material_price_per_m2');
   const defaultPricePerM2 = defaultSetting && Number.isFinite(Number(defaultSetting.setting_value)) ? Number(defaultSetting.setting_value) : null;
 
@@ -271,7 +249,7 @@ export function DashboardFacades() {
         <div>
           <h3 className="text-xl font-semibold tracking-tight">Gestion des Façades</h3>
           <p className="text-sm text-muted-foreground">
-            Configurez les matériaux, paramètres et tarification des façades. Prix TTC.
+            Couleurs, dimensions et tarification des façades. Prix TTC.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
@@ -298,8 +276,8 @@ export function DashboardFacades() {
           ) : (
             <Tabs value={tab} onValueChange={setTab} className="w-full">
               <AdminTabsList className="mb-6 grid grid-cols-1 sm:grid-cols-3">
-                <AdminTabsTrigger value="materials" size="section" icon={<IconPalette />} hint="Couleurs et textures proposées">
-                  Matériaux ({materials.length})
+                <AdminTabsTrigger value="colors" size="section" icon={<IconPalette />} hint="Celles d'Échantillons, au prix des meubles">
+                  Couleurs ({colors.length})
                 </AdminTabsTrigger>
                 <AdminTabsTrigger value="settings" size="section" icon={<IconRuler />} hint="Dimensions et charnières">
                   Paramètres
@@ -309,90 +287,9 @@ export function DashboardFacades() {
                 </AdminTabsTrigger>
               </AdminTabsList>
 
-              {/* Materials Tab */}
-              <TabsContent value="materials" className="space-y-6">
-                <div className="flex justify-between items-center">
-                  <h4 className="text-lg font-semibold">Matériaux disponibles</h4>
-                  <Button onClick={() => { setEditingMaterial(null); setShowMaterialModal(true); }}>
-                    <IconPlus className="w-4 h-4 mr-2" />
-                    Ajouter un matériau
-                  </Button>
-                </div>
-
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Couleur</TableHead>
-                      <TableHead>Nom</TableHead>
-                      <TableHead className="text-right">Prix/m²</TableHead>
-                      <TableHead className="text-center">Statut</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {materials.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
-                          Aucun matériau configuré : les façades sont comptées au prix au m² par défaut
-                          {defaultPricePerM2 !== null ? ` (${formatEuro(defaultPricePerM2)}/m²)` : ''}.
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      materials.map((material) => (
-                        <TableRow key={material.id}>
-                          <TableCell>
-                            <div
-                              className="w-10 h-10 rounded-lg border shadow-sm overflow-hidden"
-                              style={{
-                                backgroundColor: material.color_hex || '#E5E7EB',
-                                backgroundImage: material.texture_url ? `url(${material.texture_url})` : undefined,
-                                backgroundSize: 'cover',
-                                backgroundPosition: 'center',
-                              }}
-                            />
-                          </TableCell>
-                          <TableCell className="font-medium">{material.name}</TableCell>
-                          <TableCell className="text-right">
-                            {Number(material.price_per_m2) > 0 ? (
-                              `${formatEuro(Number(material.price_per_m2))}/m²`
-                            ) : (
-                              <span className="text-muted-foreground">
-                                Prix par défaut
-                                {defaultPricePerM2 !== null ? ` (${formatEuro(defaultPricePerM2)}/m²)` : ''}
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Badge variant={material.is_active ? 'default' : 'secondary'}>
-                              {material.is_active ? 'Actif' : 'Inactif'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-2">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => { setEditingMaterial(material); setShowMaterialModal(true); }}
-                                aria-label={`Modifier ${material.name}`}
-                              >
-                                <IconEdit className="w-4 h-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => handleDeleteMaterial(material.id)}
-                                className="text-destructive hover:text-destructive"
-                                aria-label={`Supprimer ${material.name}`}
-                              >
-                                <IconTrash className="w-4 h-4" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
+              {/* Couleurs : lecture seule, elles se gèrent dans Échantillons et leurs prix dans Prix & livraison */}
+              <TabsContent value="colors" className="space-y-6">
+                <FacadeColorsPanel colors={colors} defaultPricePerM2={defaultPricePerM2} />
               </TabsContent>
 
               {/* Settings Tab */}
@@ -424,304 +321,105 @@ export function DashboardFacades() {
         </CardContent>
       </Card>
 
-      {/* Material Modal */}
-      <MaterialModal
-        open={showMaterialModal}
-        material={editingMaterial}
-        defaultPricePerM2={defaultPricePerM2}
-        onClose={() => { setShowMaterialModal(false); setEditingMaterial(null); }}
-        onSuccess={() => { setShowMaterialModal(false); setEditingMaterial(null); fetchData(true); }}
-      />
     </div>
   );
 }
 
-// Modal pour matériaux
-function MaterialModal({
-  open,
-  material,
-  defaultPricePerM2,
-  onClose,
-  onSuccess,
-}: {
-  open: boolean;
-  material: FacadeMaterial | null;
-  defaultPricePerM2: number | null;
-  onClose: () => void;
-  onSuccess: () => void;
-}) {
-  const [formData, setFormData] = useState({
-    name: '',
-    color_hex: '#D8C7A1',
-    texture_url: '',
-    price_per_m2: 0,
-    is_active: true,
-  });
-  const [textureFile, setTextureFile] = useState<File | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [renderMode, setRenderMode] = useState<'color' | 'texture'>('color');
-
-  useEffect(() => {
-    // Reset textureFile quand le modal s'ouvre
-    setTextureFile(null);
-
-    if (material) {
-      setFormData({
-        name: material.name || '',
-        color_hex: material.color_hex || '#D8C7A1',
-        texture_url: material.texture_url || '',
-        price_per_m2: Number(material.price_per_m2) || 0,
-        is_active: material.is_active !== false,
-      });
-      setRenderMode(material.texture_url ? 'texture' : 'color');
-    } else {
-      // Nouveau matériau : prix au m² par défaut des façades, modifiable
-      setFormData({
-        name: '',
-        color_hex: '#D8C7A1',
-        texture_url: '',
-        price_per_m2: defaultPricePerM2 ?? 0,
-        is_active: true,
-      });
-      setRenderMode('color');
-    }
-  }, [material, open, defaultPricePerM2]);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-
-    try {
-      const url = material
-        ? `/backend/api/facade-materials.php/${material.id}`
-        : '/backend/api/facade-materials.php';
-
-      // Validation stricte: soit couleur, soit texture selon le choix
-      if (renderMode === 'color' && !formData.color_hex) {
-        toast.error('Veuillez choisir une couleur');
-        setLoading(false);
-        return;
-      }
-
-      if (!Number.isFinite(formData.price_per_m2) || formData.price_per_m2 < 0) {
-        toast.error('Le prix au m² ne peut pas être négatif');
-        setLoading(false);
-        return;
-      }
-
-      // Si mode texture, uploader le fichier s'il n'est pas encore uploadé
-      let finalTextureUrl = formData.texture_url;
-
-      if (renderMode === 'texture') {
-        if (!finalTextureUrl && textureFile) {
-          // Upload automatique du fichier
-          try {
-            toast.loading('Upload de la texture...');
-            finalTextureUrl = await uploadImage(textureFile);
-            toast.dismiss();
-          } catch {
-            toast.dismiss();
-            toast.error("Erreur lors de l'upload de la texture");
-            setLoading(false);
-            return;
-          }
-        }
-
-        if (!finalTextureUrl) {
-          toast.error('Veuillez sélectionner une image');
-          setLoading(false);
-          return;
-        }
-      }
-
-      // Construire le payload en respectant STRICTEMENT le choix renderMode
-      // SI couleur unie → envoyer SEULEMENT color_hex, vider texture_url
-      // SI texture image → envoyer SEULEMENT texture_url, vider color_hex
-      const payload: Record<string, unknown> = {
-        name: formData.name,
-        price_per_m2: formData.price_per_m2,
-        is_active: formData.is_active,
-      };
-
-      if (renderMode === 'color') {
-        // Mode couleur: envoyer couleur, vider texture
-        payload.color_hex = formData.color_hex;
-        payload.texture_url = '';
-      } else {
-        // Mode texture: envoyer texture, vider couleur
-        payload.color_hex = '';
-        payload.texture_url = finalTextureUrl;
-      }
-
-      const response = await fetch(url, {
-        method: material ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await response.json();
-
-      if (data.success) {
-        toast.success(material ? 'Matériau modifié' : 'Matériau ajouté');
-        onSuccess();
-      } else {
-        toast.error(data.error || data.message || 'Erreur lors de la sauvegarde');
-      }
-    } catch (error) {
-      console.error('Erreur:', error);
-      toast.error('Erreur lors de la sauvegarde');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+// Couleurs du configurateur de façades, en lecture seule : elles viennent d'Échantillons et leur prix au m² des
+// meubles. Les modifier ici créerait un second catalogue à tenir à jour.
+function FacadeColorsPanel({ colors, defaultPricePerM2 }: { colors: FacadeColor[]; defaultPricePerM2: number | null }) {
+  const groups = facadeColorGroups(colors);
+  const withoutPrice = colors.filter((color) => color.price_source === 'default').length;
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-lg font-semibold">{material ? 'Modifier' : 'Ajouter'} un matériau</DialogTitle>
-        </DialogHeader>
+    <>
+      <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
+        <p>
+          Les façades proposent les couleurs actives d&apos;<span className="font-medium">Matériaux &amp; couleurs</span> et sont
+          comptées comme les portes des meubles : prix au m² de la couleur s&apos;il est renseigné, sinon celui de sa matière,
+          multiplié par la majoration façade (Prix & livraison › Portes & tiroirs). Ajoutez une couleur ou changez un prix
+          dans ces sections : le configurateur de façades, le panier et les commandes suivent.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => goToSection('samples')}>
+            <IconPalette className="mr-2 h-4 w-4" />
+            Couleurs et prix par couleur
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => goToSection('pricing')}>
+            <IconCurrencyEuro className="mr-2 h-4 w-4" />
+            Prix & livraison › Matières
+          </Button>
+        </div>
+      </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Nom du matériau */}
-          <div className="space-y-1.5">
-            <Label htmlFor="facade-material-name" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Nom</Label>
-            <Input
-              id="facade-material-name"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="Ex: Chêne naturel"
-              className="h-9"
-              required
-            />
-          </div>
+      {withoutPrice > 0 && (
+        <p className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+          <IconAlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+          <span>
+            {withoutPrice} couleur{withoutPrice > 1 ? 's' : ''} sans prix ni prix de matière : façade comptée au prix de secours
+            {defaultPricePerM2 !== null ? ` (${formatEuro(defaultPricePerM2)}/m²)` : ''}. Donnez un prix à leur matière dans
+            Prix & livraison › Matières.
+          </span>
+        </p>
+      )}
 
-          <Separator />
-
-          {/* Type de rendu avec Tabs */}
-          <div className="space-y-3">
-            <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Apparence</Label>
-            <Tabs value={renderMode} onValueChange={(val) => setRenderMode(val as 'color' | 'texture')} className="w-full">
-              <AdminTabsList className="grid grid-cols-2">
-                <AdminTabsTrigger value="color" size="compact" icon={<IconPalette />}>
-                  Couleur
-                </AdminTabsTrigger>
-                <AdminTabsTrigger value="texture" size="compact" icon={<IconPhoto />}>
-                  Image
-                </AdminTabsTrigger>
-              </AdminTabsList>
-
-              {/* Mode couleur */}
-              <TabsContent value="color" className="pt-3 space-y-3">
-                <div className="flex items-center gap-3">
-                  <input
-                    type="color"
-                    aria-label="Choisir la couleur"
-                    value={formData.color_hex}
-                    onChange={(e) => setFormData({ ...formData, color_hex: e.target.value })}
-                    className="h-9 w-14 rounded border cursor-pointer bg-transparent"
-                  />
-                  <Input
-                    aria-label="Code hexadécimal de la couleur"
-                    value={formData.color_hex}
-                    onChange={(e) => setFormData({ ...formData, color_hex: e.target.value })}
-                    className="flex-1 h-9 font-mono text-xs"
-                    placeholder="#FFFFFF"
-                  />
-                </div>
-              </TabsContent>
-
-              {/* Mode texture */}
-              <TabsContent value="texture" className="pt-3 space-y-3">
-                <Input
-                  type="file"
-                  aria-label="Image de la texture"
-                  accept="image/png,image/jpeg,image/jpg,image/webp"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    setTextureFile(file);
-                    if (file) {
-                      setFormData(prev => ({ ...prev, texture_url: '' }));
-                    }
-                  }}
-                  className="h-9 text-xs"
-                />
-                {(textureFile || formData.texture_url) && (
-                  <div className="flex items-center gap-3 p-2 rounded-md border bg-muted/30">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Couleur</TableHead>
+            <TableHead>Nom</TableHead>
+            <TableHead>Matière</TableHead>
+            <TableHead className="text-right">Prix/m²</TableHead>
+            <TableHead>Origine du prix</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {colors.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
+                Aucune couleur active dans Matériaux &amp; couleurs : le configurateur de façades n&apos;en propose aucune.
+              </TableCell>
+            </TableRow>
+          ) : (
+            groups.flatMap((group) =>
+              group.colors.map((color) => (
+                <TableRow key={color.sample_color_id}>
+                  <TableCell>
                     <div
-                      className="w-12 h-12 rounded border bg-muted flex-shrink-0 overflow-hidden"
+                      className="h-10 w-10 overflow-hidden rounded-lg border shadow-sm"
                       style={{
-                        backgroundImage: formData.texture_url
-                          ? `url(${formData.texture_url})`
-                          : textureFile
-                            ? `url(${URL.createObjectURL(textureFile)})`
-                            : undefined,
+                        backgroundColor: color.color_hex || '#E5E7EB',
+                        backgroundImage: color.texture_url ? `url(${color.texture_url})` : undefined,
                         backgroundSize: 'cover',
                         backgroundPosition: 'center',
                       }}
                     />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium truncate">
-                        {textureFile?.name || formData.texture_url?.split('/').pop()}
-                      </p>
-                      <p className="text-[10px] text-muted-foreground">
-                        {formData.texture_url ? 'Texture enregistrée' : 'Prêt à uploader'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </TabsContent>
-            </Tabs>
-          </div>
-
-          <Separator />
-
-          {/* Prix et statut */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="facade-material-price" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Prix/m²</Label>
-              <div className="relative">
-                <Input
-                  id="facade-material-price"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.price_per_m2}
-                  onChange={(e) => setFormData({ ...formData, price_per_m2: Number(e.target.value) })}
-                  className="h-9 pr-8"
-                />
-                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
-              </div>
-              <p className="text-[10px] text-muted-foreground">
-                0 = prix par défaut{defaultPricePerM2 !== null ? ` (${formatEuro(defaultPricePerM2)}/m²)` : ''}.
-              </p>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Statut</Label>
-              <Button
-                type="button"
-                variant={formData.is_active ? 'default' : 'outline'}
-                size="sm"
-                className="w-full h-9 text-xs"
-                onClick={() => setFormData({ ...formData, is_active: !formData.is_active })}
-              >
-                {formData.is_active ? 'Actif' : 'Inactif'}
-              </Button>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2 sm:gap-0">
-            <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-              Annuler
-            </Button>
-            <Button type="submit" size="sm" disabled={loading}>
-              {loading ? 'Enregistrement...' : 'Enregistrer'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+                  </TableCell>
+                  <TableCell className="font-medium">{displayColorName(color.name)}</TableCell>
+                  <TableCell>{group.label}</TableCell>
+                  <TableCell className="text-right">
+                    <span className="font-medium">{formatEuro(Number(color.price_per_m2))}/m²</span>
+                    {color.price_source !== 'default' && Number(color.base_price_per_m2) !== Number(color.price_per_m2) && (
+                      <span className="block text-xs text-muted-foreground">
+                        {formatEuro(Number(color.base_price_per_m2))} × {formatFactor(Number(color.price_per_m2) / Number(color.base_price_per_m2))}
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={color.price_source === 'default' ? 'secondary' : 'outline'}>{PRICE_SOURCE_LABEL[color.price_source]}</Badge>
+                  </TableCell>
+                </TableRow>
+              )),
+            )
+          )}
+        </TableBody>
+      </Table>
+    </>
   );
+}
+
+// Majoration affichée à la française : 1.3 -> « 1,3 »
+function formatFactor(value: number): string {
+  return value.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 }
 
 // Formulaire d'un groupe de réglages : composant de module (et non défini dans le rendu), pour que les champs
@@ -952,7 +650,7 @@ function PricingExample({ values }: { values: Record<string, number | null> }) {
     <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-sm">
       <p className="font-medium">Exemple avec ces valeurs</p>
       <p className="text-muted-foreground">
-        Façade de 60 × 200 cm (1,2 m²) avec {hinges} charnières, au prix au m² par défaut : (1,2 m² ×{' '}
+        Façade de 60 × 200 cm (1,2 m²) avec {hinges} charnières, au prix au m² de secours : (1,2 m² ×{' '}
         {formatEuro(perM2)} + {hinges} × {formatEuro(hinge)}) × (1 + {hinges} ×{' '}
         {(coefficient * 100).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %) ={' '}
         <span className="font-semibold text-foreground">{formatEuro(Math.round(total * 100) / 100)}</span>

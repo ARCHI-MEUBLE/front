@@ -26,6 +26,8 @@ export type Zone = {
   handleModelId?: number;
   handleOrientation?: 'horizontal' | 'vertical';
   zoneColor?: ZoneColor; // Couleur spécifique pour cette zone (tiroir/porte/niche)
+  // Division horizontale seulement : garder une planche entre deux tiroirs empilés (sinon elle est supprimée, voir hasDividerBetween)
+  keepDividers?: boolean;
   isOpenSpace?: boolean; // Espace ouvert (pas de fond, pas de haut) pour laisser voir le mur
   noBack?: boolean; // Fond retiré sur ce seul compartiment
   nicheOffset?: number; // Décalage signé (mm) du bord avant de la niche par rapport à la position "affleurante" (au nu de la façade, par défaut). Négatif = encastrée, positif = débordante.

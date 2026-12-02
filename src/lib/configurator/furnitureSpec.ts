@@ -21,7 +21,7 @@ import {
   type ResolvedHandle,
 } from './handles';
 import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
-import { computeZoneStats, getChildRatios, getZoneFacade, isPushContent, listLeafZones } from './zoneStats';
+import { computeZoneStats, drawerPairs, getChildRatios, getZoneFacade, isDoorContent, isDrawerContent, isPushContent, listLeafZones } from './zoneStats';
 
 export interface FurnitureSpecInput {
   // config_data de la ligne de commande : objet, ou texte JSON (parfois encodé deux fois)
@@ -37,6 +37,9 @@ export interface FurnitureSpecInput {
   handleModels?: HandleModel[];
   // Noms des teintes par identifiant (échantillons de l'admin)
   colorNames?: ReadonlyMap<number, string>;
+  // Matière de chaque teinte (échantillons de l'admin) : un meuble peut mélanger les matières, une partie est
+  // fabriquée dans la matière de sa couleur
+  colorMaterials?: ReadonlyMap<number, string>;
 }
 
 type Json = Record<string, unknown>;
@@ -50,13 +53,15 @@ const SOCLE_LABELS: Record<string, string> = {
   metal: `pieds métal de ${PLINTH_MM} mm de haut`,
 };
 
-const COMPONENT_LABELS: Array<[string, string]> = [
-  ['structure', 'Structure (côtés, dessus, dessous)'],
-  ['doors', 'Portes'],
-  ['drawers', 'Façades de tiroirs'],
-  ['shelves', 'Étagères et séparations'],
-  ['back', 'Fond'],
-  ['base', 'Socle'],
+// Pièces qui peuvent avoir leur propre couleur (et donc leur matière). Les cloisons verticales suivent la structure,
+// les séparations horizontales les étagères : comme la scène 3D, le modèle généré et le prix.
+const COMPONENT_LABELS: Array<[string, string, string]> = [
+  ['structure', 'Structure (côtés, dessus, dessous, cloisons verticales)', 'structure et cloisons verticales'],
+  ['doors', 'Portes', 'portes'],
+  ['drawers', 'Façades de tiroirs', 'façades de tiroirs'],
+  ['shelves', 'Étagères (séparations horizontales)', 'étagères'],
+  ['back', 'Fond', 'fond'],
+  ['base', 'Socle', 'socle'],
 ];
 
 function parseObject(value: unknown): Json | null {
@@ -117,6 +122,85 @@ function colorText(colorId: unknown, hex: unknown, colorNames: ReadonlyMap<numbe
   return name ?? code ?? 'non précisée';
 }
 
+const materialKey = (name: string) => name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+// Couleur d'une partie, avec sa matière quand elle n'est pas celle du meuble
+interface MaterialContext {
+  colorNames?: ReadonlyMap<number, string>;
+  colorMaterials?: ReadonlyMap<number, string>;
+  mainMaterial: string | null;
+}
+
+function partColorText(colorId: unknown, hex: unknown, ctx: MaterialContext): string {
+  const id = num(colorId);
+  const material = id !== null ? ctx.colorMaterials?.get(id) : undefined;
+  const color = colorText(colorId, hex, ctx.colorNames);
+  if (!material || (ctx.mainMaterial && materialKey(material) === materialKey(ctx.mainMaterial))) return color;
+  return `${color}, en ${displayMaterialName(material)}`;
+}
+
+// Façades (portes, tiroirs) qui prennent la couleur de leur pièce, faute de couleur propre
+function facadesWithoutOwnColor(root: Zone | null, globalDoor: boolean): { doors: number; drawers: number } {
+  const counts = { doors: 0, drawers: 0 };
+  const visit = (zone: Zone) => {
+    const own = !!(zone.zoneColor?.hex || zone.zoneColor?.colorId);
+    const facades = zone.type === 'leaf' ? [zone.content, zone.doorContent] : [zone.doorContent];
+    if (!own && facades.some((facade) => isDoorContent(facade))) counts.doors += 1;
+    if (!own && zone.type === 'leaf' && isDrawerContent(zone.content)) counts.drawers += 1;
+    zone.children?.forEach(visit);
+  };
+  if (root) visit(root);
+  if (globalDoor) counts.doors += 1;
+  return counts;
+}
+
+// « Plaqué bois : structure et cloisons verticales, fond ; MDF : façades de tiroirs, compartiment 3 (porte gauche) ».
+// Seulement quand le meuble mélange plusieurs matières (et qu'on connaît la matière des teintes).
+function materialBreakdown(config: Json, root: Zone | null, colors: MaterialContext, socle: string): string[] {
+  if (!colors.colorMaterials) return [];
+  const byMaterial = new Map<string, { name: string; places: string[] }>();
+  const add = (material: string | null | undefined, place: string) => {
+    const key = material ? materialKey(material) : '';
+    const entry = byMaterial.get(key) ?? { name: material ? displayMaterialName(material) : 'matière non précisée', places: [] };
+    entry.places.push(place);
+    byMaterial.set(key, entry);
+  };
+  const ownMaterial = (part: Json) => {
+    const id = num(part.colorId);
+    return (id !== null ? colors.colorMaterials?.get(id) : undefined) ?? null;
+  };
+
+  const doorType = text(obj(config.features).doorType);
+  const plain = facadesWithoutOwnColor(root, !!doorType && doorType !== 'none');
+  const components = obj(config.componentColors);
+  for (const [key, , place] of COMPONENT_LABELS) {
+    if ((key === 'doors' && plain.doors === 0) || (key === 'drawers' && plain.drawers === 0) || (key === 'base' && socle !== 'wood')) continue;
+    const part = obj(components[key]);
+    const own = config.useMultiColor === true && (text(part.hex) || num(part.colorId) !== null);
+    add(own ? ownMaterial(part) : colors.mainMaterial, place);
+  }
+
+  if (root) {
+    const leafNumbers = new Map(listLeafZones(root).map((leaf, index) => [leaf.id, index + 1]));
+    const visit = (zone: Zone) => {
+      if (zone.zoneColor?.hex || zone.zoneColor?.colorId) {
+        const numbers = listLeafZones(zone).map((leaf) => leafNumbers.get(leaf.id)).filter((n): n is number => n !== undefined);
+        const where = numbers.length === 1 ? `compartiment ${numbers[0]}` : `compartiments ${numbers[0]} à ${numbers[numbers.length - 1]}`;
+        const what = contentLabel(zone.type === 'leaf' ? zone.content : zone.doorContent).toLowerCase();
+        add(ownMaterial(obj(zone.zoneColor)), `${where} (${what}, couleur propre)`);
+      }
+      zone.children?.forEach(visit);
+    };
+    visit(root);
+  }
+
+  if (byMaterial.size < 2) return [];
+  return [
+    `- Répartition des matières (${byMaterial.size} matières dans ce meuble) :`,
+    ...Array.from(byMaterial.values(), ({ name, places }) => `  - ${name} : ${places.join(', ')}`),
+  ];
+}
+
 function modelText(model: HandleModel): string {
   const details = [
     HANDLE_SHAPE_LABELS[model.shape] ?? model.shape,
@@ -150,7 +234,7 @@ interface TreeContext {
   leafNumbers: Map<string, number>;
   models: HandleModel[];
   defaults: HandleDefaults;
-  colorNames?: ReadonlyMap<number, string>;
+  colors: MaterialContext;
 }
 
 // Façade portée par la zone (porte, tiroir), sa poignée si elle a son propre choix, et sa couleur propre
@@ -166,7 +250,7 @@ function facadeNotes(zone: Zone, ctx: TreeContext): string[] {
     notes.push('sans poignée, ouverture par pression (push-to-open)');
   }
   if (zone.zoneColor?.hex || zone.zoneColor?.colorId) {
-    notes.push(`couleur propre : ${colorText(zone.zoneColor.colorId, zone.zoneColor.hex, ctx.colorNames)}`);
+    notes.push(`couleur propre : ${partColorText(zone.zoneColor.colorId, zone.zoneColor.hex, ctx.colors)}`);
   }
   return notes;
 }
@@ -203,6 +287,14 @@ function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number
     `proportions ${ratios.map(percent).join(' / ')}`,
   ];
   if (sizeText) parts.unshift(sizeText);
+  const touching = rows ? drawerPairs(zone).flatMap((pair, index) => (pair ? [`${index + 1}-${index + 2}`] : [])) : [];
+  if (touching.length > 0) {
+    parts.push(
+      zone.keepDividers
+        ? `planche de ${THICKNESS_MM} mm gardée entre les tiroirs voisins (choix du client)`
+        : `pas de planche entre les tiroirs voisins (niveaux ${touching.join(', ')}) : chaque tiroir coulisse sur ses glissières`
+    );
+  }
   if (zone.doorContent && zone.doorContent !== 'empty') parts.push(`façade sur tout ce groupe : ${contentLabel(zone.doorContent)}`);
   parts.push(...facadeNotes(zone, ctx));
   lines.push(`${indent}- ${label} : ${parts.join(' ; ')}`);
@@ -286,7 +378,15 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   if (removed) lines.push(`- Panneaux extérieurs retirés : ${removed}`);
 
   // Matière et couleurs
-  const material = text(styling.materialLabel) ?? text(styling.materialKey) ?? text(styling.finish);
+  // Matière du meuble : celle de sa couleur principale (échantillons de l'admin), sinon celle enregistrée
+  const mainColorId = num(styling.colorId ?? styling.selectedColorId);
+  const material =
+    (mainColorId !== null ? input.colorMaterials?.get(mainColorId) : undefined) ??
+    text(styling.materialLabel) ??
+    text(styling.materialKey) ??
+    text(styling.finish);
+  const colors: MaterialContext = { colorNames: input.colorNames, colorMaterials: input.colorMaterials, mainMaterial: material };
+  const root = isZone(config.advancedZones) ? config.advancedZones : null;
   lines.push('', 'MATIÈRE ET COULEURS');
   lines.push(`- Matière : ${material ? displayMaterialName(material) : 'non précisée'}`);
   lines.push(`- Couleur principale : ${colorText(styling.colorId ?? styling.selectedColorId, styling.color, input.colorNames, text(styling.colorLabel))}`);
@@ -295,12 +395,12 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     for (const [key, label] of COMPONENT_LABELS) {
       const part = obj(components[key]);
       const own = text(part.hex) || num(part.colorId) !== null;
-      lines.push(`- ${label} : ${own ? colorText(part.colorId, part.hex, input.colorNames) : 'couleur principale'}`);
+      lines.push(`- ${label} : ${own ? partColorText(part.colorId, part.hex, colors) : 'couleur principale'}`);
     }
   }
+  lines.push(...materialBreakdown(config, root, colors, socle));
 
   // Découpage intérieur
-  const root = isZone(config.advancedZones) ? config.advancedZones : null;
   const models = input.handleModels ?? [];
   const defaults = parseHandleDefaults(config.handles);
 
@@ -350,9 +450,9 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     lines.push('', 'DÉCOUPAGE INTÉRIEUR');
     lines.push(
       "Arbre des divisions : chaque groupe se partage en niveaux (de haut en bas) ou en colonnes (de gauche à droite) selon les " +
-        `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites. Les compartiments sont numérotés comme sur le plan.`
+        `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites (aucune entre deux tiroirs voisins, sauf mention contraire). Les compartiments sont numérotés comme sur le plan.`
     );
-    describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colorNames: input.colorNames }, 'Meuble entier', 0, lines);
+    describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colors }, 'Meuble entier', 0, lines);
   }
 
   lines.push('', 'OPTIONS');

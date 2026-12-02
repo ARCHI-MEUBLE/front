@@ -100,7 +100,8 @@ import { handleModelsApi } from '@/lib/handleModelsApi';
 import HandleSelector from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
-import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
+import { computeZoneStats, findParentZone, getZoneSize, hasDividerBetween, listLeafZones } from '@/lib/configurator/zoneStats';
+import { mixedRowRuns } from '@/lib/configurator/generationRows';
 import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
 
 // Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
@@ -894,6 +895,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return list;
   }, [materialTypesForSelection]);
 
+  // Toutes les couleurs, toutes matières : une partie ou une façade peut venir d'une autre matière que le meuble
+  const allColorOptions = useMemo<SampleColor[]>(
+    () => Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])),
+    [materialsMap]
+  );
+
   const selectedColorOption = useMemo<SampleColor | null>(() => {
     if (selectedColorId == null) return null;
     return colorsForMaterial.find((option) => option.id === selectedColorId) || null;
@@ -1175,7 +1182,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       selectedZone?.content === 'drawer' || selectedZone?.content === 'push_drawer' ? 'drawers' : 'doors'
     ];
   const selectedFacadeDefaultName =
-    colorsForMaterial.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
+    allColorOptions.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
   // Une niche, elle, prend par défaut le fond du meuble en plus sombre
   const selectedIsNiche = selectedZone?.content === 'niche';
 
@@ -1186,7 +1193,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       componentColors.drawers.colorId === componentColors.structure.colorId);
   const facadeColorLabel = facadeSameAsStructure
     ? null
-    : colorsForMaterial.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
+    : allColorOptions.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
 
   // Prix : estimé par le backend, qui refait le même calcul à l'enregistrement. Un quart de seconde après le dernier
   // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
@@ -1948,33 +1955,28 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     });
 
     let prefix = isHorizontal ? 'H' : 'V';
-    
-    const allChildrenAreDrawers = childCount >= 2 && children.every(c => c.content === 'drawer' || c.content === 'push_drawer');
-    
-    if (isHorizontal && allChildrenAreDrawers) {
+
+    // Limites où une planche existe vraiment : entre deux tiroirs voisins il n'y en a pas (sauf si le client la garde)
+    const boardLimits = Array.from({ length: Math.max(0, childCount - 1) }, (_, i) => i).filter(
+        (i) => !isHorizontal || hasDividerBetween(zone, i)
+    );
+    const separatorId = (i: number) => (isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`);
+    if (childCount >= 2 && (boardLimits.length === 0 || boardLimits.every((i) => deletedPanelIds.has(separatorId(i))))) {
         prefix += 'I';
-    } else if (childCount === 2) {
-        const sepId = isHorizontal ? `separator-h-${currentPath}h0-0` : `separator-v-${currentPath}v0-0`;
-        if (deletedPanelIds.has(sepId)) {
-            prefix += 'I';
-        }
-    } else if (childCount > 2) {
-        let allDeleted = true;
-        for (let i = 0; i < childCount - 1; i++) {
-            const sepId = isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`;
-            if (!deletedPanelIds.has(sepId)) {
-                allDeleted = false;
-                break;
-            }
-        }
-        if (allDeleted) {
-            prefix += 'I';
-        }
     }
 
     let zoneCode = '';
 
-    if (zone.splitRatio !== undefined && childCount === 2) {
+    // Division horizontale mixte (des tiroirs voisins et d'autres niveaux) : les tiroirs voisins forment un bloc sans planche
+    const runs = prefix === 'H' ? mixedRowRuns(zone) : null;
+
+    if (runs) {
+      const parts = runs.map((run) => {
+        const prompts = run.children.map((index) => childPrompts[childCount - 1 - index]);
+        return run.children.length === 1 ? prompts[0] : `HI[${run.innerWeights.join(',')}](${prompts.join(',')})`;
+      });
+      zoneCode = `${prefix}[${runs.map((run) => run.weight).join(',')}](${parts.join(',')})`;
+    } else if (zone.splitRatio !== undefined && childCount === 2) {
       const r1 = Math.round(zone.splitRatio);
       const r2 = 100 - r1;
       const ratios = isHorizontal ? [r2, r1] : [r1, r2];
