@@ -17,7 +17,8 @@ import { formatDate } from '@/lib/dateUtils';
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
@@ -261,12 +262,12 @@ export default function DashboardPayments() {
           </CardHeader>
           <CardContent>
             <Tabs value={filters.period} onValueChange={(value) => setFilters({ period: value as any })}>
-              <TabsList className="grid grid-cols-4 w-full max-w-md">
-                <TabsTrigger value="7d">7 jours</TabsTrigger>
-                <TabsTrigger value="30d">30 jours</TabsTrigger>
-                <TabsTrigger value="90d">90 jours</TabsTrigger>
-                <TabsTrigger value="1y">1 an</TabsTrigger>
-              </TabsList>
+              <AdminTabsList className="grid max-w-md grid-cols-4">
+                <AdminTabsTrigger value="7d">7 jours</AdminTabsTrigger>
+                <AdminTabsTrigger value="30d">30 jours</AdminTabsTrigger>
+                <AdminTabsTrigger value="90d">90 jours</AdminTabsTrigger>
+                <AdminTabsTrigger value="1y">1 an</AdminTabsTrigger>
+              </AdminTabsList>
             </Tabs>
           </CardContent>
         </Card>

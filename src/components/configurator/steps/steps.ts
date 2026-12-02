@@ -1,12 +1,14 @@
-export type ConfigStep = 1 | 2 | 3 | 4 | 5;
+export type ConfigStep = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 // Ordre du parcours : du global (taille) au local (compartiments), puis matières et finitions
 export const STEP = {
   DIMENSIONS: 1,
-  DIVISION: 2,
-  DOORS: 3,
-  MATERIALS: 4,
-  FINISHES: 5,
+  BASE_AND_EDGES: 2,
+  DIVISION: 3,
+  DOORS: 4,
+  MATERIALS: 5,
+  HANDLES: 6,
+  FINISHES: 7,
 } as const satisfies Record<string, ConfigStep>;
 
 export interface StepDefinition {
@@ -27,6 +29,13 @@ export const CONFIG_STEPS: StepDefinition[] = [
     view: '3d',
   },
   {
+    id: STEP.BASE_AND_EDGES,
+    label: 'Base & bords',
+    title: 'Base & bords',
+    hint: 'Réglez le socle et les bords du meuble.',
+    view: '3d',
+  },
+  {
     id: STEP.DIVISION,
     label: 'Division',
     title: "Divisez l'intérieur",
@@ -35,9 +44,9 @@ export const CONFIG_STEPS: StepDefinition[] = [
   },
   {
     id: STEP.DOORS,
-    label: 'Portes',
-    title: 'Portes, tiroirs & poignées',
-    hint: 'Habillez chaque compartiment, puis choisissez le montage et les poignées.',
+    label: 'Portes & tiroirs',
+    title: 'Portes & tiroirs',
+    hint: 'Habillez chaque compartiment d\'une porte, d\'un tiroir ou d\'une niche, puis choisissez le montage des façades.',
     view: '3d',
   },
   {
@@ -48,10 +57,17 @@ export const CONFIG_STEPS: StepDefinition[] = [
     view: '3d',
   },
   {
+    id: STEP.HANDLES,
+    label: 'Poignées',
+    title: 'Poignées',
+    hint: 'Choisissez la poignée de tout le meuble, puis, si vous le souhaitez, celle d’une porte ou d’un tiroir en cliquant dessus.',
+    view: '3d',
+  },
+  {
     id: STEP.FINISHES,
     label: 'Finitions',
-    title: 'Pieds & accessoires',
-    hint: 'Dernières touches : pieds, éclairage, penderie, puis vérifiez le récapitulatif.',
+    title: 'Accessoires & finitions',
+    hint: 'Dernières touches : éclairage, penderie, pose et montage, puis vérifiez le récapitulatif.',
     view: '3d',
   },
 ];

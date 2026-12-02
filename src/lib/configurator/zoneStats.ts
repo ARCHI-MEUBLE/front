@@ -15,7 +15,12 @@ const DRAWER_CONTENTS: ZoneContent[] = ['drawer', 'push_drawer'];
 const PUSH_CONTENTS: ZoneContent[] = ['push_door', 'push_door_right', 'push_drawer'];
 
 export function isDoorContent(content?: ZoneContent): boolean {
-  return !!content && (content === 'door_double' || SINGLE_DOOR_CONTENTS.includes(content));
+  return !!content && (content === 'door_double' || content === 'sliding_door' || SINGLE_DOOR_CONTENTS.includes(content));
+}
+
+// Porte coulissante : vantaux sur rail, à l'intérieur du meuble (voir lib/configurator/slidingDoor.ts)
+export function isSlidingDoor(content?: ZoneContent | null): boolean {
+  return content === 'sliding_door';
 }
 
 export function isDrawerContent(content?: ZoneContent): boolean {
@@ -85,6 +90,38 @@ export function computeZoneStats(root: Zone): ZoneStats {
 export function listLeafZones(root: Zone): Zone[] {
   if (root.type === 'leaf') return [root];
   return (root.children ?? []).flatMap(listLeafZones);
+}
+
+// Deux tiroirs l'un sur l'autre n'ont pas besoin de planche entre eux : chacun coulisse sur ses glissières, fixées aux
+// montants. La planche reste quand le client la demande (`keepDividers` sur la division) ou quand l'un des deux niveaux
+// n'est pas un tiroir (elle sert alors d'étagère ou de plafond à l'autre). Même règle que FurnitureCostLines côté back.
+export function drawerPairs(zone: Zone): boolean[] {
+  const children = zone.children ?? [];
+  if (zone.type !== 'horizontal') return [];
+  return children.slice(1).map((child, index) => isDrawerContent(children[index].content) && isDrawerContent(child.content));
+}
+
+// Au moins deux tiroirs voisins : c'est là que l'option « garder les planches » a un sens
+export function canKeepDividers(zone: Zone): boolean {
+  return drawerPairs(zone).some(Boolean);
+}
+
+// Une planche sépare le niveau `index` du suivant (index 0 = limite entre les deux premiers niveaux)
+export function hasDividerBetween(zone: Zone, index: number): boolean {
+  return zone.keepDividers === true || !drawerPairs(zone)[index];
+}
+
+// Épaisseur (mm ou m, comme `thickness`) retirée à la limite `index` d'une division horizontale
+export function horizontalGapAt(zone: Zone, index: number, thickness: number): number {
+  return hasDividerBetween(zone, index) ? thickness : 0;
+}
+
+// Épaisseur totale retirée entre tous les niveaux d'une division horizontale
+export function totalHorizontalGap(zone: Zone, thickness: number): number {
+  const limits = Math.max(0, (zone.children?.length ?? 0) - 1);
+  let total = 0;
+  for (let index = 0; index < limits; index++) total += horizontalGapAt(zone, index, thickness);
+  return total;
 }
 
 // Part (en %) de chaque enfant d'une zone divisée

@@ -8,7 +8,12 @@ export const AR_MESSAGES = {
   retry: 'Réessayer',
   tip: 'Visez le sol de la pièce et bougez doucement le téléphone : le meuble apparaît à taille réelle.',
   wrongBrowser:
-    "Pour voir le meuble chez vous, ouvrez cette page dans le navigateur du téléphone (Safari, Chrome, Firefox…) : la réalité augmentée ne s'ouvre pas depuis l'application où vous êtes.",
+    "Cet appareil n'ouvre pas la réalité augmentée depuis le navigateur : ouvrez cette page sur un iPhone, un iPad, ou un téléphone ou une tablette Android.",
+  // iPhone, iPad : navigateur ou application dont on ne sait pas s'il ouvre Quick Look
+  quickLookFallbackPage:
+    "Rien ne s'ouvre ? Cette application n'ouvre pas toujours la réalité augmentée : ouvrez la page dans Safari (bouton Partager ou ⋯, puis « Ouvrir dans Safari »).",
+  quickLookFallbackConfigurator:
+    "Rien ne s'ouvre ? Ce navigateur n'ouvre pas toujours la réalité augmentée : touchez « Partager » en haut de la page, puis ouvrez le lien dans Safari.",
   unavailable:
     "La réalité augmentée n'a pas pu s'ouvrir : sur Android, elle passe par l'application Google, absente ou désactivée sur ce téléphone.",
   notOpened:
@@ -18,20 +23,23 @@ export const AR_MESSAGES = {
   needsHttps:
     "Sur Android, la réalité augmentée ne s'ouvre que depuis le site en ligne (adresse en https), pas depuis l'adresse locale de l'ordinateur.",
   check: 'Vérifier mon téléphone',
-  checking: 'Vérification du téléphone…',
-  checkIntro: "Avant d'ouvrir la caméra, on vérifie que votre téléphone est prêt : il vous demandera l'accès à l'appareil photo.",
+  checking: "Vérification de l'appareil…",
+  checkIntro: "Avant d'ouvrir la caméra, on vérifie que votre appareil est prêt : il vous demandera l'accès à l'appareil photo.",
   launchAr: 'Lancer la réalité augmentée',
   launch3d: 'Voir le meuble en 3D',
   launch3dLink: 'Voir en 3D sans caméra',
   recheck: 'Vérifier à nouveau',
   googleCamera: "L'application Google va s'ouvrir et vous demander à son tour l'accès à l'appareil photo : acceptez.",
   failed: "Le modèle 3D n'a pas pu être préparé.",
-  webXrIntro: "Chrome va vous demander l'accès à l'appareil photo : acceptez, puis visez le sol.",
+  // Chrome, mais aussi Samsung Internet et les autres navigateurs qui ont la réalité augmentée WebXR
+  webXrIntro: "Le navigateur va vous demander l'accès à l'appareil photo : acceptez, puis visez le sol.",
   webXrDenied:
     "L'accès à l'appareil photo a été refusé : autorisez-le pour ce site (cadenas à gauche de l'adresse > Autorisations > Appareil photo), puis relancez.",
   webXrFailed: "La réalité augmentée n'a pas pu démarrer dans la page. Essayez avec l'application Google ou en 3D, ci-dessous.",
   webXrModel: "Le meuble n'a pas pu être chargé en réalité augmentée : relancez, ou affichez-le en 3D.",
   openWithGoogle: "Ouvrir avec l'application Google",
+  sceneViewerUpload:
+    "Le meuble n'a pas pu être envoyé à l'application Google. Vérifiez la connexion puis touchez le bouton pour réessayer, ou affichez-le en 3D.",
   connection: "La connexion a été coupée pendant l'envoi du modèle 3D : réessayez.",
   expired: "Ce lien a expiré. Affichez un nouveau QR code depuis le configurateur, à l'étape Finitions.",
 } as const;
@@ -50,7 +58,7 @@ export const sceneViewerIssueMessage = (issue: SceneViewerIssue) => SCENE_VIEWER
 export const AR_CHECK_LABELS = {
   ar: {
     supported: 'Réalité augmentée compatible (ARCore)',
-    unsupported: "Ce téléphone n'est pas compatible avec la réalité augmentée (ARCore)",
+    unsupported: "Cet appareil n'est pas compatible avec la réalité augmentée (ARCore)",
     unknown: 'Compatibilité ARCore non vérifiable dans ce navigateur',
   },
   camera: {

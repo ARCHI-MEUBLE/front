@@ -6,7 +6,7 @@ import { Seo } from '@/components/Seo';
 import { breadcrumbJsonLd } from '@/lib/seo';
 import { PUBLIC_PAGE_CACHE, fetchBackend } from '@/lib/backendServer';
 import Link from 'next/link';
-import { adminUrl } from '@/lib/adminPath';
+import { goToAdmin } from '@/lib/adminPath';
 
 const ThreeViewer = dynamic(() => import('@/components/configurator/ThreeViewer'), {
   ssr: false,
@@ -39,9 +39,12 @@ import {
 import ZoneEditor, { Zone, ZoneContent, ZoneColor, stringToPanelId, PANEL_META } from '@/components/configurator/ZoneEditor';
 import ZoneColorPicker from '@/components/configurator/ZoneColorPicker';
 import SocleSelector from '@/components/configurator/SocleSelector';
+import RoundedEdgesSelector from '@/components/configurator/RoundedEdgesSelector';
+import InstallationToggle from '@/components/configurator/InstallationToggle';
 import MaterialSelector, { ComponentColors, type ColorComponent } from '@/components/configurator/MaterialSelector';
 import PriceDisplay from '@/components/configurator/PriceDisplay';
-import { fetchPriceEstimate, formatPriceRange, type PriceEstimate } from '@/lib/pricing';
+import { fetchPriceEstimate, formatPriceRange, savedQuoteFrom, type PriceEstimate } from '@/lib/pricing';
+import { formatPrice } from '@/lib/format';
 import ShareButton from '@/components/configurator/ShareButton';
 import ProjectRequestDialog from '@/components/configurator/ProjectRequestDialog';
 import {
@@ -81,16 +84,33 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import {
   DEFAULT_COLOR_HEX,
   DEFAULT_COLOR_NAME,
-  HANDLE_TYPE_CODE,
   normalizeMaterialKey,
 } from '@/lib/configurator/materials';
+import {
+  DEFAULT_HANDLE_DEFAULTS,
+  handleFacadeKind,
+  listHandleFacades,
+  parseHandleDefaults,
+  summarizeHandles,
+  type HandleDefaults,
+  type HandleModel,
+} from '@/lib/configurator/handles';
+import { leafHandleFromPrompt, matchGroupDoor, zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { handleModelsApi } from '@/lib/handleModelsApi';
+import HandleSelector from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
-import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
+import { computeZoneStats, findParentZone, getZoneSize, hasDividerBetween, listLeafZones } from '@/lib/configurator/zoneStats';
+import { mixedRowRuns } from '@/lib/configurator/generationRows';
+import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
+
+// Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
+const PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM = 80;
+const PLINTHE_DEFONCE_DEFAULT_WIDTH_MM = 40;
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { displayColorName } from '@/lib/displayNames';
-import { findConstraintIssues, type ConstraintIssue, type IssueKind } from '@/lib/configurator/constraints';
-import { fixConstraintIssues } from '@/lib/configurator/constraintFix';
+import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
+import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { extendSelection, groupSelection, selectableNeighborIds } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
@@ -268,11 +288,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     fetchCategories();
   }, [isAdminCreateModel]);
 
+  // Pas de prix dans le formulaire : le backend calcule celui du modèle depuis sa configuration
   const [modelForm, setModelForm] = useState({
     name: '',
     description: '',
     category: 'dressing',
-    price: 890,
     imageUrl: ''
   });
 
@@ -348,6 +368,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     height: number;
     depth: number;
     socle: string;
+    roundedLeft?: boolean;
+    roundedLeftWidth?: number;
+    roundedLeftDepth?: number;
+    roundedRight?: boolean;
+    roundedRightWidth?: number;
+    roundedRightDepth?: number;
     rootZone: Zone;
     finish: string;
     doorType?: 'none' | 'single' | 'double';
@@ -360,12 +386,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [generating, setGenerating] = useState(false);
   const [showRestoreDialog, setShowRestoreDialog] = useState(false);
   const [pendingRestoreConfig, setPendingRestoreDialog] = useState<any>(null);
-  const [glbUrl, setGlbUrl] = useState<string | null>(null);
-  const [dxfUrl, setDxfUrl] = useState<string | null>(null);
   const [editingConfigId, setEditingConfigId] = useState<number | null>(null);
   const [editingConfigName, setEditingConfigName] = useState<string>('');
   const [initialConfigApplied, setInitialConfigApplied] = useState(false);
-  const [skipNextAutoGenerate, setSkipNextAutoGenerate] = useState(false);
 
   const [templatePrompt, setTemplatePrompt] = useState<string | null>(null);
 
@@ -373,6 +396,25 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [height, setHeight] = useState(730);
   const [depth, setDepth] = useState(500);
   const [socle, setSocle] = useState('none');
+  const [roundedLeft, setRoundedLeft] = useState(false);
+  const [roundedLeftWidth, setRoundedLeftWidth] = useState(ROUNDED_EDGE_DEFAULT_WIDTH_MM);
+  const [roundedLeftDepth, setRoundedLeftDepth] = useState(ROUNDED_EDGE_DEFAULT_DEPTH_MM);
+  const [roundedRight, setRoundedRight] = useState(false);
+  const [roundedRightWidth, setRoundedRightWidth] = useState(ROUNDED_EDGE_DEFAULT_WIDTH_MM);
+  const [roundedRightDepth, setRoundedRightDepth] = useState(ROUNDED_EDGE_DEFAULT_DEPTH_MM);
+  // Défonce pour plinthe (mm) : seulement affichée/utile pour un caisson bois (socle === 'wood')
+  const [plintheDefonceHeight, setPlintheDefonceHeight] = useState(PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM);
+  const [plintheDefonceWidth, setPlintheDefonceWidth] = useState(PLINTHE_DEFONCE_DEFAULT_WIDTH_MM);
+  // Largeur réellement disponible pour poser portes/cloisons : la largeur déclarée (width), réduite
+  // du côté gauche et/ou droit selon les bords avant arrondis actifs. À utiliser pour toute
+  // disposition interne (ZoneEditor, DivisionSteps, taille affichée d'un compartiment...), jamais
+  // pour l'enveloppe extérieure (récap, prix, export) qui reste sur `width`.
+  const usableWidthMm = getUsableWidthMm(width, roundedLeft ? roundedLeftWidth : 0, roundedRight ? roundedRightWidth : 0);
+  // Code DSL pour les bords arrondis (voir char=="Z" dans procedure_real.py) : "Zg(largeur,profondeur)"
+  // et/ou "Zd(largeur,profondeur)", chacun avec ses propres réglages.
+  const roundedFlag =
+    (roundedLeft ? `Zg(${Math.round(roundedLeftWidth)},${Math.round(roundedLeftDepth)})` : '') +
+    (roundedRight ? `Zd(${Math.round(roundedRightWidth)},${Math.round(roundedRightDepth)})` : '');
   const [finish, setFinish] = useState('Aggloméré');
   const [color, setColor] = useState(DEFAULT_COLOR_HEX);
   const [colorLabel, setColorLabel] = useState('Aggloméré naturel');
@@ -381,13 +423,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [materialsMap, setMaterialsMap] = useState<Record<string, SampleType[]>>({});
   const [materialsLoading, setMaterialsLoading] = useState(false);
   const [priceEstimate, setPriceEstimate] = useState<PriceEstimate | null>(null);
-  const price = priceEstimate?.price ?? 0;
-
-  useEffect(() => {
-    if (isCreateModelDialogOpen && price > 0) {
-      setModelForm(prev => ({ ...prev, price: Math.round(price) }));
-    }
-  }, [isCreateModelDialogOpen, price]);
+  // Message du backend quand le prix ne peut pas être calculé : on affiche « Prix indisponible », jamais l'ancien prix
+  const [priceError, setPriceError] = useState<string | null>(null);
+  // Modèles de poignées de l'admin, et le choix pour tout le meuble (config_data.handles). Le choix d'une porte ou
+  // d'un tiroir vit dans sa zone (handleModelId, handleOrientation).
+  const [handleModels, setHandleModels] = useState<HandleModel[]>([]);
+  const [handleModelsLoading, setHandleModelsLoading] = useState(true);
+  const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
 
   const [doorsOpen, setDoorsOpen] = useState(true);
   const [showDecorations, setShowDecorations] = useState(true);
@@ -413,6 +455,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [doorType, setDoorType] = useState<'none' | 'single' | 'double'>('none');
   const [doorSide, setDoorSide] = useState<'left' | 'right'>('left');
   const [mountingStyle, setMountingStyle] = useState<'applique' | 'encastre'>('applique');
+  // Pose et montage chez le client (Finitions) : ajoutés au prix du meuble par le backend
+  const [installation, setInstallation] = useState(false);
 
   useEffect(() => {
     doorsOpenRef.current = doorsOpen;
@@ -607,7 +651,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
   const hasZoneSpecificDoors = useMemo(() => {
     const checkZone = (zone: Zone): boolean => {
-      if (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double')) {
+      if (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double' || zone.content === 'sliding_door')) {
         return true;
       }
       if (zone.children) {
@@ -708,19 +752,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     notifyRemovedFacades(removed);
   }, [rootZone]);
 
-  const setZoneHandleType = useCallback((zoneId: string, handleType: 'vertical_bar' | 'horizontal_bar' | 'knob' | 'recessed') => {
-    const updateZone = (z: Zone): Zone => {
-      if (z.id === zoneId) {
-        return { ...z, handleType };
-      }
-      if (z.children) {
-        return { ...z, children: z.children.map(updateZone) };
-      }
-      return z;
-    };
-    setRootZone(updateZone(rootZone));
-  }, [rootZone]);
-
   const setZoneColor = useCallback((zoneId: string, zoneColor: ZoneColor) => {
     const updateZone = (z: Zone): Zone => {
       if (z.id === zoneId) {
@@ -741,7 +772,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const isSelectedZoneColorizable = useMemo(() => {
     if (!selectedZone) return false;
 
-    const colorableContents = ['drawer', 'push_drawer', 'door', 'door_right', 'door_double', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right', 'niche'];
+    const colorableContents = ['drawer', 'push_drawer', 'door', 'door_right', 'door_double', 'sliding_door', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right', 'niche'];
 
     if (selectedZone.type === 'leaf' && colorableContents.includes(selectedZone.content || '')) {
       return true;
@@ -768,16 +799,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return countHorizontalDivisions(rootZone);
   }, [rootZone]);
 
-  const furnitureStructure = useMemo(() => {
-    if (!glbUrl) return null;
-    
-    const isBuffet = templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3');
-    
-    return {
-      isBuffet,
-      shelfCount: shelfCount,
-    };
-  }, [glbUrl, templatePrompt, shelfCount]);
+  // Mansarde (M2) et sous-escalier (M3) : rendus en buffet. Ne dépend plus du modèle généré par le serveur, qui n'est
+  // fait qu'à l'enregistrement.
+  const furnitureStructure = useMemo(
+    () => ({
+      isBuffet: templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3'),
+      shelfCount,
+    }),
+    [templatePrompt, shelfCount]
+  );
 
   // Meuble exporté pour la réalité augmentée (section « Voir chez moi ») : celui de la vue 3D, sans pièce ni sélection
   const arFurniture = useMemo<ThreeViewerProps>(() => ({
@@ -788,6 +818,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     imageUrl: selectedColorImage,
     hasSocle: socle !== 'none',
     socle,
+    roundedLeft,
+    roundedLeftWidth,
+    roundedLeftDepth,
+    roundedRight,
+    roundedRightWidth,
+    roundedRightDepth,
     rootZone,
     isBuffet: templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3'),
     componentColors,
@@ -796,7 +832,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     doorSide,
     mountingStyle,
     deletedPanelIds,
-  }), [width, height, depth, color, selectedColorImage, socle, rootZone, templatePrompt, componentColors, useMultiColor, doorType, doorSide, mountingStyle, deletedPanelIds]);
+    // Poignées : dans configKey aussi, un autre modèle ou sens de pose refait l'export
+    handleModels,
+    handleDefaults,
+  }), [width, height, depth, color, selectedColorImage, socle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, rootZone, templatePrompt, componentColors, useMultiColor, doorType, doorSide, mountingStyle, deletedPanelIds, handleModels, handleDefaults]);
   const arConfigKey = useMemo(
     () => JSON.stringify({ ...arFurniture, deletedPanelIds: Array.from(deletedPanelIds) }),
     [arFurniture, deletedPanelIds]
@@ -856,6 +895,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return list;
   }, [materialTypesForSelection]);
 
+  // Toutes les couleurs, toutes matières : une partie ou une façade peut venir d'une autre matière que le meuble
+  const allColorOptions = useMemo<SampleColor[]>(
+    () => Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])),
+    [materialsMap]
+  );
+
   const selectedColorOption = useMemo<SampleColor | null>(() => {
     if (selectedColorId == null) return null;
     return colorsForMaterial.find((option) => option.id === selectedColorId) || null;
@@ -884,8 +929,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
+    } else if (step === STEP.HANDLES) {
+      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le meuble ; un clic sur une porte
+      // ou un tiroir règle ensuite sa poignée à part
+      const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
+      if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
     } else if (step === STEP.FINISHES) {
-      if (!(selectedZoneIds.length === 1 && selectedZone?.type === 'leaf')) {
+      // Accessoires : un compartiment sélectionné reste sélectionné, sinon le premier
+      const keepSelection = selectedZoneIds.length === 1 && selectedZone?.type === 'leaf';
+      if (!keepSelection) {
         const leafId = firstLeafId(selectedZone ?? rootZone);
         if (leafId) {
           setSelectedZoneIds([leafId]);
@@ -911,6 +963,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (zoneId) setZoneTouched(true);
   }, [activeStep, rootZone, selectedZoneIds]);
 
+  // Cote du meuble saisie dans le plan 2D (double-clic), déjà ramenée dans les limites
+  const handlePlanDimensionChange = useCallback((key: DimensionKey, valueMm: number) => {
+    if (key === 'width') setWidth(valueMm);
+    else if (key === 'height') setHeight(valueMm);
+    else setDepth(valueMm);
+  }, []);
+
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
     () => (activeStep === STEP.DOORS && !isViewMode ? selectableNeighborIds(rootZone, selectedZoneIds) : []),
@@ -930,6 +989,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
   const leafZones = useMemo(() => listLeafZones(rootZone), [rootZone]);
   const zoneStats = useMemo(() => computeZoneStats(rootZone), [rootZone]);
+  // Section « Poignées » de l'étape Finitions : seulement s'il y a une porte ou un tiroir à poignée
+  const hasHandleFacades = useMemo(() => listHandleFacades(rootZone).length > 0, [rootZone]);
+  const handlesSummary = useMemo(
+    () => summarizeHandles(rootZone, handleModels, handleDefaults),
+    [rootZone, handleModels, handleDefaults]
+  );
 
   // Une porte ou un tiroir ajouté pendant qu'ils sont cachés doit se voir : on les réaffiche
   const facadeCount = zoneStats.drawers + zoneStats.doors;
@@ -942,10 +1007,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
   // Limites physiques non respectées : le meuble ne peut pas être fabriqué (et le générateur 3D peut
   // échouer), on ne l'envoie donc pas au backend et on ne l'enregistre pas tant que ce n'est pas corrigé
-  const constraintIssues = useMemo(
-    () => findConstraintIssues(rootZone, { width, height, depth }),
-    [rootZone, width, height, depth]
+  // Mêmes dimensions pour la vérification et pour le bouton « Corriger » (largeur intérieure : bords arrondis déduits)
+  const roundedWidthMm = (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0);
+  const constraintDims = useMemo(
+    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm }),
+    [width, height, depth, usableWidthMm, roundedWidthMm]
   );
+  const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
   const hasZoneIssues = constraintIssues.length > 0;
 
   // Ouvre l'étape où se corrige un problème, avec la zone concernée sélectionnée
@@ -966,22 +1034,20 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Bouton « Corriger » : rend le meuble fabricable en gardant au mieux ce qui a été dessiné (annulable comme
   // toute modification) ; ce qui ne peut pas être corrigé seul ouvre l'étape concernée
   const fixZoneIssues = useCallback(() => {
-    const fix = fixConstraintIssues(rootZone, { width, height, depth });
+    const fix = fixConstraintIssues(rootZone, constraintDims);
     if (fix.root !== rootZone) setRootZone(fix.root);
     if (fix.dims.width !== width) setWidth(fix.dims.width);
     if (fix.dims.height !== height) setHeight(fix.dims.height);
     if (fix.dims.depth !== depth) setDepth(fix.dims.depth);
 
+    // Un seul message à la fois, même si l'on clique plusieurs fois
     if (fix.remaining.length > 0) {
-      toast.error(`À corriger à la main : ${fix.remaining[0].message}`);
+      toast.error(`À corriger à la main : ${fix.remaining[0].message}`, { id: 'constraint-fix' });
       focusIssue(fix.remaining[0]);
       return;
     }
-    const [first, ...others] = fix.changes;
-    toast.success(others.length > 0 ? `Meuble corrigé : ${first} (et ${others.length} autre${others.length > 1 ? 's' : ''} modification${others.length > 1 ? 's' : ''})` : `Meuble corrigé : ${first}`, {
-      duration: 6000,
-    });
-  }, [rootZone, width, height, depth, setRootZone, focusIssue]);
+    toast.success(describeConstraintFix(fix.changes), { id: 'constraint-fix', duration: 6000 });
+  }, [rootZone, constraintDims, width, height, depth, setRootZone, focusIssue]);
 
   // Menu de la zone sélectionnée : son titre, sa taille, ses voisines et son groupe parent
   const quickMenu = useMemo(() => {
@@ -1018,12 +1084,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     return {
       title,
-      size: isMulti ? null : getZoneSize(rootZone, selectedZone.id, width, height),
+      size: isMulti ? null : getZoneSize(rootZone, selectedZone.id, usableWidthMm, height),
       neighbours,
       parentId: parent?.id ?? null,
       canDelete: !isMulti && !!parent,
     };
-  }, [selectedZone, selectedZoneIds, leafZones, rootZone, width, height]);
+  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height]);
 
   // Menu de la planche choisie dans la vue 3D : son nom et de quoi la retirer (ou la remettre)
   const panelMenu = useMemo(() => {
@@ -1077,7 +1143,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   );
 
   // Le menu reste affiché à toutes les étapes, sauf pour la sélection par défaut (meuble entier) aux étapes
-  // Dimensions et Matières où il n'apporte rien tant qu'aucune zone n'a été choisie
+  // Dimensions, Base & bords et Matières où il n'apporte rien tant qu'aucune zone n'a été choisie
   const showQuickMenu =
     !!quickMenu &&
     !panelMenu &&
@@ -1085,7 +1151,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       !zoneTouched &&
       selectedZoneIds.length === 1 &&
       selectedZoneIds[0] === 'root' &&
-      (activeStep === STEP.DIMENSIONS || activeStep === STEP.MATERIALS)
+      (activeStep === STEP.DIMENSIONS || activeStep === STEP.BASE_AND_EDGES || activeStep === STEP.MATERIALS)
     );
 
   // Couleur de chaque partie du meuble telle qu'affichée : en couleur unique, toutes les parties la partagent
@@ -1108,7 +1174,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       selectedZone?.content === 'drawer' || selectedZone?.content === 'push_drawer' ? 'drawers' : 'doors'
     ];
   const selectedFacadeDefaultName =
-    colorsForMaterial.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
+    allColorOptions.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
   // Une niche, elle, prend par défaut le fond du meuble en plus sombre
   const selectedIsNiche = selectedZone?.content === 'niche';
 
@@ -1119,10 +1185,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       componentColors.drawers.colorId === componentColors.structure.colorId);
   const facadeColorLabel = facadeSameAsStructure
     ? null
-    : colorsForMaterial.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
+    : allColorOptions.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
 
   // Prix : estimé par le backend, qui refait le même calcul à l'enregistrement. Un quart de seconde après le dernier
-  // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente.
+  // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
+  // tout ce que config_data enregistre et qui compte dans le prix : la couleur de chaque partie (chaque partie est
+  // comptée au prix de sa matière), le montage, les panneaux retirés. En cas d'échec, le prix précédent est effacé.
   useEffect(() => {
     if (!initialConfigApplied) return;
     const controller = new AbortController();
@@ -1130,22 +1198,42 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       fetchPriceEstimate(
         {
           dimensions: { width, height, depth },
-          styling: { materialKey: selectedMaterialKey, finish, socle },
-          features: { doorType },
+          styling: { materialKey: selectedMaterialKey, finish, socle, colorId: selectedColorId },
+          features: { doorType, mountingStyle, installation },
           advancedZones: rootZone,
+          handles: handleDefaults,
+          useMultiColor,
+          componentColors,
+          deletedPanelIds: Array.from(deletedPanelIds),
         },
         controller.signal,
       )
-        .then(setPriceEstimate)
+        .then((estimate) => {
+          setPriceEstimate(estimate);
+          setPriceError(null);
+        })
         .catch((error) => {
-          if (!controller.signal.aborted) console.warn('Estimation du prix impossible :', error instanceof Error ? error.message : error);
+          if (controller.signal.aborted) return;
+          setPriceEstimate(null);
+          setPriceError(error instanceof Error ? error.message : 'Estimation du prix impossible');
         });
     }, 250);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [initialConfigApplied, width, height, depth, selectedMaterialKey, finish, socle, doorType, rootZone]);
+  }, [initialConfigApplied, width, height, depth, selectedMaterialKey, finish, socle, selectedColorId, doorType, mountingStyle, installation, rootZone, handleDefaults, useMultiColor, componentColors, deletedPanelIds]);
+
+  // Devis de la configuration ouverte (prix enregistré, éventuellement ajusté par l'atelier) : c'est lui qui est payé
+  const savedQuote = useMemo(() => (editingConfiguration ? savedQuoteFrom(editingConfiguration) : null), [editingConfiguration]);
+
+  // Prix à joindre à une demande ou à un enregistrement : jamais un ancien prix. null si le calcul a échoué ou n'est
+  // pas encore arrivé, avec le message à montrer au client.
+  const currentPriceOrReason = (): { price: number } | { reason: string } => {
+    if (priceError) return { reason: `Le prix de ce meuble ne peut pas être calculé : ${priceError}` };
+    if (!priceEstimate) return { reason: 'Le prix est en cours de calcul, réessayez dans un instant.' };
+    return { price: priceEstimate.price };
+  };
 
   useEffect(() => {
     if (!id || loading || isViewMode || !initialConfigApplied || showRestoreDialog) return;
@@ -1155,6 +1243,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       height,
       depth,
       socle,
+      roundedLeft,
+      roundedLeftWidth,
+      roundedLeftDepth,
+      roundedRight,
+      roundedRightWidth,
+      roundedRightDepth,
+      plintheDefonceHeight,
+      plintheDefonceWidth,
       rootZone,
       finish,
       color,
@@ -1166,9 +1262,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       doorType,
       doorSide,
       mountingStyle,
+      installation,
       doorsOpen,
       showDecorations,
       deletedPanelIds: Array.from(deletedPanelIds),
+      handles: handleDefaults,
       timestamp: Date.now(),
     };
 
@@ -1177,7 +1275,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     } catch (e) {
       console.warn('❌ Impossible de sauvegarder dans localStorage', e);
     }
-  }, [id, loading, width, height, depth, socle, rootZone, finish, selectedColorId, useMultiColor, componentColors, doorType, doorSide, mountingStyle, color, localStorageKey, isViewMode, initialConfigApplied, showRestoreDialog, doorsOpen, showDecorations, deletedPanelIds]);
+  }, [id, loading, width, height, depth, socle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, plintheDefonceHeight, plintheDefonceWidth, rootZone, finish, selectedColorId, useMultiColor, componentColors, doorType, doorSide, mountingStyle, installation, color, localStorageKey, isViewMode, initialConfigApplied, showRestoreDialog, doorsOpen, showDecorations, deletedPanelIds, handleDefaults]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1195,6 +1293,31 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     loadMaterials();
     return () => { cancelled = true; };
   }, []);
+
+  // Modèles de poignées : sans eux, l'étape Finitions le dit et la vue 3D garde sa poignée par défaut
+  useEffect(() => {
+    let cancelled = false;
+    handleModelsApi
+      .listPublic()
+      .then((models) => {
+        if (!cancelled) setHandleModels(models);
+      })
+      .catch((error) => {
+        console.warn('Impossible de récupérer les modèles de poignées', error);
+        if (!cancelled) setHandleModels([]);
+      })
+      .finally(() => {
+        if (!cancelled) setHandleModelsLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Modèle du meuble absent (nouvelle configuration) ou retiré par l'admin : le premier modèle proposé
+  useEffect(() => {
+    if (handleModels.length === 0) return;
+    if (handleDefaults.modelId !== null && handleModels.some((model) => model.id === handleDefaults.modelId)) return;
+    setHandleDefaults((prev) => ({ ...prev, modelId: handleModels[0].id }));
+  }, [handleModels, handleDefaults.modelId]);
 
   useEffect(() => {
     const materialKeys = Object.keys(materialsMap);
@@ -1258,6 +1381,26 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     else setSocle('none');
 
     const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
+    // "Zg(largeur,profondeur)"/"Zd(largeur,profondeur)" par côté (voir char=="Z" dans
+    // procedure_real.py) ; paramètres optionnels (-> valeurs par défaut) ; "Z" seul (rétrocompatible,
+    // sans Zg/Zd à proximité) = les deux côtés avec les mêmes réglages. On relit le reste complet du
+    // prompt (pas flagsPart, qui s'arrête aux lettres/chiffres et couperait les parenthèses).
+    const afterDims = compact.match(/M\d+\([^)]+\)(.*)/)?.[1] || '';
+    const zgMatch = afterDims.match(/Zg(?:\(([\d.]+),([\d.]+)\))?/);
+    const zdMatch = afterDims.match(/Zd(?:\(([\d.]+),([\d.]+)\))?/);
+    const zBothMatch = !zgMatch && !zdMatch ? afterDims.match(/Z(?:\(([\d.]+),([\d.]+)\))?(?![gd])/) : null;
+    const applySide = (
+      match: RegExpMatchArray | null,
+      setEnabled: (v: boolean) => void,
+      setWidth: (v: number) => void,
+      setDepth: (v: number) => void
+    ) => {
+      setEnabled(!!match);
+      setWidth(match?.[1] ? parseFloat(match[1]) : ROUNDED_EDGE_DEFAULT_WIDTH_MM);
+      setDepth(match?.[2] ? parseFloat(match[2]) : ROUNDED_EDGE_DEFAULT_DEPTH_MM);
+    };
+    applySide(zgMatch || zBothMatch, setRoundedLeft, setRoundedLeftWidth, setRoundedLeftDepth);
+    applySide(zdMatch || zBothMatch, setRoundedRight, setRoundedRightWidth, setRoundedRightDepth);
     if (/P2/.test(flagsPart)) setDoorType('double');
     else if (/P/.test(flagsPart)) {
       setDoorType('single');
@@ -1270,16 +1413,17 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     const parseZones = (str: string, idPrefix: string): Zone => {
       const hMatch = str.match(/^H(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
       const vMatch = str.match(/^V(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      const gMatch = str.match(/^(G|P|P2|Pm|Po|Pd|Pg)(?:\[([^\]]+)\])?\((.*)\)$/);
-      
+      // Porte de groupe, avec son chiffre de poignée éventuel (« Pg1( », « P21( ») ; « P2( » reste une double porte
+      const gMatch = matchGroupDoor(str);
+
       if (hMatch || vMatch || gMatch) {
         const isH = !!hMatch;
         const isV = !!vMatch;
         const isG = !!gMatch && !isH && !isV;
-        
-        const match = hMatch || vMatch || gMatch;
-        const ratiosStr = match![1] && (isH || isV) ? match![1] : (isG ? match![2] : undefined);
-        const inner = isG ? match![3] : match![3];
+
+        const match = hMatch || vMatch;
+        const ratiosStr = isH || isV ? match![1] : gMatch!.ratios;
+        const inner = isH || isV ? match![3] : gMatch!.inner;
         
         const parts: string[] = [];
         let current = '';
@@ -1314,14 +1458,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         return {
           id: idPrefix,
           type: detectedType,
-          doorContent: isG ? (
-            str.startsWith('P2') ? 'door_double' : 
-            str.startsWith('Pm') ? 'mirror_door' :
-            str.startsWith('Po') ? 'push_door' :
-            str.startsWith('Pd') ? 'door_right' : 
-            (str.startsWith('P') || str.startsWith('Pg')) ? 'door' : 
-            undefined
-          ) : undefined,
+          doorContent: isG ? gMatch!.doorContent : undefined,
+          ...(isG ? gMatch!.handle : {}),
           children: orderedParts.map((p, idx) => parseZones(p, `${idPrefix}-${idx}`)),
           splitRatio: (orderedRatios && orderedRatios.length === 2) ? orderedRatios[0] : undefined,
           splitRatios: (orderedRatios && orderedRatios.length > 2) ? orderedRatios : undefined,
@@ -1336,6 +1474,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           str.includes('T') ? 'drawer' :
           str.includes('D') ? 'dressing' :
           str.includes('P2') ? 'door_double' :
+          str.includes('Pc') ? 'sliding_door' :
           str.includes('Pm') ? 'mirror_door' :
           str.includes('Po') ? 'push_door' :
           str.includes('Pd') ? 'door_right' :
@@ -1343,11 +1482,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           str.includes('p') ? 'pegboard' :
           'empty'
         ) as ZoneContent,
-        handleType: (() => {
-          const m = str.match(/(?:T|Pg|Pd|P2|Pm)(\d)/);
-          if (!m) return undefined;
-          return Object.keys(HANDLE_TYPE_CODE).find(k => HANDLE_TYPE_CODE[k] === m[1]) as any;
-        })(),
+        // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
+        ...leafHandleFromPrompt(str),
       };
     };
 
@@ -1446,7 +1582,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
             name: modelData.name || '',
             description: modelData.description || '',
             category: modelData.category || 'dressing',
-            price: modelData.price || 890,
             imageUrl: modelData.image_url || ''
           });
         }
@@ -1483,6 +1618,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               height: configToRestore.height || (dims ? parseInt(dims[3]) : 2000),
               depth: configToRestore.depth || (dims ? parseInt(dims[2]) : 400),
               socle: configToRestore.socle || 'none',
+              roundedLeft: configToRestore.roundedLeft || false,
+              roundedLeftWidth: configToRestore.roundedLeftWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM,
+              roundedLeftDepth: configToRestore.roundedLeftDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM,
+              roundedRight: configToRestore.roundedRight || false,
+              roundedRightWidth: configToRestore.roundedRightWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM,
+              roundedRightDepth: configToRestore.roundedRightDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM,
               rootZone: JSON.parse(JSON.stringify(configToRestore.rootZone)),
               finish: configToRestore.finish || 'Aggloméré',
               doorType: configToRestore.doorType || 'none',
@@ -1627,6 +1768,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         if (configToRestore.height) setHeight(configToRestore.height);
         if (configToRestore.depth) setDepth(configToRestore.depth);
         if (configToRestore.socle) setSocle(configToRestore.socle);
+        if (configToRestore.roundedLeft !== undefined) setRoundedLeft(configToRestore.roundedLeft);
+        if (configToRestore.roundedLeftWidth !== undefined) setRoundedLeftWidth(configToRestore.roundedLeftWidth);
+        if (configToRestore.roundedLeftDepth !== undefined) setRoundedLeftDepth(configToRestore.roundedLeftDepth);
+        if (configToRestore.roundedRight !== undefined) setRoundedRight(configToRestore.roundedRight);
+        if (configToRestore.roundedRightWidth !== undefined) setRoundedRightWidth(configToRestore.roundedRightWidth);
+        if (configToRestore.roundedRightDepth !== undefined) setRoundedRightDepth(configToRestore.roundedRightDepth);
+        if (configToRestore.plintheDefonceHeight !== undefined) setPlintheDefonceHeight(configToRestore.plintheDefonceHeight);
+        if (configToRestore.plintheDefonceWidth !== undefined) setPlintheDefonceWidth(configToRestore.plintheDefonceWidth);
         if (configToRestore.rootZone) setRootZone(normalizeZoneSplitRatios(configToRestore.rootZone));
         if (configToRestore.finish) setFinish(configToRestore.finish);
         if (configToRestore.color) setColor(configToRestore.color);
@@ -1638,7 +1787,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         if (configToRestore.doorType) setDoorType(configToRestore.doorType);
         if (configToRestore.doorSide) setDoorSide(configToRestore.doorSide);
         if (configToRestore.mountingStyle) setMountingStyle(configToRestore.mountingStyle);
+        if (configToRestore.installation !== undefined) setInstallation(configToRestore.installation === true);
         if (configToRestore.deletedPanelIds) setDeletedPanelIds(new Set(configToRestore.deletedPanelIds));
+        if (configToRestore.handleDefaults) setHandleDefaults(configToRestore.handleDefaults);
         setInitialConfigApplied(true);
       } else {
         let restoreFound = false;
@@ -1693,6 +1844,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setHeight(initialConfig.height);
     setDepth(initialConfig.depth);
     setSocle(initialConfig.socle);
+    setRoundedLeft(initialConfig.roundedLeft || false);
+    setRoundedLeftWidth(initialConfig.roundedLeftWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM);
+    setRoundedLeftDepth(initialConfig.roundedLeftDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM);
+    setRoundedRight(initialConfig.roundedRight || false);
+    setRoundedRightWidth(initialConfig.roundedRightWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM);
+    setRoundedRightDepth(initialConfig.roundedRightDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM);
     setRootZone(normalizeZoneSplitRatios(JSON.parse(JSON.stringify(initialConfig.rootZone))));
     setFinish(initialConfig.finish);
     setDoorType(initialConfig.doorType || 'none');
@@ -1712,13 +1869,18 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (!pendingRestoreConfig) return;
     const c = pendingRestoreConfig;
     
-    setSkipNextAutoGenerate(false); 
     setInitialConfigApplied(false);
 
     if (c.width) setWidth(c.width);
     if (c.height) setHeight(c.height);
     if (c.depth) setDepth(c.depth);
     if (c.socle) setSocle(c.socle);
+    if (c.roundedLeft !== undefined) setRoundedLeft(c.roundedLeft);
+    if (c.roundedLeftWidth !== undefined) setRoundedLeftWidth(c.roundedLeftWidth);
+    if (c.roundedLeftDepth !== undefined) setRoundedLeftDepth(c.roundedLeftDepth);
+    if (c.roundedRight !== undefined) setRoundedRight(c.roundedRight);
+    if (c.roundedRightWidth !== undefined) setRoundedRightWidth(c.roundedRightWidth);
+    if (c.roundedRightDepth !== undefined) setRoundedRightDepth(c.roundedRightDepth);
     if (c.rootZone) {
       setRootZone(normalizeZoneSplitRatios(JSON.parse(JSON.stringify(c.rootZone))));
     }
@@ -1732,10 +1894,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (c.doorType) setDoorType(c.doorType);
     if (c.doorSide) setDoorSide(c.doorSide);
     if (c.mountingStyle) setMountingStyle(c.mountingStyle);
+    if (c.installation !== undefined) setInstallation(c.installation === true);
     if (c.doorsOpen !== undefined) setDoorsOpen(c.doorsOpen);
     if (c.showDecorations !== undefined) setShowDecorations(c.showDecorations);
     if (c.deletedPanelIds) setDeletedPanelIds(new Set(c.deletedPanelIds));
-    
+    if (c.handles) setHandleDefaults(parseHandleDefaults(c.handles));
+
     setTimeout(() => {
       setInitialConfigApplied(true);
       setShowRestoreDialog(false);
@@ -1752,46 +1916,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   };
 
   const buildPromptFromZoneTree = useCallback((zone: Zone, currentPath: string = ''): string => {
-    let doorCode = '';
-    const currentDoor = zone.doorContent || (zone.type === 'leaf' ? zone.content : null);
-
-    if (currentDoor) {
-      switch (currentDoor) {
-        case 'door': doorCode = zone.id === 'root' ? '' : 'Pg'; break;
-        case 'door_right': doorCode = 'Pd'; break;
-        case 'door_double': doorCode = 'P2'; break;
-        // Le format n'a pas de côté pour les portes vitrées et Push : la porte est transmise sans son sens d'ouverture
-        case 'mirror_door':
-        case 'mirror_door_right': doorCode = 'Pm'; break;
-        case 'push_door':
-        case 'push_door_right': doorCode = 'Po'; break;
-      }
-      
-      if (doorCode && ['door', 'door_right', 'door_double', 'mirror_door', 'mirror_door_right'].includes(currentDoor)) {
-        const hCode = zone.handleType ? HANDLE_TYPE_CODE[zone.handleType] : '';
-        if (hCode) doorCode += hCode;
-      }
-    }
+    // Code de la porte (Pg, Pd, P2, Pm, Po) et du contenu (T, To, D), chiffre de poignée compris
+    const { door: doorCode, leaf: leafChar } = zoneFacadeCodes(zone, handleModels, handleDefaults);
 
     if (zone.type === 'leaf') {
-      let leafChar = '';
-      switch (zone.content) {
-        case 'drawer': leafChar = 'T'; break;
-        case 'push_drawer': leafChar = 'To'; break;
-        case 'dressing': leafChar = 'D'; break;
-        case 'shelf': leafChar = ''; break;
-        default: leafChar = '';
-      }
-
-      if (zone.content === 'drawer') {
-        const hCode = zone.handleType ? HANDLE_TYPE_CODE[zone.handleType] : '';
-        if (hCode) leafChar += hCode;
-      }
-
-      let finalLeaf = leafChar;
-      if (doorCode) {
-        finalLeaf = doorCode + leafChar;
-      }
+      // n(décalage signé en mm) : 0/absent = affleurante (par défaut, au nu de la façade),
+      // négatif = encastrée, positif = débordante — voir le bloc char=="n" dans procedure_real.py
+      // (glass_shelf et le chiffre de poignée du tiroir sont gérés par zoneFacadeCodes, ci-dessus)
+      const nicheChar = zone.content === 'niche' ? (zone.nicheOffset ? `n(${Math.round(zone.nicheOffset)})` : 'n') : '';
+      let finalLeaf = doorCode + leafChar + nicheChar;
 
       if (zone.hasCableHole) {
         finalLeaf += 'c';
@@ -1814,33 +1947,28 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     });
 
     let prefix = isHorizontal ? 'H' : 'V';
-    
-    const allChildrenAreDrawers = childCount >= 2 && children.every(c => c.content === 'drawer' || c.content === 'push_drawer');
-    
-    if (isHorizontal && allChildrenAreDrawers) {
+
+    // Limites où une planche existe vraiment : entre deux tiroirs voisins il n'y en a pas (sauf si le client la garde)
+    const boardLimits = Array.from({ length: Math.max(0, childCount - 1) }, (_, i) => i).filter(
+        (i) => !isHorizontal || hasDividerBetween(zone, i)
+    );
+    const separatorId = (i: number) => (isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`);
+    if (childCount >= 2 && (boardLimits.length === 0 || boardLimits.every((i) => deletedPanelIds.has(separatorId(i))))) {
         prefix += 'I';
-    } else if (childCount === 2) {
-        const sepId = isHorizontal ? `separator-h-${currentPath}h0-0` : `separator-v-${currentPath}v0-0`;
-        if (deletedPanelIds.has(sepId)) {
-            prefix += 'I';
-        }
-    } else if (childCount > 2) {
-        let allDeleted = true;
-        for (let i = 0; i < childCount - 1; i++) {
-            const sepId = isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`;
-            if (!deletedPanelIds.has(sepId)) {
-                allDeleted = false;
-                break;
-            }
-        }
-        if (allDeleted) {
-            prefix += 'I';
-        }
     }
 
     let zoneCode = '';
 
-    if (zone.splitRatio !== undefined && childCount === 2) {
+    // Division horizontale mixte (des tiroirs voisins et d'autres niveaux) : les tiroirs voisins forment un bloc sans planche
+    const runs = prefix === 'H' ? mixedRowRuns(zone) : null;
+
+    if (runs) {
+      const parts = runs.map((run) => {
+        const prompts = run.children.map((index) => childPrompts[childCount - 1 - index]);
+        return run.children.length === 1 ? prompts[0] : `HI[${run.innerWeights.join(',')}](${prompts.join(',')})`;
+      });
+      zoneCode = `${prefix}[${runs.map((run) => run.weight).join(',')}](${parts.join(',')})`;
+    } else if (zone.splitRatio !== undefined && childCount === 2) {
       const r1 = Math.round(zone.splitRatio);
       const r2 = 100 - r1;
       const ratios = isHorizontal ? [r2, r1] : [r1, r2];
@@ -1858,9 +1986,43 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     }
 
     return zoneCode;
-  }, [deletedPanelIds]);
+  }, [deletedPanelIds, handleModels, handleDefaults]);
 
-  const generateModel = useCallback(async (prompt: string) => {
+  // Code de génération Python (modèle GLB et plan DXF de fabrication) du meuble affiché ; null sans modèle de départ
+  const buildGenerationPrompt = useCallback((): string | null => {
+    const match = templatePrompt?.match(/^(M[1-5])\(([^)]+)\)(.*)$/);
+    if (!match) return null;
+
+    let prompt = `${match[1]}(${width},${depth},${height})`;
+    const flagsMatch = (match[3] || '').match(/^([^HV\[]*)/);
+    let flags = (flagsMatch ? flagsMatch[1] : '').replace(/[PTD]/g, '');
+
+    flags = flags.replace(/S2?/g, '');
+    if (socle === 'metal') flags += 'S';
+    else if (socle === 'wood') flags += 'S2';
+
+    // Z (bords arrondis) doit précéder tout ce qui pose les planches latérales (E, déjà dans
+    // originalFlags le cas échéant) — voir char=="Z" dans procedure_real.py
+    flags = flags.replace(/Z[gd]?(\([^)]*\))?/g, '');
+    flags = `${roundedFlag}${flags}`;
+
+    if (!hasZoneSpecificDoors) {
+      if (doorType === 'double') flags += 'P2';
+      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
+    }
+
+    prompt += flags;
+    const zonePrompt = buildPromptFromZoneTree(rootZone);
+    if (zonePrompt && zonePrompt.trim()) prompt += zonePrompt;
+    return prompt;
+  }, [templatePrompt, width, depth, height, socle, roundedFlag, hasZoneSpecificDoors, doorType, doorSide, buildPromptFromZoneTree, rootZone]);
+
+  // Modèle GLB et plan DXF de fabrication, générés par le serveur au moment d'enregistrer : ils correspondent au meuble
+  // enregistré. (Ils étaient refaits à chaque modification : une exécution Python par réglage, inutile tant qu'on
+  // n'enregistre pas, et vite bloquée par la limite du serveur, 60 générations par 10 minutes.)
+  const generateManufacturingFiles = useCallback(async (): Promise<{ glbUrl: string | null; dxfUrl: string | null }> => {
+    const prompt = buildGenerationPrompt();
+    if (!prompt) return { glbUrl: null, dxfUrl: null };
     setGenerating(true);
     try {
       let singleColor: string | undefined;
@@ -1894,56 +2056,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         zonesForSegmentation
       );
 
-      let glbUrlAbsolute = result.glb_url;
-      setGlbUrl(glbUrlAbsolute);
-      setDxfUrl(result.dxf_url || null);
+      return { glbUrl: result.glb_url || null, dxfUrl: result.dxf_url || null };
     } catch (error) {
-      console.warn('Génération 3D impossible :', error instanceof Error ? error.message : error);
+      // Enregistrement quand même : l'admin garde le DXF générique (Admin › Configurations) et peut régénérer
+      console.warn('Génération du modèle de fabrication impossible :', error instanceof Error ? error.message : error);
+      return { glbUrl: null, dxfUrl: null };
     } finally {
       setGenerating(false);
     }
-  }, [selectedColorOption, useMultiColor, componentColors, doorType, deletedPanelIds, rootZone]);
-
-  useEffect(() => {
-    if (!templatePrompt || !initialConfigApplied) return;
-    if (skipNextAutoGenerate) {
-      setSkipNextAutoGenerate(false);
-      return;
-    }
-
-    const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-    const match = templatePrompt.match(regex);
-    if (!match) return;
-
-    const meubleType = match[1];
-    let prompt = `${meubleType}(${width},${depth},${height})`;
-
-    const rest = match[3] || '';
-    const flagsMatch = rest.match(/^([^HV\[]*)/);
-    const originalFlags = flagsMatch ? flagsMatch[1] : '';
-    let flags = originalFlags.replace(/[PTD]/g, '');
-    
-    flags = flags.replace(/S2?/g, '');
-    if (socle === 'metal') flags += 'S';
-    else if (socle === 'wood') flags += 'S2';
-
-    if (!hasZoneSpecificDoors) {
-      if (doorType === 'double') flags += 'P2';
-      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
-    }
-    
-    prompt += flags;
-
-    const zonePrompt = buildPromptFromZoneTree(rootZone);
-    if (zonePrompt && zonePrompt.trim()) {
-      prompt += zonePrompt;
-    }
-
-    if (hasZoneIssues) return;
-
-    const timer = setTimeout(() => generateModel(prompt), 300);
-    return () => clearTimeout(timer);
-  }, [templatePrompt, width, height, depth, socle, finish, rootZone, initialConfigApplied, skipNextAutoGenerate, buildPromptFromZoneTree, generateModel, useMultiColor, componentColors, doorType, doorSide, selectedColorOption, selectedColorId, hasZoneIssues]);
+  }, [buildGenerationPrompt, selectedColorOption, useMultiColor, componentColors, doorType, deletedPanelIds, rootZone]);
 
   const handleToggleDoors = useCallback(() => {
     setDoorsOpen(prev => !prev);
@@ -1997,10 +2118,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       const match = templatePrompt?.match(regex);
       const meubleType = match?.[1] || (id as string)?.split('(')[0] || 'M1';
 
-      let fullPrompt = `${meubleType}(${width},${depth},${height})bF`;
+      let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}bF`;
       if (socle === 'metal') fullPrompt += 'S';
       else if (socle === 'wood') fullPrompt += 'S2';
-      
+
       const zonePrompt = buildPromptFromZoneTree(rootZone);
       if (zonePrompt) {
         fullPrompt += zonePrompt;
@@ -2019,18 +2140,21 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           selectedColorId,
           socle,
         },
-        features: { doorsOpen, doorType, doorSide, mountingStyle },
+        features: { doorsOpen, doorType, doorSide, mountingStyle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth },
         advancedZones: JSON.parse(JSON.stringify(rootZone)),
+        handles: handleDefaults,
         useMultiColor,
         componentColors,
+        // Comme buildConfigPayload : le prix du modèle, calculé par le backend, suit les panneaux retirés
+        deletedPanelIds: Array.from(deletedPanelIds),
       };
 
+      // Sans prix : le backend estime celui du modèle depuis config_data, et le recalcule à chaque affichage
       const payload = {
         name: modelForm.name,
         description: modelForm.description,
         prompt: fullPrompt,
         category: modelForm.category,
-        price: modelForm.price,
         image_url: finalImageUrl || '/images/accueil image/meubletv.jpg',
         config_data: currentConfigData,
       };
@@ -2091,7 +2215,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     const match = templatePrompt?.match(regex);
     const meubleType = match?.[1] || 'M1';
 
-    let fullPrompt = `${meubleType}(${width},${depth},${height})EbF`;
+    let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}EbF`;
     if (socle === 'metal') fullPrompt += 'S';
     else if (socle === 'wood') fullPrompt += 'S2';
     fullPrompt += buildPromptFromZoneTree(rootZone);
@@ -2109,8 +2233,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         selectedColorId,
         socle,
       },
-      features: { doorsOpen, doorType, doorSide, mountingStyle },
+      features: { doorsOpen, doorType, doorSide, mountingStyle, installation, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth },
       advancedZones: rootZone,
+      // Poignée du meuble ; celle d'une porte ou d'un tiroir est dans sa zone
+      handles: handleDefaults,
       useMultiColor,
       componentColors,
       deletedPanelIds: Array.from(deletedPanelIds),
@@ -2135,11 +2261,24 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       return;
     }
     if (reportZoneIssues()) return;
+    // Un meuble que le backend ne sait pas chiffrer ne peut pas partir en demande avec un prix faux ou ancien
+    const pricing = currentPriceOrReason();
+    if ('reason' in pricing) {
+      toast.error(pricing.reason);
+      return;
+    }
     setShowRequestDialog(true);
   };
 
   const saveConfiguration = async () => {
     if (reportZoneIssues()) return;
+    // Le backend recalcule le prix à l'enregistrement ; on n'envoie jamais un ancien prix
+    const pricing = currentPriceOrReason();
+    if ('reason' in pricing) {
+      setErrorMessage(pricing.reason);
+      setShowErrorModal(true);
+      return;
+    }
 
     const isAdminEditingConfig = isEditMode && editingConfigId;
 
@@ -2158,6 +2297,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     try {
       const { fullPrompt, configData } = buildConfigPayload();
+      const { glbUrl, dxfUrl } = await generateManufacturingFiles();
 
       const payload = {
         id: editingConfigId ?? undefined,
@@ -2167,7 +2307,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         config_data: configData,
         glb_url: glbUrl,
         dxf_url: dxfUrl,
-        price,
+        price: pricing.price,
         thumbnail_url: glbUrl,
         status: isAdmin ? (editingConfiguration?.status || 'en_attente_validation') : 'en_attente_validation',
       };
@@ -2312,11 +2452,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     onGroupZones: groupZones,
     onSetZoneContent: setZoneContent,
     onSetDoorContent: setZoneDoorContent,
-    onSetHandleType: setZoneHandleType,
     onDeleteSection: deleteSection,
-    width,
+    width: usableWidthMm,
     height,
     depth,
+    hasSocle: socle !== 'none',
     onSelectZone: handleZoneClick,
     isAdminCreateModel,
     hideCanvas: true,
@@ -2370,22 +2510,19 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="price">Prix calculé (€)</Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="price"
-                  type="number"
-                  value={modelForm.price}
-                  readOnly
-                  className="bg-am-mist/15 font-semibold"
-                />
-                <span className="text-xs text-muted-foreground whitespace-nowrap">
-                  Auto-calculé
-                </span>
-              </div>
-              <p className="text-[10px] text-muted-foreground italic">
-                Ce prix est calculé automatiquement selon les dimensions et options choisies.
+            <div className="grid gap-1">
+              <span className="text-sm font-medium">Prix estimé du modèle</span>
+              <p className={`text-lg font-semibold ${priceError ? 'text-am-wine' : ''}`}>
+                {priceError
+                  ? 'Prix indisponible'
+                  : priceEstimate
+                    ? `${formatPrice(priceEstimate.price)} (${formatPriceRange(priceEstimate)})`
+                    : '…'}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {priceError
+                  ? priceError
+                  : 'Calculé par le serveur avec la grille de prix actuelle, puis recalculé à chaque affichage du modèle : rien à saisir. Livraison en plus.'}
               </p>
             </div>
             <div className="grid gap-2">
@@ -2521,8 +2658,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       selectedZoneIds={selectedZoneIds}
                       onRootZoneChange={setRootZone}
                       onSelectedZoneIdsChange={setSelectedZoneIds}
-                      width={width}
+                      width={usableWidthMm}
                       height={height}
+                      depth={depth}
+                      hasSocle={socle !== 'none'}
+                      roundedLeft={roundedLeft}
+                      roundedLeftWidthMm={roundedLeftWidth}
+                      roundedRight={roundedRight}
+                      roundedRightWidthMm={roundedRightWidth}
+                      onFurnitureDimensionChange={isViewMode ? undefined : handlePlanDimensionChange}
                       onSelectZone={isViewMode ? undefined : handleZoneClick}
                       canvasMaxHeight={isMobile ? 190 : planViewportHeight ? Math.min(720, Math.max(240, planViewportHeight - 230)) : undefined}
                       hideControls
@@ -2538,6 +2682,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     imageUrl={selectedColorImage}
                     hasSocle={socle !== 'none'}
                     socle={socle}
+                    roundedLeft={roundedLeft}
+                    roundedLeftWidth={roundedLeftWidth}
+                    roundedLeftDepth={roundedLeftDepth}
+                    roundedRight={roundedRight}
+                    roundedRightWidth={roundedRightWidth}
+                    roundedRightDepth={roundedRightDepth}
                     rootZone={rootZone}
                     selectedZoneIds={highlightedZoneIds}
                     selectionTint={activeStep !== STEP.MATERIALS}
@@ -2560,6 +2710,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     deletedPanelIds={deletedPanelIds}
                     // Poignées de glissement des planches : à l'étape Division seulement
                     onResizeDivider={!isViewMode && activeStep === STEP.DIVISION ? handleDividerResize : undefined}
+                    handleModels={handleModels}
+                    handleDefaults={handleDefaults}
                   />
                 )}
                 <div className="absolute right-3 top-3 z-20 flex overflow-hidden border border-black/10 bg-white shadow-sm lg:right-4 lg:top-4" style={{ borderRadius: '2px' }}>
@@ -2834,7 +2986,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     style={{ borderRadius: '2px' }}
                   >
                     <span className="h-3 w-3 animate-spin border-2 border-am-navy border-t-transparent" style={{ borderRadius: '50%' }} />
-                    Mise à jour…
+                    Préparation des plans de fabrication…
                   </div>
                 )}
               </div>
@@ -2853,12 +3005,17 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                 socle={socle}
                 rootZone={rootZone}
                 priceEstimate={priceEstimate}
+                priceError={priceError}
+                savedQuote={savedQuote}
                 modelName={model?.name}
                 isAdmin={isAdmin}
                 onEdit={handleAdminEdit}
                 mountingStyle={mountingStyle}
+                installation={installation}
                 isOwner={isConfigOwner}
                 onEditOwn={handleOwnerEdit}
+                handleModels={handleModels}
+                handleDefaults={handleDefaults}
               />
             ) : (
               <>
@@ -2925,11 +3082,44 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </div>
                     )}
 
+                    {activeStep === STEP.BASE_AND_EDGES && (
+                      <>
+                        <StepSection title="Pieds & socle" aside="Pour tout le meuble">
+                          <SocleSelector
+                            value={socle}
+                            onChange={setSocle}
+                            defonceHeight={plintheDefonceHeight}
+                            defonceWidth={plintheDefonceWidth}
+                            onDefonceHeightChange={setPlintheDefonceHeight}
+                            onDefonceWidthChange={setPlintheDefonceWidth}
+                          />
+                        </StepSection>
+
+                        <StepSection title="Coins avant" aside="Pour tout le meuble">
+                          <RoundedEdgesSelector
+                            left={roundedLeft}
+                            leftWidth={roundedLeftWidth}
+                            leftDepth={roundedLeftDepth}
+                            onLeftChange={setRoundedLeft}
+                            onLeftWidthChange={setRoundedLeftWidth}
+                            onLeftDepthChange={setRoundedLeftDepth}
+                            right={roundedRight}
+                            rightWidth={roundedRightWidth}
+                            rightDepth={roundedRightDepth}
+                            onRightChange={setRoundedRight}
+                            onRightWidthChange={setRoundedRightWidth}
+                            onRightDepthChange={setRoundedRightDepth}
+                            furnitureDepthMm={depth}
+                          />
+                        </StepSection>
+                      </>
+                    )}
+
                     {activeStep === STEP.DIVISION && (
                       <DivisionSteps
                         rootZone={rootZone}
                         selectedZoneIds={selectedZoneIds}
-                        width={width}
+                        width={usableWidthMm}
                         height={height}
                         onRootZoneChange={setRootZone}
                         onSelectedZoneIdsChange={setSelectedZoneIds}
@@ -2944,16 +3134,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
                         </StepSection>
 
-                        <StepSection title="Portes, tiroirs & poignées" aside="Pour le compartiment sélectionné">
+                        <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
-                              Cliquez sur un compartiment du meuble pour lui poser une porte ou un tiroir.
+                              Cliquez sur un compartiment du meuble pour lui poser une porte, un tiroir ou une niche.
                             </ZoneEmptyState>
                           ) : (
                             <ZoneEditor
                               {...zoneEditorProps}
                               hideDimensions
-                              controlSections={['facades', 'storage', 'handles']}
+                              controlSections={['facades']}
                             />
                           )}
                           <p className="text-[11px] leading-relaxed text-black/65">
@@ -3019,12 +3209,29 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
+                    {activeStep === STEP.HANDLES && (
+                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
+                        {hasHandleFacades ? (
+                          <HandleSelector
+                            rootZone={rootZone}
+                            selectedZone={selectedZoneIds.length === 1 ? selectedZone : null}
+                            models={handleModels}
+                            loading={handleModelsLoading}
+                            defaults={handleDefaults}
+                            onDefaultsChange={setHandleDefaults}
+                            onRootZoneChange={setRootZone}
+                          />
+                        ) : (
+                          <ZoneEmptyState>
+                            Ce meuble n&apos;a ni porte ni tiroir à poignée : rien à choisir ici. Ajoutez des façades à
+                            l&apos;étape Portes ou Tiroirs, ou passez aux finitions.
+                          </ZoneEmptyState>
+                        )}
+                      </StepSection>
+                    )}
+
                     {activeStep === STEP.FINISHES && (
                       <>
-                        <StepSection title="Pieds & socle" aside="Pour tout le meuble">
-                          <SocleSelector value={socle} onChange={setSocle} />
-                        </StepSection>
-
                         <StepSection title="Accessoires" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
@@ -3037,6 +3244,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                               controlSections={['accessories']}
                             />
                           )}
+                        </StepSection>
+
+                        <StepSection title="Pose et montage" aside="Pour tout le meuble">
+                          <InstallationToggle
+                            checked={installation}
+                            onChange={setInstallation}
+                            price={priceEstimate?.installation ?? null}
+                          />
                         </StepSection>
 
                         <StepSection title="Récapitulatif">
@@ -3052,6 +3267,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             mountingStyle={mountingStyle}
                             socle={socle}
                             stats={zoneStats}
+                            handles={handlesSummary}
+                            installation={installation}
+                            estimate={priceEstimate}
+                            priceError={priceError}
                           />
                         </StepSection>
 
@@ -3093,6 +3312,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                 <div className="hidden flex-shrink-0 border-t border-black/10 bg-am-paper px-6 py-4 lg:block">
                   <PriceDisplay
                     estimate={priceEstimate}
+                    error={priceError}
+                    savedQuote={isEditMode ? savedQuote : null}
                     onAddToCart={(isAdminCreateModel || isAdminEditModel) ? () => setIsCreateModelDialogOpen(true) : validateConfiguration}
                     isAdmin={isAdmin}
                     isAdminCreateModel={isAdminCreateModel}
@@ -3109,9 +3330,19 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
             <div className="flex items-center justify-between gap-3">
               <div className="flex-shrink-0">
                 <span className="eyebrow text-black/65">Prix estimé</span>
-                <div className="text-xl font-medium tracking-[-0.03em] text-black">
-                  {priceEstimate ? formatPriceRange(priceEstimate) : '…'}
-                </div>
+                {priceError ? (
+                  <div className="text-lg font-medium tracking-[-0.03em] text-am-wine">Prix indisponible</div>
+                ) : (
+                  <>
+                    <div className="text-xl font-medium tracking-[-0.03em] text-black">
+                      {priceEstimate ? formatPriceRange(priceEstimate) : '…'}
+                    </div>
+                    {/* La livraison n'est pas dans le prix du meuble : elle s'ajoute au panier */}
+                    {priceEstimate && priceEstimate.delivery !== null && priceEstimate.delivery > 0 && (
+                      <p className="text-[11px] text-black/65">+ livraison {formatPrice(priceEstimate.delivery)}</p>
+                    )}
+                  </>
+                )}
               </div>
               {(!isAdminCreateModel && !isAdminEditModel) ? (
                 <button
@@ -3179,7 +3410,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         open={showRequestDialog}
         onOpenChange={setShowRequestDialog}
         getShare={shareCurrentConfiguration}
-        price={price}
+        price={priceError ? null : priceEstimate?.price ?? null}
+        unavailableReason={priceError}
       />
 
       {showModelCreatedModal && (
@@ -3203,7 +3435,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               <div className="flex flex-col gap-3">
                 <button
                   type="button"
-                  onClick={() => router.push(adminUrl('/dashboard?section=models'))}
+                  onClick={() => goToAdmin('/dashboard?section=models')}
                   className="flex-1 bg-am-navy px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-am-navy/90"
                   style={{ borderRadius: '2px' }}
                 >
@@ -3219,7 +3451,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           name: '',
                           description: '',
                           category: 'dressing',
-                          price: 890,
                           imageUrl: ''
                         });
                         resetConfiguration();
@@ -3232,7 +3463,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => router.push(adminUrl('/dashboard'))}
+                    onClick={() => goToAdmin('/dashboard')}
                     className="border-2 border-black/10 bg-white px-4 py-3 text-sm font-medium text-black transition-colors hover:border-am-navy"
                     style={{ borderRadius: '2px' }}
                   >
@@ -3307,7 +3538,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     <button
                       type="button"
                       onClick={() => {
-                        router.push(isAdmin ? adminUrl('/dashboard?tab=configurations') : '/models');
+                        if (isAdmin) goToAdmin('/dashboard?tab=configurations');
+                        else router.push('/models');
                       }}
                       className="flex-1 bg-am-navy px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-am-navy/90"
                       style={{ borderRadius: '2px' }}
@@ -3328,7 +3560,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     <button
                       type="button"
                       onClick={() => {
-                        router.push(isAdmin ? adminUrl('/dashboard') : '/models');
+                        if (isAdmin) goToAdmin('/dashboard');
+                        else router.push('/models');
                       }}
                       className="flex-1 border-2 border-black/10 bg-white px-6 py-3 text-sm font-medium text-black transition-colors hover:border-am-navy"
                       style={{ borderRadius: '2px' }}

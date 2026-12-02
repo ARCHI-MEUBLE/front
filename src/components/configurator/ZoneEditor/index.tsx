@@ -1,13 +1,16 @@
 import { useCallback, useMemo, useEffect } from 'react';
-import ZoneCanvas from './ZoneCanvas';
+import toast from 'react-hot-toast';
+import ZoneCanvas, { type PlanDimensionEditing } from './ZoneCanvas';
 import ZoneControls, { SelectedZoneDimensions, type ZoneControlSection } from './ZoneControls';
-import { Zone, ZoneContent, HandleType } from './types';
+import { Zone, ZoneContent } from './types';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { selectionSizeMm } from '@/lib/configurator/zoneSelection';
 import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM } from '@/lib/configurator/constraints';
 import { setDivisionCount, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
+import type { DimensionKey } from '@/lib/configurator/constraints';
+import { clampFurnitureDimension, planResizeNotice, resizeFromPlan } from '@/lib/configurator/planDimensions';
 
 export { default as PanelPlanCanvas } from './PanelPlanCanvas';
 export type { ZoneControlSection } from './ZoneControls';
@@ -22,12 +25,23 @@ interface ZoneEditorProps {
   height: number;
   // Profondeur du meuble : certaines options en dépendent (tiroirs, penderie)
   depth?: number;
+  // Le meuble a des pieds/un socle : réduit la hauteur intérieure utile affichée dans chaque compartiment du plan,
+  // et y ajoute une bande représentant le socle
+  hasSocle?: boolean;
+  // Bords avant arrondis actifs : affiche un repère schématique sur le bord gauche/droit du plan
+  roundedLeft?: boolean;
+  roundedLeftWidthMm?: number;
+  roundedRight?: boolean;
+  roundedRightWidthMm?: number;
   hideControls?: boolean;
   hideCanvas?: boolean;
   // Masque les champs largeur/hauteur de la zone sélectionnée (utile hors de l'étape Division)
   hideDimensions?: boolean;
   // Hauteur maximale du plan 2D en pixels
   canvasMaxHeight?: number;
+  // Cotes du plan modifiables au double-clic : reçoit la nouvelle largeur totale, hauteur totale ou profondeur du
+  // meuble (les cases se règlent dans l'arbre de zones). Absent : le plan se lit seulement.
+  onFurnitureDimensionChange?: (key: DimensionKey, valueMm: number) => void;
   // Sections de réglages affichées sous le plan (toutes par défaut)
   controlSections?: ZoneControlSection[];
   showNumbers?: boolean;
@@ -45,7 +59,6 @@ interface ZoneEditorProps {
   onToggleDressing?: (zoneId: string) => void;
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
-  onSetHandleType?: (zoneId: string, handleType: HandleType) => void;
   onDeleteSection?: (zoneId: string) => void;
   isAdminCreateModel?: boolean;
   exposeActions?: (actions: {
@@ -70,10 +83,16 @@ export default function ZoneEditor({
   width,
   height,
   depth,
+  hasSocle,
+  roundedLeft,
+  roundedLeftWidthMm,
+  roundedRight,
+  roundedRightWidthMm,
   hideControls,
   hideCanvas,
   hideDimensions,
   canvasMaxHeight,
+  onFurnitureDimensionChange,
   controlSections,
   showNumbers,
   deletedPanelIds,
@@ -83,7 +102,6 @@ export default function ZoneEditor({
   onToggleDressing,
   onApplyNoBack,
   onGroupZones,
-  onSetHandleType,
   onSetZoneContent,
   onSetDoorContent,
   onDeleteSection,
@@ -352,6 +370,23 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange, onToggleCableHole]
   );
 
+  // Garder (ou non) la planche entre deux tiroirs empilés d'une division horizontale
+  const toggleKeepDividers = useCallback(
+    (zoneId: string) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'horizontal') {
+          return { ...z, keepDividers: z.keepDividers ? undefined : true };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
+
   // Pose un fond vide : retire aussi la façade, un fond vide n'a rien à porter
   const applyNoBack = useCallback(
     (zoneId: string) => {
@@ -394,25 +429,38 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange, onToggleDressing]
   );
 
-  // Définir le type de poignée
-  const setHandleType = useCallback(
-    (zoneId: string, handleType: HandleType) => {
-      if (onSetHandleType) {
-        onSetHandleType(zoneId, handleType);
-      } else {
-        const updateZone = (z: Zone): Zone => {
-          if (z.id === zoneId) {
-            return { ...z, handleType };
-          }
-          if (z.children) {
-            return { ...z, children: z.children.map(updateZone) };
-          }
-          return z;
-        };
-        onRootZoneChange(updateZone(rootZone));
-      }
+  // Définir le décalage de la niche (mm, signé ; undefined/0 = affleurante)
+  const setNicheOffset = useCallback(
+    (zoneId: string, offsetMm: number | undefined) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, nicheOffset: offsetMm };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
     },
-    [rootZone, onRootZoneChange, onSetHandleType]
+    [rootZone, onRootZoneChange]
+  );
+
+  // Poser la référence de tiroir choisie sur ce seul compartiment (voir lib/configurator/drawerModels.ts)
+  const setDrawerModel = useCallback(
+    (zoneId: string, modelKey: string) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, drawerModelId: modelKey };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
   );
 
   // Réinitialiser une zone
@@ -505,6 +553,33 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange]
   );
 
+  // Cotes saisies dans le plan 2D. Une valeur ajustée (taille minimale d'une case, limites du meuble) est expliquée.
+  const planEditing = useMemo<PlanDimensionEditing | undefined>(() => {
+    if (!onFurnitureDimensionChange) return undefined;
+    const roundedWidthMm = (roundedLeft ? roundedLeftWidthMm ?? 0 : 0) + (roundedRight ? roundedRightWidthMm ?? 0 : 0);
+    const frame = { usableWidthMm: width, heightMm: height, hasSocle: !!hasSocle, roundedWidthMm };
+    const notify = (notice: string | null) => {
+      if (notice) toast(notice, { id: 'plan-dimension', duration: 5000 });
+    };
+    return {
+      onResizeZone: (zoneId, axis, interiorMm) => {
+        const result = resizeFromPlan(rootZone, zoneId, axis, interiorMm, frame);
+        if (!result) return;
+        if (result.kind === 'zone') {
+          if (result.root !== rootZone) onRootZoneChange(result.root);
+        } else {
+          onFurnitureDimensionChange(result.axis, result.furnitureMm);
+        }
+        notify(planResizeNotice(result));
+      },
+      onFurnitureDimensionChange: (key, valueMm) => {
+        const { valueMm: applied, notice } = clampFurnitureDimension(key, valueMm);
+        onFurnitureDimensionChange(key, applied);
+        notify(notice);
+      },
+    };
+  }, [onFurnitureDimensionChange, roundedLeft, roundedLeftWidthMm, roundedRight, roundedRightWidthMm, width, height, hasSocle, rootZone, onRootZoneChange]);
+
   // Compteurs Colonnes / Étagères : la zone reste sélectionnée pour continuer à l'ajuster
   const setZoneDivisionCount = useCallback(
     (zoneId: string, direction: DivisionDirection, count: number) => {
@@ -556,6 +631,13 @@ export default function ZoneEditor({
           showNumbers={showNumbers}
           maxCanvasHeight={canvasMaxHeight}
           deletedPanelIds={deletedPanelIds}
+          hasSocle={hasSocle}
+          roundedLeft={roundedLeft}
+          roundedLeftWidthMm={roundedLeftWidthMm}
+          roundedRight={roundedRight}
+          roundedRightWidthMm={roundedRightWidthMm}
+          depth={depth}
+          editing={planEditing}
         />
       )}
 
@@ -720,10 +802,12 @@ export default function ZoneEditor({
             onSetSplitRatios={setSplitRatios}
             onToggleLight={onToggleLight || toggleLight}
             onToggleCableHole={onToggleCableHole || toggleCableHole}
+            onToggleKeepDividers={toggleKeepDividers}
             onToggleDressing={onToggleDressing || toggleDressing}
             onApplyNoBack={onApplyNoBack || applyNoBack}
             onGroupZones={groupZones}
-            onSetHandleType={onSetHandleType || setHandleType}
+            onSetNicheOffset={setNicheOffset}
+            onSetDrawerModel={setDrawerModel}
             zoneHeightMm={selectedZoneHeightMm}
             zoneWidthMm={selectedZoneWidthMm}
             depthMm={depth}
