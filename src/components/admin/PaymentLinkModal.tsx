@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { formatPrice } from '@/lib/format';
 
 interface PaymentLink {
   id: number;
@@ -58,9 +59,6 @@ export default function PaymentLinkModal({
         credentials: 'include',
       });
       const data = await response.json();
-      console.log('--- DIAGNOSTIC PAYMENT LINKS ---');
-      console.log('Status:', response.status);
-      console.log('Data:', data);
 
       if (response.ok && data.success) {
         setExistingLinks(data.links || []);
@@ -93,7 +91,6 @@ export default function PaymentLinkModal({
   const amount = typeof totalAmount === 'number' ? totalAmount : parseFloat(totalAmount) || 0;
 
   const getTargetAmount = () => {
-    console.log('Calculating target amount:', { paymentType, depositAmount, remainingAmount, amount });
     if (paymentType === 'deposit') return depositAmount;
     if (paymentType === 'balance') return remainingAmount;
     return amount;
@@ -102,14 +99,6 @@ export default function PaymentLinkModal({
   const handleGenerate = async () => {
     setIsGenerating(true);
     const targetAmount = getTargetAmount();
-    console.log('[DEBUG] Generating payment link with:', {
-      orderId,
-      expiryDays,
-      paymentType,
-      targetAmount,
-      orderNumber,
-      totalAmount
-    });
 
     try {
       const response = await fetch('/backend/api/admin/generate-payment-link.php', {
@@ -130,7 +119,18 @@ export default function PaymentLinkModal({
         throw new Error(data.error || 'Erreur lors de la génération du lien');
       }
 
-      toast.success('Lien de paiement généré avec succès !');
+      // L'e-mail au client peut échouer alors que le lien existe : on le dit, pour l'envoyer autrement (copier le lien)
+      const link = data.data ?? {};
+      if (link.email_sent === true) {
+        toast.success(`Lien généré et envoyé par e-mail à ${link.email_to}`);
+      } else {
+        toast.error(
+          link.email_to
+            ? `Lien généré, mais l'e-mail à ${link.email_to} n'est PAS parti : copiez le lien et envoyez-le au client.`
+            : "Lien généré, mais le client n'a pas d'adresse e-mail : copiez le lien et envoyez-le-lui.",
+          { duration: 10000 }
+        );
+      }
       setShowCreateForm(false);
       await loadExistingLinks(); // Recharger la liste
     } catch (err: any) {
@@ -179,7 +179,7 @@ export default function PaymentLinkModal({
   const getStatusLabel = (status: string) => {
     switch (status) {
       case 'active': return { label: 'Actif', color: 'bg-green-100 text-green-800' };
-      case 'used': return { label: 'Utilisé', color: 'bg-blue-100 text-blue-800' };
+      case 'used': return { label: 'Utilisé', color: 'bg-am-mist/50 text-black' };
       case 'expired': return { label: 'Expiré', color: 'bg-gray-100 text-gray-800' };
       case 'revoked': return { label: 'Révoqué', color: 'bg-red-100 text-red-800' };
       default: return { label: status, color: 'bg-gray-100 text-gray-800' };
@@ -220,7 +220,7 @@ export default function PaymentLinkModal({
                     Paiement
                   </span>
                 </div>
-                <h2 className="font-serif text-2xl text-[#1A1917]">
+                <h2 className="text-2xl text-[#1A1917]">
                   Liens de paiement
                 </h2>
                 <p className="text-sm text-[#706F6C] mt-1">
@@ -325,7 +325,7 @@ export default function PaymentLinkModal({
                                   : 'bg-white border-[#1A1917]/20 text-[#1A1917] hover:border-[#1A1917]'
                               }`}
                             >
-                              Acompte ({depositAmount}€)
+                              Acompte ({formatPrice(depositAmount)})
                             </button>
                           ) : (
                             remainingAmount > 0 && (
@@ -337,7 +337,7 @@ export default function PaymentLinkModal({
                                     : 'bg-white border-[#1A1917]/20 text-[#1A1917] hover:border-[#1A1917]'
                                 }`}
                               >
-                                Solde ({remainingAmount}€)
+                                Solde ({formatPrice(remainingAmount)})
                               </button>
                             )
                           )}

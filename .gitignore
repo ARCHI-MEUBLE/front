@@ -30,6 +30,8 @@ database/*.db-journal
 database/*.db-shm
 database/*.db-wal
 database/
+# Ancienne base SQLite du front (supprimée : toutes les données sont dans le backend)
+/db/
 
 # Fichiers Python
 __pycache__/
@@ -59,8 +61,7 @@ tmp/
 temp/
 *.tmp
 
-# Fichiers de lock (éviter conflits)
-package-lock.json
+# Lockfile npm : garantit des installations reproductibles
 yarn.lock
 pnpm-lock.yaml
 
@@ -84,3 +85,9 @@ public/uploads/
 public/models/*.glb
 public/models/*.dxf
 .claude/worktrees/
+.env
+.env.example
+.env.server_test
+scripts/meubles-test-carrousel.pdf
+scripts/meubles-test-carrousel.md
+scripts/guide-configuration-meuble.md

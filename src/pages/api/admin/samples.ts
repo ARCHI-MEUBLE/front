@@ -1,18 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { verifyAdminSession } from '@/lib/adminAuth';
+
+import { backendHeaders, forwardSetCookies } from '@/lib/backendProxy';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
-const ADMIN_COOKIE_NAME = 'user_session';
-const ADMIN_COOKIE_VALUE = 'admin';
-
-function isAuthenticated(req: NextApiRequest): boolean {
-  const cookies = req.headers.cookie?.split(';').reduce<Record<string, string>>((acc, cookie) => {
-    const [key, value] = cookie.trim().split('=');
-    if (key) acc[key] = value || '';
-    return acc;
-  }, {}) || {};
-
-  return cookies[ADMIN_COOKIE_NAME] === ADMIN_COOKIE_VALUE;
-}
 
 /**
  * API Route: /api/admin/samples
@@ -20,8 +11,7 @@ function isAuthenticated(req: NextApiRequest): boolean {
  */
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   // Vérifier l'authentification Next.js
-  if (!isAuthenticated(req)) {
-    console.log('Authentication failed - no user_session cookie');
+  if (!(await verifyAdminSession(req, res))) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
@@ -31,7 +21,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       method: req.method,
       headers: {
         'Content-Type': 'application/json',
-        'Cookie': req.headers.cookie || '',
+        ...backendHeaders(req),
       },
       credentials: 'include',
     };
@@ -47,30 +37,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       options.body = JSON.stringify(req.body);
     }
 
-    console.log('Calling backend URL:', backendUrl);
     const response = await fetch(backendUrl, options);
-    console.log('Backend response status:', response.status);
 
     if (!response.ok) {
       const text = await response.text();
-      console.error('Backend error:', text);
-      throw new Error(`Backend returned ${response.status}`);
+      console.error(`Backend error (${response.status}) on ${req.method} ${backendUrl}:`, text.slice(0, 500));
+      // Renvoie le vrai statut et le message du backend au lieu d'un 500 générique
+      let backendMessage: string | undefined;
+      try {
+        const parsed = JSON.parse(text);
+        backendMessage = parsed?.error || parsed?.message;
+      } catch {
+        // corps non JSON (page d'erreur PHP, proxy, WAF…)
+      }
+      return res.status(response.status).json({
+        error: backendMessage || `Le backend a répondu ${response.status}`,
+      });
     }
 
     const data = await response.json();
 
     // Transférer les cookies si nécessaire
-    const setCookie = response.headers.get('set-cookie');
-    if (setCookie) {
-      res.setHeader('Set-Cookie', setCookie);
-    }
-
+    forwardSetCookies(res, response);
     return res.status(200).json(data);
   } catch (error) {
     console.error('Error in admin samples API:', error);
     return res.status(500).json({
       error: 'Failed to process request',
-      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 }

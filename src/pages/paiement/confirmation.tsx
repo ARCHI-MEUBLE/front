@@ -6,47 +6,60 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import toast, { Toaster } from 'react-hot-toast';
 
+// Retour de Stripe Checkout après paiement (success_url) : ?session_id=cs_… . Le backend demande à Stripe si la session
+// est payée et enregistre le paiement (le webhook le fait aussi, sans attendre que le client revienne ici).
 export default function PaymentConfirmation() {
   const router = useRouter();
-  const { payment_intent, payment_intent_client_secret } = router.query;
+  const sessionId = typeof router.query.session_id === 'string' ? router.query.session_id : null;
 
   const [isVerifying, setIsVerifying] = useState(true);
   const [paymentStatus, setPaymentStatus] = useState<'success' | 'processing' | 'failed' | null>(null);
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
+  // Commande issue d'un devis : sa page (/devis/<jeton>) sert de suivi, sans compte
+  const [quoteToken, setQuoteToken] = useState<string | null>(null);
+  // Commande passée depuis le panier : sa page de confirmation sert de suivi
+  const [orderPageId, setOrderPageId] = useState<number | null>(null);
 
   useEffect(() => {
-    if (payment_intent && typeof payment_intent === 'string') {
-      verifyPayment(payment_intent);
+    if (!router.isReady) return;
+    if (sessionId) {
+      verifyPayment(sessionId);
+    } else {
+      // Adresse ouverte sans paiement à vérifier (recopiée, retour Stripe incomplet) : la page tournait sans fin
+      setPaymentStatus('failed');
+      setIsVerifying(false);
     }
-  }, [payment_intent]);
+  }, [router.isReady, sessionId]);
 
-  const verifyPayment = async (paymentIntentId: string) => {
+  const verifyPayment = async (checkoutSessionId: string) => {
     try {
-      const response = await fetch(`/backend/api/payment-link/verify-payment.php`, {
+      const response = await fetch('/backend/api/stripe/verify-checkout-session.php', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          payment_intent_id: paymentIntentId
-        }),
+        body: JSON.stringify({ session_id: checkoutSessionId }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
 
-      if (response.ok && data.success) {
+      if (response.ok && data?.success) {
         setPaymentStatus('success');
         setOrderNumber(data.order?.order_number || null);
+        setQuoteToken(typeof data.order?.quote_token === 'string' ? data.order.quote_token : null);
+        setOrderPageId(data.order?.source === 'checkout' && Number.isInteger(data.order?.id) ? data.order.id : null);
 
-        // Afficher un toast de succès
         if (!data.already_processed) {
           toast.success('Paiement confirmé avec succès !');
         }
+      } else if (data?.status === 'processing') {
+        // Moyen de paiement à confirmation différée (virement, prélèvement) : Stripe préviendra le backend
+        setPaymentStatus('processing');
       } else {
         setPaymentStatus('failed');
-        toast.error(data.error || 'Erreur lors de la vérification du paiement');
+        toast.error(data?.message || data?.error || 'Erreur lors de la vérification du paiement');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error verifying payment:', err);
       setPaymentStatus('failed');
       toast.error('Erreur de connexion au serveur');
@@ -57,7 +70,7 @@ export default function PaymentConfirmation() {
 
   if (isVerifying) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+      <div className="min-h-screen bg-am-paper flex items-center justify-center px-4">
         <div className="text-center">
           <svg className="animate-spin h-16 w-16 text-primary mx-auto mb-6" fill="none" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -71,7 +84,7 @@ export default function PaymentConfirmation() {
 
   if (paymentStatus === 'failed') {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center px-4">
+      <div className="min-h-screen bg-am-paper flex items-center justify-center px-4">
         <Toaster position="top-center" />
         <div className="max-w-md w-full">
           <Card className="border-2 border-destructive">
@@ -111,15 +124,46 @@ export default function PaymentConfirmation() {
     );
   }
 
+  if (paymentStatus === 'processing') {
+    return (
+      <div className="min-h-screen bg-am-paper flex items-center justify-center px-4">
+        <div className="max-w-md w-full">
+          <Card className="border-2">
+            <CardHeader className="text-center space-y-4 pb-8">
+              <div className="inline-flex items-center justify-center w-20 h-20 bg-am-mist rounded-full mx-auto">
+                <svg className="w-10 h-10 text-am-navy" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <div>
+                <CardTitle className="text-3xl mb-2">Paiement en cours</CardTitle>
+                <CardDescription className="text-base">
+                  Votre banque doit encore confirmer le paiement. Vous recevrez un e-mail dès qu&apos;il sera validé.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Link href="/" className="w-full">
+                <Button className="w-full" size="lg">
+                  Retour à l&apos;accueil
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center px-4 py-12">
+    <div className="min-h-screen bg-am-paper flex items-center justify-center px-4 py-12">
       <Toaster position="top-center" />
       <div className="max-w-2xl w-full">
         <Card className="border-2">
           {/* Header */}
           <CardHeader className="text-center space-y-4 pb-8">
-            <div className="inline-flex items-center justify-center w-20 h-20 bg-green-100 rounded-full mx-auto">
-              <svg className="w-10 h-10 text-green-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+            <div className="inline-flex items-center justify-center w-20 h-20 bg-am-mist rounded-full mx-auto">
+              <svg className="w-10 h-10 text-am-navy" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
@@ -164,7 +208,7 @@ export default function PaymentConfirmation() {
                     <div>
                       <p className="text-sm font-semibold mb-1">Facture</p>
                       <p className="text-sm text-muted-foreground">
-                        Votre facture sera générée automatiquement
+                        Votre facture est jointe à l&apos;e-mail de confirmation
                       </p>
                     </div>
                   </div>
@@ -187,7 +231,7 @@ export default function PaymentConfirmation() {
               <CardContent>
                 <ol className="space-y-4">
                   <li className="flex items-start gap-3">
-                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">
+                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-semibold flex-shrink-0 mt-0.5">
                       1
                     </div>
                     <div className="flex-1">
@@ -198,7 +242,7 @@ export default function PaymentConfirmation() {
                     </div>
                   </li>
                   <li className="flex items-start gap-3">
-                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">
+                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-semibold flex-shrink-0 mt-0.5">
                       2
                     </div>
                     <div className="flex-1">
@@ -209,7 +253,7 @@ export default function PaymentConfirmation() {
                     </div>
                   </li>
                   <li className="flex items-start gap-3">
-                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-bold flex-shrink-0 mt-0.5">
+                    <div className="bg-primary text-primary-foreground rounded-full w-7 h-7 flex items-center justify-center text-sm font-semibold flex-shrink-0 mt-0.5">
                       3
                     </div>
                     <div className="flex-1">
@@ -225,16 +269,31 @@ export default function PaymentConfirmation() {
 
             {/* Actions */}
             <div className="flex flex-col sm:flex-row gap-4 pt-4">
-              <Link href="/" className="flex-1">
-                <Button className="w-full h-12" size="lg">
-                  Retour à l&apos;accueil
-                </Button>
-              </Link>
-              {payment_intent && (
+              {quoteToken ? (
+                <Link href={`/devis/${quoteToken}`} className="flex-1">
+                  <Button className="w-full h-12" size="lg">
+                    Suivre ma commande
+                  </Button>
+                </Link>
+              ) : orderPageId ? (
+                <Link href={`/order-confirmation/${orderPageId}`} className="flex-1">
+                  <Button className="w-full h-12" size="lg">
+                    Voir ma commande
+                  </Button>
+                </Link>
+              ) : (
+                <Link href="/" className="flex-1">
+                  <Button className="w-full h-12" size="lg">
+                    Retour à l&apos;accueil
+                  </Button>
+                </Link>
+              )}
+              {sessionId && (
                 <Button
                   variant="outline"
                   onClick={() => {
-                    window.open(`/backend/api/payment-link/download-invoice.php?payment_intent_id=${payment_intent}`, '_blank');
+                    const params = new URLSearchParams({ session_id: sessionId });
+                    window.open(`/backend/api/payment-link/download-invoice.php?${params}`, '_blank');
                   }}
                   className="flex-1 h-12"
                   size="lg"

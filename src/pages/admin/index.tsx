@@ -1,11 +1,11 @@
 import type { GetServerSideProps } from 'next';
-import { hasAdminSession } from '@/lib/adminAuth';
-import { adminUrl } from '@/lib/adminPath';
+import { verifyAdminSession } from '@/lib/adminAuth';
+import { serverAdminUrl } from '@/lib/adminPathServer';
 
-export const getServerSideProps: GetServerSideProps = async ({ req }) => {
-  const destination = hasAdminSession(req.headers.cookie)
-    ? adminUrl('/dashboard')
-    : adminUrl('/login');
+export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
+  const destination = (await verifyAdminSession(req, res))
+    ? serverAdminUrl('/dashboard')
+    : serverAdminUrl('/login');
 
   return {
     redirect: {

@@ -1,95 +1,64 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import * as THREE from 'three';
 import { getSafeColor } from './utils';
 import { TexturedMaterial } from './TexturedMaterial';
 import { Handle } from './StructuralElements';
+import { useSmoothedRotationY } from './useSmoothed';
+import type { ResolvedHandle } from '@/lib/configurator/handles';
 
-export function AnimatedDoor({ position, width, height, hexColor, imageUrl, side, isOpen, onClick, handleType }: any) {
+// Les portes ne gèrent pas elles-mêmes le pointeur : la scène les enveloppe dans un groupe qui s'en charge
+// (survol, sélection, ouverture), ce qui garde un comportement identique pour toutes les façades.
+
+type Vec3 = [number, number, number];
+
+interface DoorProps {
+    position: Vec3;
+    width: number;
+    height: number;
+    side: 'left' | 'right';
+    isOpen?: boolean;
+    hexColor?: string | null;
+    imageUrl?: string | null;
+    // Poignée de la porte ; absente : barre verticale par défaut
+    handle?: ResolvedHandle | null;
+}
+
+const DOOR_OPEN_ANGLE = Math.PI * 0.39;
+// Face avant du panneau (posé à z = 0.014, épais de 0.018), où se fixe la poignée
+const DOOR_FACE_Z = 0.023;
+// Face arrière du même panneau : ce que la porte couvre doit rester derrière (porte encastrée, ThreeCanvas)
+export const DOOR_BACK_Z = DOOR_FACE_Z - 0.018;
+
+function useDoorSwing(side: 'left' | 'right', isOpen?: boolean) {
     const groupRef = useRef<THREE.Group>(null);
-    const targetRot = isOpen ? (side === 'left' ? -Math.PI * 0.39 : Math.PI * 0.39) : 0;
+    useSmoothedRotationY(groupRef, isOpen ? (side === 'left' ? -DOOR_OPEN_ANGLE : DOOR_OPEN_ANGLE) : 0);
+    return groupRef;
+}
 
+export function AnimatedDoor({ position, width, height, hexColor, imageUrl, side, isOpen, handle }: DoorProps) {
+    const groupRef = useDoorSwing(side, isOpen);
     const safeHexColor = getSafeColor(hexColor);
 
-    useEffect(() => {
-        let animationFrameId: number;
-
-        const animate = () => {
-            if (groupRef.current) {
-                groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, targetRot, 0.1);
-            }
-            animationFrameId = requestAnimationFrame(animate);
-        };
-
-        animate();
-        return () => cancelAnimationFrame(animationFrameId);
-    }, [targetRot]);
-
     return (
-        <group
-            ref={groupRef}
-            position={position}
-            onClick={(e) => {
-                if (onClick) {
-                    e.stopPropagation();
-                    onClick(e);
-                }
-            }}
-            onPointerOver={(e) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={() => {
-                document.body.style.cursor = 'default';
-            }}
-        >
+        <group ref={groupRef} position={position}>
             <mesh position={[side === 'left' ? width/2 : -width/2, 0, 0.014]} castShadow>
                 <boxGeometry args={[width - 0.005, height, 0.018]} />
                 <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />
             </mesh>
             <Handle
-                type={handleType || 'vertical_bar'}
-                position={[side === 'left' ? width - 0.04 : -width + 0.04, 0, 0.024]}
-                side={side}
-                height={height}
+                handle={handle}
+                facade={{ kind: 'door', hingeSide: side, width, height }}
+                origin={[side === 'left' ? width/2 : -width/2, 0, DOOR_FACE_Z]}
             />
         </group>
     );
 }
 
-export function AnimatedMirrorDoor({ position, width, height, side, isOpen, onClick, handleType }: any) {
-    const groupRef = useRef<THREE.Group>(null);
-    const targetRot = isOpen ? (side === 'left' ? -Math.PI * 0.39 : Math.PI * 0.39) : 0;
-
-    useEffect(() => {
-        let animationFrameId: number;
-        const animate = () => {
-            if (groupRef.current) {
-                groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, targetRot, 0.1);
-            }
-            animationFrameId = requestAnimationFrame(animate);
-        };
-        animate();
-        return () => cancelAnimationFrame(animationFrameId);
-    }, [targetRot]);
+export function AnimatedMirrorDoor({ position, width, height, side, isOpen, handle }: Omit<DoorProps, 'hexColor' | 'imageUrl'>) {
+    const groupRef = useDoorSwing(side, isOpen);
 
     return (
-        <group
-            ref={groupRef}
-            position={position}
-            onClick={(e) => {
-                if (onClick) {
-                    e.stopPropagation();
-                    onClick(e);
-                }
-            }}
-            onPointerOver={(e) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={() => {
-                document.body.style.cursor = 'default';
-            }}
-        >
+        <group ref={groupRef} position={position}>
             <mesh position={[side === 'left' ? width/2 : -width/2, 0, 0.014]} castShadow>
                 <boxGeometry args={[width - 0.005, height, 0.018]} />
                 <meshStandardMaterial
@@ -102,51 +71,20 @@ export function AnimatedMirrorDoor({ position, width, height, side, isOpen, onCl
                 />
             </mesh>
             <Handle
-                type={handleType || 'vertical_bar'}
-                position={[side === 'left' ? width - 0.04 : -width + 0.04, 0, 0.024]}
-                side={side}
-                height={height}
+                handle={handle}
+                facade={{ kind: 'door', hingeSide: side, width, height }}
+                origin={[side === 'left' ? width/2 : -width/2, 0, DOOR_FACE_Z]}
             />
         </group>
     );
 }
 
-export function AnimatedPushDoor({ position, width, height, hexColor, imageUrl, side, isOpen, onClick }: any) {
-    const groupRef = useRef<THREE.Group>(null);
-    const targetRot = isOpen ? (side === 'left' ? -Math.PI * 0.39 : Math.PI * 0.39) : 0;
-
+export function AnimatedPushDoor({ position, width, height, hexColor, imageUrl, side, isOpen }: Omit<DoorProps, 'handle'>) {
+    const groupRef = useDoorSwing(side, isOpen);
     const safeHexColor = getSafeColor(hexColor);
 
-    useEffect(() => {
-        let animationFrameId: number;
-        const animate = () => {
-            if (groupRef.current) {
-                groupRef.current.rotation.y = THREE.MathUtils.lerp(groupRef.current.rotation.y, targetRot, 0.1);
-            }
-            animationFrameId = requestAnimationFrame(animate);
-        };
-        animate();
-        return () => cancelAnimationFrame(animationFrameId);
-    }, [targetRot]);
-
     return (
-        <group
-            ref={groupRef}
-            position={position}
-            onClick={(e) => {
-                if (onClick) {
-                    e.stopPropagation();
-                    onClick(e);
-                }
-            }}
-            onPointerOver={(e) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-            }}
-            onPointerOut={() => {
-                document.body.style.cursor = 'default';
-            }}
-        >
+        <group ref={groupRef} position={position}>
             <mesh position={[side === 'left' ? width/2 : -width/2, 0, 0.014]} castShadow>
                 <boxGeometry args={[width - 0.005, height, 0.018]} />
                 <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />

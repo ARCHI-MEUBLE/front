@@ -22,14 +22,20 @@ export interface FacadeDrilling {
   price?: number;
 }
 
+// Couleur d'une façade : une couleur d'Échantillons (sample_color_id), au prix des meubles (celui de la couleur,
+// sinon celui de sa matière dans Prix › Matières). Les anciens « matériaux de façade » n'ont pas de sample_color_id.
 export interface FacadeMaterial {
   id: number;
+  sample_color_id?: number | null;
   name: string;
+  // Matière d'Échantillons (Aggloméré, MDF + revêtement…)
+  material?: string;
   color_hex: string;
-  texture_url?: string;
-  price_modifier: number;
-  price_per_m2: number;
-  is_active: boolean;
+  texture_url?: string | null;
+  price_modifier?: number;
+  // Prix au m² (texte possible, colonne DECIMAL) ; 0 : prix par défaut des réglages de l'admin
+  price_per_m2: number | string;
+  is_active?: boolean;
 }
 
 export type HingeType = 
@@ -42,11 +48,11 @@ export type HingeCount = 2 | 3 | 4 | 5;
 
 export type OpeningDirection = 'left' | 'right';
 
+// Sans prix : celui des charnières vient des réglages de l'admin (facade_settings), le serveur le recalcule
 export interface HingeConfig {
   type: HingeType;
   count: HingeCount;
   direction: OpeningDirection;
-  price: number;
 }
 
 export interface FacadeConfig {

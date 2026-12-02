@@ -44,8 +44,8 @@ export function AdminHeader({
             <IconBell className="size-4" />
             <span className="hidden sm:inline">Notifications</span>
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-[10px] font-bold text-destructive-foreground">
-                {unreadCount}
+              <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-am-wine px-1 text-[10px] font-bold text-white tabular-nums">
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </Button>

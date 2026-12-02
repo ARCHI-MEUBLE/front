@@ -15,15 +15,17 @@ interface Props {
   images: RealisationImage[];
   className?: string;
   onGalleryOpen?: (images: RealisationImage[], startIndex: number) => void;
+  // Description des photos sans légende (titre et lieu du projet) : lue par Google Images et les lecteurs d'écran
+  altBase?: string;
 }
 
-export function RealisationCarousel({ images, className = '', onGalleryOpen }: Props) {
+export function RealisationCarousel({ images, className = '', onGalleryOpen, altBase }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   if (!images || images.length === 0) {
     return (
-      <div className={`relative aspect-[4/3] bg-[#E8E4DE] flex items-center justify-center ${className}`}>
-        <Camera className="h-12 w-12 text-[#706F6C]" strokeWidth={1} />
+      <div className={`relative aspect-[4/3] bg-black/10 flex items-center justify-center ${className}`}>
+        <Camera className="h-12 w-12 text-black/70" strokeWidth={1} />
       </div>
     );
   }
@@ -45,13 +47,18 @@ export function RealisationCarousel({ images, className = '', onGalleryOpen }: P
   };
 
   return (
-    <div className={`relative aspect-[4/3] overflow-hidden bg-[#E8E4DE] group ${className}`}>
+    <div className={`relative aspect-[4/3] overflow-hidden bg-black/10 group ${className}`}>
       {/* Image principale */}
       <AnimatePresence mode="wait">
         <motion.img
           key={currentIndex}
           src={images[currentIndex].image_url}
-          alt={`Image ${currentIndex + 1}`}
+          alt={
+            images[currentIndex].legende ||
+            (altBase
+              ? images.length > 1 ? `${altBase} (photo ${currentIndex + 1} sur ${images.length})` : altBase
+              : `Image ${currentIndex + 1}`)
+          }
           className="w-full h-full object-cover cursor-pointer"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -78,17 +85,17 @@ export function RealisationCarousel({ images, className = '', onGalleryOpen }: P
           {/* Bouton précédent */}
           <button
             onClick={handlePrevious}
-            className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg hover:bg-white"
+            className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg hover:bg-am-mist/30"
           >
-            <ChevronLeft className="h-5 w-5 text-[#1A1917]" />
+            <ChevronLeft className="h-5 w-5 text-black" />
           </button>
 
           {/* Bouton suivant */}
           <button
             onClick={handleNext}
-            className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg hover:bg-white"
+            className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-lg hover:bg-am-mist/30"
           >
-            <ChevronRight className="h-5 w-5 text-[#1A1917]" />
+            <ChevronRight className="h-5 w-5 text-black" />
           </button>
 
           {/* Indicateurs de pagination */}

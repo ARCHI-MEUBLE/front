@@ -3,8 +3,9 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import type { GetServerSideProps } from 'next';
-import { hasAdminSession } from '@/lib/adminAuth';
+import { verifyAdminSession } from '@/lib/adminAuth';
 import { adminUrl } from '@/lib/adminPath';
+import { serverAdminUrl } from '@/lib/adminPathServer';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,11 +22,11 @@ const INITIAL_FORM: LoginForm = {
   password: '',
 };
 
-export const getServerSideProps: GetServerSideProps = async ({ req }) => {
-  if (hasAdminSession(req.headers.cookie)) {
+export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
+  if (await verifyAdminSession(req, res)) {
     return {
       redirect: {
-        destination: adminUrl('/dashboard'),
+        destination: serverAdminUrl('/dashboard'),
         permanent: false,
       },
     };
@@ -58,7 +59,9 @@ export default function AdminLoginPage() {
       });
 
       if (!response.ok) {
-        throw new Error('Identifiants incorrects');
+        // Message du backend : identifiants invalides, mais aussi blocage après trop d'essais
+        const data = await response.json().catch(() => null);
+        throw new Error(typeof data?.error === 'string' ? data.error : 'Identifiants incorrects');
       }
 
       await router.push(adminUrl('/dashboard'));
@@ -91,7 +94,7 @@ export default function AdminLoginPage() {
           <div
             className="absolute inset-0 bg-zinc-900"
             style={{
-              backgroundImage: 'url("https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?ixlib=rb-4.0.3&auto=format&fit=crop&w=1400&q=80")',
+              backgroundImage: 'url("/images/stock/admin-login.jpg")',
               backgroundSize: 'cover',
               backgroundPosition: 'center',
             }}

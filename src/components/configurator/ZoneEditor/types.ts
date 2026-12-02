@@ -1,4 +1,4 @@
-export type ZoneContent = 'empty' | 'drawer' | 'dressing' | 'shelf' | 'door' | 'door_right' | 'door_double' | 'glass_shelf' | 'mirror_door' | 'mirror_door_right' | 'push_door' | 'push_door_right' | 'push_drawer';
+export type ZoneContent = 'empty' | 'drawer' | 'dressing' | 'shelf' | 'door' | 'door_right' | 'door_double' | 'sliding_door' | 'mirror_door' | 'mirror_door_right' | 'push_door' | 'push_door_right' | 'push_drawer' | 'niche';
 
 export type HandleType = 'vertical_bar' | 'horizontal_bar' | 'knob' | 'recessed';
 
@@ -21,11 +21,19 @@ export type Zone = {
   hasLight?: boolean;
   hasCableHole?: boolean;
   hasDressing?: boolean;
-  handleType?: HandleType; // Type de poignée pour portes/tiroirs
-  zoneColor?: ZoneColor; // Couleur spécifique pour cette zone (tiroir/porte)
-  glassShelfCount?: number; // Nombre d'étagères en verre (1-5, défaut: 1)
-  glassShelfPositions?: number[]; // Positions des étagères en % depuis le bas (0-100)
+  handleType?: HandleType; // Ancien type de poignée (configurations enregistrées avant les modèles de poignées)
+  // Poignée propre à cette porte ou ce tiroir (sinon celle du meuble, voir lib/configurator/handles.ts)
+  handleModelId?: number;
+  handleOrientation?: 'horizontal' | 'vertical';
+  // Référence de caisson de tiroir posée sur ce compartiment (voir lib/configurator/drawerModels.ts) ;
+  // sans elle, la référence par défaut s'applique. Sans effet hors tiroir / tiroir Push.
+  drawerModelId?: string;
+  zoneColor?: ZoneColor; // Couleur spécifique pour cette zone (tiroir/porte/niche)
+  // Division horizontale seulement : garder une planche entre deux tiroirs empilés (sinon elle est supprimée, voir hasDividerBetween)
+  keepDividers?: boolean;
   isOpenSpace?: boolean; // Espace ouvert (pas de fond, pas de haut) pour laisser voir le mur
+  noBack?: boolean; // Fond retiré sur ce seul compartiment
+  nicheOffset?: number; // Décalage signé (mm) du bord avant de la niche par rapport à la position "affleurante" (au nu de la façade, par défaut). Négatif = encastrée, positif = débordante.
 };
 
 export interface ZoneContentMeta {
@@ -72,17 +80,17 @@ export const ZONE_CONTENT_META: Record<ZoneContent, ZoneContentMeta> = {
     icon: 'D2',
     description: 'Deux petites portes battantes',
   },
+  sliding_door: {
+    label: 'Porte coulissante',
+    shortLabel: 'Coulissante',
+    icon: 'PC',
+    description: 'Vantaux qui glissent sur un rail noir encastré, idéale pour un dressing',
+  },
   shelf: {
     label: 'Étagère',
     shortLabel: 'Étagère',
     icon: 'E',
     description: 'Ajoute une étagère fixe',
-  },
-  glass_shelf: {
-    label: 'Étagère en verre',
-    shortLabel: 'Verre',
-    icon: 'V',
-    description: 'Étagère transparente moderne',
   },
   mirror_door: {
     label: 'Porte vitrée gauche',
@@ -113,6 +121,12 @@ export const ZONE_CONTENT_META: Record<ZoneContent, ZoneContentMeta> = {
     shortLabel: 'Push Tiroir',
     icon: 'PTD',
     description: 'Tiroir sans poignée, ouverture par pression',
+  },
+  niche: {
+    label: 'Niche',
+    shortLabel: 'Niche',
+    icon: 'N',
+    description: 'Compartiment ouvert à l\'intérieur coloré',
   },
 };
 

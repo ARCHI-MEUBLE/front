@@ -158,84 +158,6 @@ async function apiRequest<T>(
 }
 
 /**
- * API Client - Authentification utilisateur
- */
-export const authApi = {
-  /**
-   * Connexion utilisateur
-   */
-  async login(email: string, password: string): Promise<{ success: boolean; user: User }> {
-    return request<{ success: boolean; user: User }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ email, password }),
-    });
-  },
-
-  /**
-   * Inscription utilisateur
-   */
-  async register(
-    email: string,
-    password: string,
-    name?: string
-  ): Promise<{ success: boolean; user: User }> {
-    return request<{ success: boolean; user: User }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify({ email, password, name }),
-    });
-  },
-
-  /**
-   * Vérifier la session utilisateur
-   */
-  async getSession(): Promise<{ user: User }> {
-    return request<{ user: User }>('/api/auth/session');
-  },
-
-  /**
-   * Déconnexion utilisateur
-   */
-  async logout(): Promise<{ success: boolean }> {
-    return request<{ success: boolean }>('/api/auth/logout', {
-      method: 'DELETE',
-    });
-  },
-
-  /**
-   * Changer le mot de passe
-   */
-  async changePassword(
-    currentPassword: string,
-    newPassword: string
-  ): Promise<{ success: boolean }> {
-    return request<{ success: boolean }>('/api/auth/password', {
-      method: 'PUT',
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-  },
-
-  /**
-   * Demande de réinitialisation de mot de passe
-   */
-  async forgotPassword(email: string): Promise<{ success: boolean; message: string }> {
-    return request<{ success: boolean; message: string }>('/api/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    });
-  },
-
-  /**
-   * Réinitialisation du mot de passe
-   */
-  async resetPassword(token: string, password: string): Promise<{ success: boolean; message: string }> {
-    return request<{ success: boolean; message: string }>('/api/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify({ token, password }),
-    });
-  },
-};
-
-/**
  * API Client - Authentification admin
  */
 export const adminAuthApi = {
@@ -287,7 +209,9 @@ export const categoriesApi = {
    */
   async getAll(onlyActive: boolean = false): Promise<Category[]> {
     const url = onlyActive ? '/api/categories?active=true' : '/api/categories';
-    const response = await request<{ categories: Category[] }>(url);
+    const response = await request<{ categories?: Category[]; error?: string }>(url);
+    // Réponse sans liste (backend en panne) : erreur plutôt que undefined, que les pages ne savent pas trier
+    if (!Array.isArray(response.categories)) throw new Error(response.error || 'Catégories indisponibles');
     return response.categories;
   },
 
@@ -362,6 +286,8 @@ export interface SampleColor {
   position: number;
   price_per_m2: number;
   unit_price: number;
+  // Prix au m² propre à cette couleur pour le calcul des meubles ; null : celui de son matériau
+  furniture_price_per_m2?: string | null;
 }
 
 export interface SampleType {
@@ -435,7 +361,7 @@ export const samplesApi = {
     });
   },
 
-  async updateColor(id: number, payload: Partial<Pick<SampleColor, 'name'|'hex'|'image_url'|'active'|'position'|'price_per_m2'|'unit_price'>>): Promise<{ success: boolean }> {
+  async updateColor(id: number, payload: Partial<Pick<SampleColor, 'name'|'hex'|'image_url'|'active'|'position'|'price_per_m2'|'unit_price'>> & { furniture_price_per_m2?: number | null }): Promise<{ success: boolean }> {
     return apiRequest('/api/admin/samples', {
       method: 'POST',
       body: JSON.stringify({ action: 'update_color', id, ...payload }),
@@ -474,7 +400,9 @@ export const modelsApi = {
    * Récupérer tous les modèles
    */
   async getAll(): Promise<FurnitureModel[]> {
-    const response = await request<{ models: FurnitureModel[] }>('/api/models');
+    const response = await request<{ models?: FurnitureModel[]; error?: string }>('/api/models');
+    // Réponse sans liste (backend en panne) : erreur plutôt que undefined
+    if (!Array.isArray(response.models)) throw new Error(response.error || 'Modèles indisponibles');
     return response.models;
   },
 
@@ -656,16 +584,49 @@ export const generateApi = {
 };
 
 /**
+ * API Client - Réalité augmentée
+ */
+export const arModelsApi = {
+  /**
+   * Dépose le GLB exporté par le configurateur (vue en réalité augmentée) et renvoie son adresse (/models/ar_….glb).
+   * Scene Viewer (Android) et le QR code de l'ordinateur ont besoin d'un fichier que le téléphone télécharge lui-même.
+   * Passe par la route Next /api/ar-model, qui relaie au backend : appeler le backend directement échoue dès que la page
+   * n'est pas ouverte sur une origine qu'il autorise (adresse réseau de l'ordinateur, téléphone).
+   */
+  async upload(glb: ArrayBuffer): Promise<string> {
+    const send = () =>
+      fetch('/api/ar-model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'model/gltf-binary' },
+        body: glb,
+      });
+    let response: Response;
+    try {
+      response = await send();
+    } catch {
+      // Coupure réseau passagère (la requête n'est pas partie) : un second essai avant d'abandonner
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await send();
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || typeof data.glb_url !== 'string') {
+      throw new ApiClientError(data.error || `Erreur HTTP ${response.status}`, response.status, data);
+    }
+    return data.glb_url;
+  },
+};
+
+/**
  * Export de l'API client complet
  */
 export const apiClient = {
-  auth: authApi,
   adminAuth: adminAuthApi,
   categories: categoriesApi,
   models: modelsApi,
   configurations: configurationsApi,
   generate: generateApi,
   samples: samplesApi,
+  arModels: arModelsApi,
 };
 
 export default apiClient;

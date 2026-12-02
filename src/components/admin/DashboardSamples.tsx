@@ -1,77 +1,139 @@
 /**
  * Composant DashboardSamples
- * Affiche la gestion des échantillons de façades directement dans le dashboard
+ * Gestion des échantillons : une seule section, une ligne par matériau,
+ * chaque ligne contenant la palette de couleurs du matériau et son prix au m².
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { apiClient, type SampleType, uploadImage } from '@/lib/apiClient';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { apiClient, type SampleColor, type SampleType, uploadImage } from '@/lib/apiClient';
+import { formatPrice } from '@/lib/format';
+import { pricingAdminApi, pricingErrorMessage, type MaterialPrice, type MaterialPrices } from '@/lib/pricingAdminApi';
+import { InlineNumberField } from '@/components/admin/pricing/InlineNumberField';
+import { formatEuro, parseInput, unitSpec, type ParseResult } from '@/components/admin/pricing/gridUnits';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Plus, Trash2, ChevronLeft, ChevronRight, ImageIcon, Hash, Loader2, X } from 'lucide-react';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
+import { AlertTriangle, Plus, Trash2, ImageIcon, Hash, Loader2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+
+// Prix d'un échantillon envoyé au client (0 = offert)
+const SAMPLE_PRICE_MAX = 1000;
+
+// Mêmes bornes et même saisie qu'un prix au m² de la grille
+const materialParam = (material: string) => ({ category: 'materials', item_type: material, param_name: 'price_per_m2', unit: 'eur_m2' });
+const M2_SPEC = unitSpec(materialParam(''));
+
+// Les noms de matière se comparent sans tenir compte de la casse (index unique LOWER(material) en base)
+const sameMaterial = (a: string, b: string) => a.trim().toLocaleLowerCase('fr') === b.trim().toLocaleLowerCase('fr');
+
+function parseSamplePrice(raw: string): ParseResult {
+  const text = raw.trim().replace(',', '.');
+  if (text === '') return { ok: false, error: 'Indiquez un prix (0 si l’échantillon est offert).' };
+  const value = Number(text);
+  if (!Number.isFinite(value)) return { ok: false, error: 'Nombre attendu, par exemple 2,50.' };
+  if (value < 0) return { ok: false, error: 'Le prix ne peut pas être négatif.' };
+  if (value > SAMPLE_PRICE_MAX) return { ok: false, error: `${formatEuro(SAMPLE_PRICE_MAX)} au maximum.` };
+  return { ok: true, value: Math.round(value * 100) / 100 };
+}
 
 export function DashboardSamples() {
   const [items, setItems] = useState<SampleType[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [prices, setPrices] = useState<MaterialPrices | null>(null);
+  const [pricesError, setPricesError] = useState<string | null>(null);
 
-  const reload = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await apiClient.samples.adminList();
-      setItems(data);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Erreur inconnue');
-    } finally {
-      setLoading(false);
+  // silent : rechargement après une modification, sans remplacer la liste par le chargement
+  const reload = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
     }
-  };
+    try {
+      setItems(await apiClient.samples.adminList());
+      setError(null);
+    } catch (e) {
+      if (silent) toast.error(e instanceof Error ? e.message : 'Liste des échantillons non rechargée');
+      else setError(e instanceof Error ? e.message : 'Erreur inconnue');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
 
-  const existingMaterials = useMemo(() => {
-    const set = new Set<string>();
-    items.forEach(item => {
-      if (item.material) set.add(item.material);
-    });
-    return Array.from(set).sort();
-  }, [items]);
+  // Prix au m² chargés à part : une panne de ce service ne cache pas les échantillons
+  const reloadPrices = useCallback(async () => {
+    try {
+      setPrices(await pricingAdminApi.materialPrices());
+      setPricesError(null);
+    } catch (err) {
+      setPricesError(pricingErrorMessage(err, 'Prix au m² indisponibles'));
+    }
+  }, []);
 
   useEffect(() => {
     reload();
-  }, []);
+    reloadPrices();
+  }, [reload, reloadPrices]);
+
+  const refresh = useCallback(() => {
+    reload(true);
+    reloadPrices();
+  }, [reload, reloadPrices]);
 
   const byMaterial = useMemo(() => {
-    console.log('[DEBUG] Grouping materials from items:', items);
     const map: Record<string, SampleType[]> = {};
     for (const t of items) {
       const key = t.material || 'Sans matériau';
-      if (!map[key]) map[key] = [];
-      map[key].push(t);
+      (map[key] ||= []).push(t);
     }
     return map;
   }, [items]);
 
+  // Couleur sélectionnée : retrouvée dans la liste pour rester à jour (et disparaître si elle est supprimée)
+  const [selectedColorId, setSelectedColorId] = useState<number | string | null>(null);
+  const selected = useMemo(() => {
+    if (selectedColorId === null) return null;
+    for (const t of items) {
+      const color = (t.colors ?? []).find((c) => c.id === selectedColorId);
+      if (color) return { color, material: t.material || 'Sans matériau' };
+    }
+    return null;
+  }, [items, selectedColorId]);
+
+  const priceFor = (material: string): MaterialPrice | undefined =>
+    prices?.materials.find((m) => sameMaterial(m.material, material));
+  const defaultPrice = prices?.defaultPricePerM2 ?? null;
+
   return (
     <div className="px-4 lg:px-6 space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h3 className="text-xl font-serif font-semibold tracking-tight">Gestion des échantillons</h3>
-          <p className="text-sm text-muted-foreground">
-            Gérez votre catalogue de matériaux et de finitions visibles dans le configurateur.
-          </p>
-        </div>
+      <div className="space-y-1">
+        <h3 className="text-xl font-semibold tracking-tight">Gestion des échantillons</h3>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          Gérez la palette de couleurs de chaque matériau visible dans les configurateurs de meubles et de façades. Le
+          prix au m² d&apos;un matériau sert au calcul du prix des meubles (structure, fond, étagères, portes, tiroirs) et
+          des façades sur mesure ; le prix d&apos;un échantillon est ce que le client paie pour le recevoir (0 = offert).
+        </p>
       </div>
 
+      {pricesError && (
+        <div className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 sm:flex-row sm:items-center sm:justify-between" role="alert">
+          <p className="flex items-center gap-2">
+            <AlertTriangle className="size-4 shrink-0" />
+            Prix au m² des matériaux indisponibles : {pricesError}
+          </p>
+          <Button variant="outline" size="sm" onClick={reloadPrices}>
+            Réessayer
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-7">
-        <div className="lg:col-span-5 space-y-8">
+        <div className="lg:col-span-5">
           {loading ? (
             <div className="flex h-[400px] items-center justify-center rounded-md border border-dashed">
               <div className="flex flex-col items-center gap-2">
@@ -85,477 +147,725 @@ export function DashboardSamples() {
                 <CardTitle className="text-destructive">Erreur</CardTitle>
                 <CardDescription>{error}</CardDescription>
               </CardHeader>
-              <CardFooter>
-                <Button variant="outline" onClick={reload}>Réessayer</Button>
-              </CardFooter>
+              <CardContent>
+                <Button variant="outline" onClick={() => reload()}>Réessayer</Button>
+              </CardContent>
             </Card>
           ) : Object.keys(byMaterial).length === 0 ? (
             <div className="flex h-[400px] items-center justify-center rounded-md border border-dashed text-center">
-              <div className="mx-auto flex max-w-[420px] flex-col items-center justify-center text-center">
+              <div className="mx-auto flex max-w-[420px] flex-col items-center justify-center">
                 <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted">
                   <Plus className="h-10 w-10" />
                 </div>
-                <h3 className="mt-4 text-lg font-semibold">Aucun échantillon</h3>
+                <h3 className="mt-4 text-lg font-semibold">Aucun matériau</h3>
                 <p className="mb-4 mt-2 text-sm text-muted-foreground">
-                  Vous n&apos;avez pas encore ajouté de types d&apos;échantillons. Commencez par en créer un à droite.
+                  Commencez par créer un matériau et sa première couleur à droite.
                 </p>
               </div>
             </div>
           ) : (
-            Object.entries(byMaterial).map(([material, list]) => (
-              <MaterialSection key={material} title={material} list={list} onChanged={reload} />
-            ))
+            <div className="space-y-4">
+              {Object.entries(byMaterial).map(([material, types]) => (
+                <TypeRow
+                  key={material}
+                  material={material}
+                  types={types}
+                  price={priceFor(material)}
+                  pricesLoaded={prices !== null}
+                  defaultPrice={defaultPrice}
+                  onChanged={refresh}
+                  onPriceSaved={reloadPrices}
+                  selectedColorId={selected?.color.id ?? null}
+                  onSelectColor={(id) => setSelectedColorId((cur) => (cur === id ? null : id))}
+                />
+              ))}
+            </div>
           )}
         </div>
 
-        <div className="lg:col-span-2">
-          <CreateTypeCard onCreated={reload} existingMaterials={existingMaterials} />
+        {/* Colonne collée à l'écran ; défile en interne si les deux cadres dépassent la hauteur visible */}
+        <div className="space-y-6 lg:sticky lg:top-4 lg:col-span-2 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto">
+          <CreateMaterialCard
+            existingMaterials={Object.keys(byMaterial)}
+            defaultPrice={defaultPrice}
+            pricesAvailable={prices !== null}
+            onCreated={refresh}
+          />
+          {selected && (
+            <ColorInfoCard
+              key={selected.color.id}
+              color={selected.color}
+              material={selected.material}
+              materialPrice={priceFor(selected.material)?.price_per_m2 ?? defaultPrice}
+              onChanged={refresh}
+              onClose={() => setSelectedColorId(null)}
+            />
+          )}
         </div>
       </div>
     </div>
   );
 }
 
-function MaterialSection({ title, list, onChanged }: { title: string; list: SampleType[]; onChanged: () => void }) {
-  const [isDeleting, setIsDeleting] = useState(false);
+/** Nouveau matériau : un nom, son prix au m² et sa première couleur (un matériau n'existe que par ses couleurs) */
+function CreateMaterialCard({
+  existingMaterials,
+  defaultPrice,
+  pricesAvailable,
+  onCreated,
+}: {
+  existingMaterials: string[];
+  defaultPrice: number | null;
+  pricesAvailable: boolean;
+  onCreated: () => void;
+}) {
+  const id = useId();
+  const [material, setMaterial] = useState('');
+  const [priceM2, setPriceM2] = useState('');
+  const [priceEdited, setPriceEdited] = useState(false);
 
-  const removeMaterial = async () => {
-    if (!confirm(`Attention : Supprimer le matériau "${title}" supprimera également les ${list.length} types et toutes leurs finitions associés. Continuer ?`)) {
+  // Prérempli avec le prix par défaut dès qu'il est connu, tant que l'admin n'y a pas touché
+  useEffect(() => {
+    if (!priceEdited && defaultPrice !== null) setPriceM2(String(defaultPrice));
+  }, [defaultPrice, priceEdited]);
+
+  const name = material.trim();
+  // Nom déjà pris : la couleur rejoint ce matériau, sous son nom exact, et son prix ne change pas
+  const existing = existingMaterials.find((m) => sameMaterial(m, name));
+  const askPrice = !existing && pricesAvailable;
+  const priceResult = parseInput(materialParam(name), priceM2);
+  const priceError = askPrice && priceEdited && !priceResult.ok ? priceResult.error : null;
+
+  const reset = () => {
+    setMaterial('');
+    setPriceEdited(false);
+    setPriceM2(defaultPrice !== null ? String(defaultPrice) : '');
+  };
+
+  return (
+    <Card className="gap-3 py-4">
+      <CardHeader>
+        <CardTitle>Nouveau matériau</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-material`}>Nom du matériau</Label>
+          <Input
+            id={`${id}-material`}
+            placeholder="Ex : Chêne massif"
+            value={material}
+            onChange={(e) => setMaterial(e.target.value)}
+          />
+          {existing && (
+            <p className="text-xs text-muted-foreground">
+              « {existing} » existe déjà : la couleur s&apos;y ajoutera, son prix au m² ne change pas.
+            </p>
+          )}
+        </div>
+
+        {name && askPrice && (
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-price`}>Prix au m²</Label>
+            <div className="relative">
+              <Input
+                id={`${id}-price`}
+                type="number"
+                inputMode="decimal"
+                min={M2_SPEC.min}
+                max={M2_SPEC.max}
+                step={M2_SPEC.step}
+                value={priceM2}
+                onChange={(e) => {
+                  setPriceM2(e.target.value);
+                  setPriceEdited(true);
+                }}
+                onBlur={() => setPriceEdited(true)}
+                aria-invalid={priceError ? true : undefined}
+                aria-describedby={`${id}-price-help`}
+                className="pr-14"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                {M2_SPEC.suffix}
+              </span>
+            </div>
+            <p id={`${id}-price-help`} className={priceError ? 'text-xs text-destructive' : 'text-[11px] text-muted-foreground'}>
+              {priceError ??
+                `Prix des panneaux de ce matériau dans le calcul des meubles et des façades${
+                  defaultPrice !== null ? ` (prix par défaut : ${formatEuro(defaultPrice)}/m²)` : ''
+                }.`}
+            </p>
+          </div>
+        )}
+
+        {name && !existing && !pricesAvailable && (
+          <p className="text-xs text-amber-700">
+            Prix au m² indisponibles pour le moment : le matériau sera compté au prix par défaut, réglez son prix plus
+            tard sur sa carte.
+          </p>
+        )}
+
+        {name && (
+          <>
+            <Separator />
+            <AddColorForm
+              material={existing ?? name}
+              existing={[]}
+              validate={() => (askPrice && !priceResult.ok ? `Prix au m² : ${priceResult.error}` : null)}
+              onAdded={async () => {
+                if (askPrice && priceResult.ok) {
+                  try {
+                    await pricingAdminApi.setMaterialPrice(name, priceResult.value);
+                  } catch (err) {
+                    toast.error(
+                      `Matériau créé, mais son prix au m² n'est pas enregistré : ${pricingErrorMessage(err, 'erreur inconnue')}. Réglez-le sur sa carte.`
+                    );
+                  }
+                }
+                toast.success(existing ? `Couleur ajoutée à « ${existing} »` : `Matériau « ${name} » créé`);
+                reset();
+                onCreated();
+              }}
+            />
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Info couleur : nom, code HEX ou image, et aperçu du rendu sur un meuble */
+function ColorInfoCard({
+  color,
+  material,
+  materialPrice,
+  onChanged,
+  onClose,
+}: {
+  color: SampleColor;
+  material: string;
+  materialPrice: number | null;
+  onChanged: () => void;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const unitPriceValue = Number(color.unit_price ?? 0);
+  const ownColourPrice = color.furniture_price_per_m2 == null ? null : Number(color.furniture_price_per_m2);
+  const [unitPrice, setUnitPrice] = useState(String(unitPriceValue));
+  const [colourPrice, setColourPrice] = useState(ownColourPrice === null ? '' : String(ownColourPrice));
+  const [error, setError] = useState<string | null>(null);
+  const [colourError, setColourError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Les deux prix partent dans la même requête : ils sont enregistrés ensemble ou pas du tout
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const result = parseSamplePrice(unitPrice);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    const colourResult = colourPrice.trim() === '' ? null : parseInput(materialParam(color.name), colourPrice);
+    if (colourResult && !colourResult.ok) {
+      setColourError(colourResult.error);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await apiClient.samples.updateColor(color.id, {
+        unit_price: result.value,
+        furniture_price_per_m2: colourResult ? colourResult.value : null,
+      });
+      toast.success(`Prix de « ${color.name} » enregistrés`);
+      onChanged();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Erreur lors de la mise à jour');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const surface: React.CSSProperties = color.image_url
+    ? { backgroundImage: `url(${JSON.stringify(color.image_url)})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+    : { backgroundColor: color.hex || '#EEE' };
+
+  return (
+    <Card className="gap-3 py-4">
+      <CardHeader className="flex flex-row items-start justify-between space-y-0">
+        <div className="min-w-0">
+          <CardTitle className="truncate">Info couleur</CardTitle>
+          <CardDescription className="truncate uppercase">{material}</CardDescription>
+        </div>
+        <Button variant="ghost" size="icon" className="-mr-2 -mt-2 h-8 w-8" onClick={onClose} aria-label="Fermer l'info couleur">
+          <X className="h-4 w-4" />
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div>
+          <p className="text-[10px] font-bold uppercase text-muted-foreground">Nom</p>
+          <p className="break-words text-sm font-medium">{color.name}</p>
+        </div>
+
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-[10px] font-bold uppercase text-muted-foreground">{color.image_url ? 'Image' : 'Code HEX'}</p>
+            {color.image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le backend
+              <img src={color.image_url} alt={color.name} className="h-16 w-16 rounded-md border object-cover" />
+            ) : (
+              <p className="font-mono text-sm">{(color.hex || '—').toUpperCase()}</p>
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-[10px] font-bold uppercase text-muted-foreground">Rendu</p>
+            {/* Petit meuble à deux portes habillé de la couleur */}
+            <div className="relative h-16 w-16 overflow-hidden rounded-md border bg-muted p-2">
+              <div className="grid h-full w-full grid-cols-2 gap-px rounded-sm bg-black/30 p-px shadow-md">
+                {[0, 1].map((i) => (
+                  <div key={i} className="relative" style={surface}>
+                    <div className="absolute inset-0 bg-gradient-to-br from-white/25 to-black/20" />
+                    <div className={`absolute top-1/2 h-4 w-0.5 -translate-y-1/2 rounded bg-black/40 ${i === 0 ? 'right-1' : 'left-1'}`} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <Separator />
+
+        <form onSubmit={save} className="space-y-2" noValidate>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-unit-price`} className="text-[10px] font-bold uppercase text-muted-foreground">
+              Prix de l&apos;échantillon
+            </Label>
+            <div className="relative max-w-[12rem]">
+              <Input
+                id={`${id}-unit-price`}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={SAMPLE_PRICE_MAX}
+                step={0.01}
+                value={unitPrice}
+                onChange={(e) => {
+                  setUnitPrice(e.target.value);
+                  setError(null);
+                }}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={`${id}-unit-help`}
+                className="pr-7"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
+            </div>
+            <p id={`${id}-unit-help`} className={error ? 'text-xs text-destructive' : 'text-[11px] text-muted-foreground'} role={error ? 'alert' : undefined}>
+              {error ?? 'Ce que le client paie pour recevoir l’échantillon (0 = offert).'}
+            </p>
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-colour-price`} className="text-[10px] font-bold uppercase text-muted-foreground">
+              Prix au m² de cette couleur
+            </Label>
+            <div className="relative max-w-[12rem]">
+              <Input
+                id={`${id}-colour-price`}
+                type="number"
+                inputMode="decimal"
+                min={M2_SPEC.min}
+                max={M2_SPEC.max}
+                step={M2_SPEC.step}
+                value={colourPrice}
+                placeholder={materialPrice !== null ? String(materialPrice) : undefined}
+                onChange={(e) => {
+                  setColourPrice(e.target.value);
+                  setColourError(null);
+                }}
+                aria-invalid={colourError ? true : undefined}
+                aria-describedby={`${id}-colour-help`}
+                className="pr-14"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                {M2_SPEC.suffix}
+              </span>
+            </div>
+            <p id={`${id}-colour-help`} className={colourError ? 'text-xs text-destructive' : 'text-[11px] text-muted-foreground'}>
+              {colourError ??
+                `Meubles et façades. Laissez vide pour appliquer le prix du matériau${materialPrice !== null ? ` (${formatEuro(materialPrice)}/m²)` : ''}.`}
+            </p>
+          </div>
+
+          {saveError && (
+            <p className="text-xs text-destructive" role="alert">
+              {saveError}
+            </p>
+          )}
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+            Enregistrer les prix
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Ajoute une couleur à un matériau : crée un type portant le nom de la couleur, puis la variante */
+function AddColorForm({
+  material,
+  existing,
+  validate,
+  onAdded,
+}: {
+  material: string;
+  existing: SampleColor[];
+  // Contrôle supplémentaire du parent avant l'envoi (message d'erreur, ou null)
+  validate?: () => string | null;
+  onAdded: () => void | Promise<void>;
+}) {
+  const id = useId();
+  const [name, setName] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<'image' | 'hex'>('image');
+  const [hex, setHex] = useState('');
+  const [unitPrice, setUnitPrice] = useState('0');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const unitPriceResult = parseSamplePrice(unitPrice);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const colorName = name.trim();
+    if (!colorName || (mode === 'image' ? !file : !hex.trim())) return;
+
+    const parentError = validate?.() ?? null;
+    if (parentError) {
+      setError(parentError);
+      return;
+    }
+    if (!unitPriceResult.ok) {
+      setError(`Prix de l'échantillon : ${unitPriceResult.error}`);
       return;
     }
 
+    const normalizedHex = `#${hex.trim().replace(/^#/, '')}`.toUpperCase();
+    if (mode === 'hex' && existing.some((c) => c.hex?.toUpperCase() === normalizedHex)) {
+      setError('Cette couleur existe déjà pour ce matériau');
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    let typeId: number | null = null;
+    try {
+      const visual = mode === 'image' ? { image_url: await uploadImage(file as File) } : { hex: normalizedHex };
+      const created = await apiClient.samples.createType({ name: colorName, material });
+      typeId = Number(created.id);
+      await apiClient.samples.createColor({
+        type_id: typeId,
+        name: colorName,
+        ...visual,
+        unit_price: unitPriceResult.value,
+      });
+      setName('');
+      setFile(null);
+      setHex('');
+      setUnitPrice('0');
+      await onAdded();
+    } catch (err) {
+      // Évite de laisser un type vide si la création de la couleur a échoué
+      if (typeId !== null) await apiClient.samples.deleteType(typeId).catch(() => {});
+      setError(err instanceof Error ? err.message : "Erreur lors de l'ajout");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3" noValidate>
+      <p className="text-[10px] font-bold uppercase text-muted-foreground">Nouvelle couleur</p>
+      <Label htmlFor={`${id}-name`} className="sr-only">
+        Nom de la couleur
+      </Label>
+      <Input
+        id={`${id}-name`}
+        placeholder="Nom (Ex : Chêne Halifax)"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className="h-8 text-xs"
+      />
+      <Tabs value={mode} onValueChange={(val) => setMode(val as 'image' | 'hex')} className="w-full">
+        <AdminTabsList className="grid grid-cols-2">
+          <AdminTabsTrigger value="image" size="compact" icon={<ImageIcon />}>
+            Image
+          </AdminTabsTrigger>
+          <AdminTabsTrigger value="hex" size="compact" icon={<Hash />}>
+            HEX
+          </AdminTabsTrigger>
+        </AdminTabsList>
+
+        <TabsContent value="image" className="pt-2">
+          <Input
+            type="file"
+            className="text-xs"
+            aria-label="Image de la couleur"
+            onChange={(e) => setFile(e.target.files?.[0] || null)}
+            accept="image/*"
+          />
+        </TabsContent>
+
+        <TabsContent value="hex" className="pt-2">
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="#FFFFFF"
+              aria-label="Code hexadécimal de la couleur"
+              value={hex}
+              onChange={(e) => setHex(e.target.value)}
+              className="h-8 text-xs font-mono"
+            />
+            <div
+              className="h-8 w-8 shrink-0 rounded border"
+              style={{ backgroundColor: hex.startsWith('#') ? hex : `#${hex || 'FFF'}` }}
+            />
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-unit-price`} className="text-[11px]">
+          Prix de l&apos;échantillon
+        </Label>
+        <div className="relative max-w-[10rem]">
+          <Input
+            id={`${id}-unit-price`}
+            className="h-8 pr-7 text-xs"
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={SAMPLE_PRICE_MAX}
+            step={0.01}
+            value={unitPrice}
+            onChange={(e) => setUnitPrice(e.target.value)}
+            aria-invalid={!unitPriceResult.ok ? true : undefined}
+          />
+          <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">€</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground">0 = échantillon offert.</p>
+      </div>
+
+      {error && (
+        <p className="text-xs text-destructive" role="alert">
+          {error}
+        </p>
+      )}
+
+      <Button size="sm" className="w-full h-8 text-xs" disabled={saving || !name.trim() || (mode === 'image' ? !file : !hex.trim())}>
+        {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="mr-2 h-3 w-3" />}
+        {saving ? 'Ajout...' : 'Ajouter la couleur'}
+      </Button>
+    </form>
+  );
+}
+
+/** Un matériau, son prix au m² et sa palette (toutes les couleurs de tous ses types) */
+function TypeRow({
+  material,
+  types,
+  price,
+  pricesLoaded,
+  defaultPrice,
+  onChanged,
+  onPriceSaved,
+  selectedColorId,
+  onSelectColor,
+}: {
+  selectedColorId: number | string | null;
+  
+  onSelectColor: (id: number | string) => void;
+  material: string;
+  types: SampleType[];
+  price: MaterialPrice | undefined;
+  pricesLoaded: boolean;
+  defaultPrice: number | null;
+  onChanged: () => void;
+  onPriceSaved: () => void;
+}) {
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const palette = useMemo(
+    () => types.flatMap((t) => (t.colors ?? []).map((color) => ({ color, type: t }))),
+    [types],
+  );
+  const pricePerM2 = price?.price_per_m2 ?? null;
+  // Types sans matériau (regroupés sous « Sans matériau ») : pas de prix au m² à leur donner
+  const hasMaterialName = types.some((t) => t.material);
+
+  const savePrice = async (value: number) => {
+    await pricingAdminApi.setMaterialPrice(price?.material ?? material, value);
+    toast.success(`Prix au m² de « ${material} » : ${formatEuro(value)}/m²`);
+    onPriceSaved();
+  };
+
+  const removeMaterial = async () => {
+    if (!confirm(`Attention : supprimer le matériau "${material}" supprimera ses ${palette.length} couleurs. Continuer ?`)) return;
     setIsDeleting(true);
     try {
-      // On supprime chaque type de ce matériau un par un via l'API existante
-      // Le backend supprimera les couleurs par cascade
-      for (const type of list) {
-        await apiClient.samples.deleteType(type.id);
-      }
+      // Le backend supprime les couleurs par cascade
+      for (const t of types) await apiClient.samples.deleteType(t.id);
+      // Plus aucune couleur : son prix au m² ne sert plus (sans gravité s'il reste)
+      if (price) await pricingAdminApi.deleteMaterialPrice(price.material).catch(() => {});
+      toast.success(`Matériau « ${material} » supprimé`);
       onChanged();
     } catch (e) {
       console.error(e);
-      alert('Erreur lors de la suppression du matériau');
+      toast.error('Erreur lors de la suppression du matériau');
     } finally {
       setIsDeleting(false);
     }
   };
 
+  const removeColor = async (color: SampleColor, type: SampleType) => {
+    if (!confirm('Supprimer cette couleur ?')) return;
+    try {
+      await apiClient.samples.deleteColor(color.id);
+      // Le type porte le nom de la couleur : on le retire s'il se retrouve vide
+      if ((type.colors ?? []).length <= 1) await apiClient.samples.deleteType(type.id);
+      onChanged();
+    } catch (e) {
+      console.error(e);
+      toast.error('Erreur lors de la suppression');
+    }
+  };
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between px-2">
-        <div className="flex items-center gap-3">
-          <h3 className="text-xl font-serif font-semibold tracking-tight uppercase text-muted-foreground">{title}</h3>
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-8 w-8 text-muted-foreground hover:text-destructive" 
+    <Card>
+      <CardHeader className="space-y-3 pb-3">
+        <div className="flex flex-row items-center justify-between">
+          <div className="flex items-center gap-3">
+            <CardTitle className="text-lg uppercase">{material}</CardTitle>
+            <Badge variant="outline">{palette.length} couleurs</Badge>
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground hover:text-destructive"
             onClick={removeMaterial}
             disabled={isDeleting}
-            title={`Supprimer tout le matériau ${title}`}
+            title={`Supprimer le matériau ${material}`}
+            aria-label={`Supprimer le matériau ${material}`}
           >
             {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
           </Button>
         </div>
-        <Badge variant="outline">{list.length} modèles</Badge>
-      </div>
-      <ScrollArea className="w-full whitespace-nowrap rounded-md border">
-        <div className="flex w-max space-x-4 p-4">
-          {list.map((t) => (
-            <div key={t.id} className="w-[350px] shrink-0">
-              <TypeRow type={t} onChanged={onChanged} />
-            </div>
-          ))}
-        </div>
-        <ScrollBar orientation="horizontal" />
-      </ScrollArea>
-    </div>
-  );
-}
 
-function CreateTypeCard({ onCreated, existingMaterials }: { onCreated: () => void; existingMaterials: string[] }) {
-  const [name, setName] = useState('');
-  const [material, setMaterial] = useState('');
-  const [customMaterial, setCustomMaterial] = useState('');
-  const [isCustom, setIsCustom] = useState(false);
-  const [description, setDescription] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  // Gestion intelligente du mode initial et des changements de liste
-  useEffect(() => {
-    if (existingMaterials.length === 0) {
-      if (!isCustom) setIsCustom(true);
-    } else if (!isCustom && !material && existingMaterials.length > 0) {
-      // On ne met plus de valeur par défaut automatique pour forcer le choix
-      // setMaterial(existingMaterials[0]); 
-    }
-  }, [existingMaterials, isCustom, material]);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    // Détermination stricte du matériau
-    const finalMaterial = isCustom ? customMaterial.trim() : material;
-    
-    console.log('[DEBUG] Form submission:', { 
-      name, 
-      finalMaterial, 
-      isCustom, 
-      customMaterial, 
-      material 
-    });
-
-    if (!name.trim()) {
-      alert('Veuillez donner un nom au modèle.');
-      return;
-    }
-    
-    if (!finalMaterial || finalMaterial === 'NEW') {
-      alert('Veuillez spécifier un matériau.');
-      return;
-    }
-    
-    setSaving(true);
-    try {
-      const res = await apiClient.samples.createType({ 
-        name: name.trim(), 
-        material: finalMaterial, 
-        description: description.trim()
-      });
-      
-      console.log('[DEBUG] Creation success:', res);
-
-      // Réinitialisation complète
-      setName(''); 
-      setDescription(''); 
-      setCustomMaterial('');
-      
-      if (isCustom) {
-        setIsCustom(false);
-      }
-      setMaterial(finalMaterial); // On sélectionne celui qu'on vient de créer
-      
-      onCreated();
-    } catch (err) {
-      console.error('[DEBUG] Creation error:', err);
-      alert('Erreur lors de la création');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Card className="sticky top-4">
-      <CardHeader>
-        <CardTitle>Nouveau type</CardTitle>
-        <CardDescription>
-          Créez une nouvelle catégorie de finitions.
-        </CardDescription>
-      </CardHeader>
-      <form onSubmit={submit}>
-        <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="type-name">Nom commercial</Label>
-            <Input 
-              id="type-name" 
-              placeholder="Ex: Chêne Halifax" 
-              value={name} 
-              onChange={(e) => setName(e.target.value)} 
-              required 
+        {pricesLoaded && hasMaterialName && (
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+            <span className="pt-1.5 text-sm text-muted-foreground">Prix au m²</span>
+            <InlineNumberField
+              label={`Prix au m² de ${material}`}
+              initial={pricePerM2 === null ? '' : String(pricePerM2)}
+              placeholder={defaultPrice !== null ? String(defaultPrice) : undefined}
+              suffix={M2_SPEC.suffix}
+              min={M2_SPEC.min}
+              max={M2_SPEC.max}
+              step={M2_SPEC.step}
+              parse={(raw) => parseInput(materialParam(material), raw)}
+              onSave={savePrice}
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="type-material">Matériau de base</Label>
-            {existingMaterials.length > 0 && !isCustom ? (
-              <Select 
-                key={`select-${existingMaterials.join('-')}`} // Clé pour forcer le rafraîchissement
-                value={material} 
-                onValueChange={(val) => {
-                  if (val === 'NEW') {
-                    setIsCustom(true);
-                  } else {
-                    setMaterial(val);
-                  }
-                }}
-              >
-                <SelectTrigger id="type-material">
-                  <SelectValue placeholder="Sélectionner un matériau" />
-                </SelectTrigger>
-                <SelectContent>
-                  {existingMaterials.map(m => (
-                    <SelectItem key={m} value={m}>{m}</SelectItem>
-                  ))}
-                  <Separator className="my-2" />
-                  <SelectItem value="NEW" className="text-amber-600 font-medium">+ Autre matériau</SelectItem>
-                </SelectContent>
-              </Select>
-            ) : (
-              <div className="flex gap-2">
-                <Input 
-                  autoFocus 
-                  placeholder="Nom du nouveau matériau" 
-                  value={customMaterial} 
-                  onChange={(e) => setCustomMaterial(e.target.value)} 
-                />
-                {existingMaterials.length > 0 && (
-                  <Button type="button" variant="ghost" size="icon" onClick={() => setIsCustom(false)}>
-                    <X className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
+            {pricePerM2 === null && (
+              <p className="flex items-center gap-1 pt-1.5 text-xs text-amber-700">
+                <AlertTriangle className="size-3 shrink-0" />
+                Sans prix propre : compté au prix par défaut
+                {defaultPrice !== null ? ` (${formatEuro(defaultPrice)}/m²)` : ''}.
+              </p>
             )}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="type-desc">Description (optionnel)</Label>
-            <Textarea 
-              id="type-desc" 
-              rows={3} 
-              placeholder="Détails sur la texture, l'entretien..." 
-              value={description} 
-              onChange={(e) => setDescription(e.target.value)} 
-            />
-          </div>
-        </CardContent>
-        <CardFooter>
-          <Button className="w-full" disabled={saving || !name}>
-            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {saving ? 'Création...' : 'Créer le type'}
-          </Button>
-        </CardFooter>
-      </form>
-    </Card>
-  );
-}
-
-function TypeRow({ type, onChanged }: { type: SampleType; onChanged: () => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [mode, setMode] = useState<'image'|'hex'>('image');
-  const [hex, setHex] = useState<string>('');
-  const [saving, setSaving] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [newColorPriceM2, setNewColorPriceM2] = useState('0');
-  const [newColorUnitPrice, setNewColorUnitPrice] = useState('0');
-
-  const addColor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (mode === 'image' && !file) return;
-    if (mode === 'hex' && !hex) return;
-
-    setSaving(true);
-    try {
-      const derivedName = (type.name || 'Couleur').trim();
-      if (mode === 'image') {
-        const image_url = await uploadImage(file as File);
-        await apiClient.samples.createColor({ 
-          type_id: type.id, 
-          name: derivedName, 
-          image_url,
-          price_per_m2: parseFloat(newColorPriceM2) || 0,
-          unit_price: parseFloat(newColorUnitPrice) || 0
-        });
-        setFile(null);
-      } else {
-        const normalized = hex.trim().startsWith('#') ? hex.trim() : `#${hex.trim()}`;
-        await apiClient.samples.createColor({ 
-          type_id: type.id, 
-          name: derivedName, 
-          hex: normalized,
-          price_per_m2: parseFloat(newColorPriceM2) || 0,
-          unit_price: parseFloat(newColorUnitPrice) || 0
-        });
-        setHex('');
-      }
-      setNewColorPriceM2('0');
-      setNewColorUnitPrice('0');
-      onChanged();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const removeType = async () => {
-    if (!confirm(`Supprimer le type "${type.name}" ?`)) return;
-    setRemoving(true);
-    try {
-      await apiClient.samples.deleteType(type.id);
-      onChanged();
-    } finally {
-      setRemoving(false);
-    }
-  };
-
-  return (
-    <Card className="h-full overflow-hidden flex flex-col">
-      <CardHeader className="pb-3 flex flex-row items-start justify-between space-y-0">
-        <div>
-          <CardTitle className="text-lg">{type.name}</CardTitle>
-          <CardDescription className="font-medium text-amber-600">{type.material}</CardDescription>
-        </div>
-        <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-destructive" onClick={removeType} disabled={removing}>
-          <Trash2 className="h-4 w-4" />
-        </Button>
+        )}
       </CardHeader>
-      
-      <CardContent className="pb-4 flex-1">
-        {type.description && <p className="mb-4 text-sm text-muted-foreground line-clamp-2">{type.description}</p>}
-        
-        <div className="space-y-4">
+
+      <CardContent className="space-y-4">
+        {palette.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Aucune couleur pour ce matériau.</p>
+        ) : (
           <div className="flex flex-wrap gap-3">
-            {type.colors?.map((c) => (
-              <VariantCard key={c.id} variant={c} onChanged={onChanged} />
+            {palette.map(({ color, type }) => (
+              <VariantCard
+                key={color.id}
+                variant={color}
+                selected={color.id === selectedColorId}
+                onSelect={() => onSelectColor(color.id)}
+                onDelete={() => removeColor(color, type)}
+              />
             ))}
           </div>
+        )}
 
-          <Separator />
+        <Separator />
 
-          <form onSubmit={addColor} className="space-y-3 pt-1">
-            <p className="text-[10px] font-bold uppercase text-muted-foreground">Nouvelle variante</p>
-            <Tabs value={mode} onValueChange={(val) => setMode(val as any)} className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="image" className="text-xs">
-                  <ImageIcon className="mr-2 h-3 w-3" /> Image
-                </TabsTrigger>
-                <TabsTrigger value="hex" className="text-xs">
-                  <Hash className="mr-2 h-3 w-3" /> HEX
-                </TabsTrigger>
-              </TabsList>
-              
-              <TabsContent value="image" className="space-y-3 pt-2">
-                <div className="flex items-center gap-2">
-                  <Input 
-                    type="file" 
-                    className="text-xs" 
-                    onChange={(e) => setFile(e.target.files?.[0] || null)}
-                    accept="image/*"
-                  />
-                </div>
-              </TabsContent>
-              
-              <TabsContent value="hex" className="space-y-3 pt-2">
-                <div className="flex items-center gap-2">
-                  <Input 
-                    placeholder="#FFFFFF" 
-                    value={hex} 
-                    onChange={(e) => setHex(e.target.value)}
-                    className="h-8 text-xs font-mono"
-                  />
-                  <div 
-                    className="h-8 w-8 shrink-0 rounded border" 
-                    style={{ backgroundColor: hex.startsWith('#') ? hex : `#${hex || 'FFF'}` }} 
-                  />
-                </div>
-              </TabsContent>
-            </Tabs>
-            
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <Label className="text-[10px]">Prix m²</Label>
-                <Input 
-                  className="h-7 text-xs px-2" 
-                  type="number" 
-                  value={newColorPriceM2} 
-                  onChange={e => setNewColorPriceM2(e.target.value)} 
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px]">Prix Echant.</Label>
-                <Input 
-                  className="h-7 text-xs px-2" 
-                  type="number" 
-                  value={newColorUnitPrice} 
-                  onChange={e => setNewColorUnitPrice(e.target.value)} 
-                />
-              </div>
-            </div>
-
-            <Button size="sm" className="w-full h-8 text-xs" disabled={saving || (mode === 'image' ? !file : !hex)}>
-              {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="mr-2 h-3 w-3" />}
-              {saving ? 'Ajout...' : 'Ajouter la variante'}
-            </Button>
-          </form>
+        <div className="max-w-sm">
+          <AddColorForm material={material} existing={palette.map((p) => p.color)} onAdded={onChanged} />
         </div>
       </CardContent>
     </Card>
   );
 }
 
-import { type SampleColor } from '@/lib/apiClient';
-
-function VariantCard({ variant, onChanged }: { variant: SampleColor, onChanged: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [priceM2, setPriceM2] = useState((variant.price_per_m2 ?? 0).toString());
-  const [unitPrice, setUnitPrice] = useState((variant.unit_price ?? 0).toString());
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      await apiClient.samples.updateColor(variant.id, {
-        price_per_m2: parseFloat(priceM2) || 0,
-        unit_price: parseFloat(unitPrice) || 0
-      });
-      setEditing(false);
-      onChanged();
-    } catch (e) {
-      alert("Erreur lors de la mise à jour");
-    } finally {
-      setSaving(false);
-    }
-  };
+function VariantCard({
+  variant,
+  selected,
+  onSelect,
+  onDelete,
+}: {
+  variant: SampleColor;
+  selected: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  const unitPriceValue = Number(variant.unit_price ?? 0);
+  const ownColourPrice = variant.furniture_price_per_m2 == null ? null : Number(variant.furniture_price_per_m2);
 
   return (
-    <div className="group relative">
-      <div className="h-14 w-14 overflow-hidden rounded-lg border bg-muted shadow-sm transition-transform group-hover:scale-105">
+    <div className="group relative" title={variant.name}>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`Voir les infos de la couleur ${variant.name}`}
+        className={`block h-14 w-14 overflow-hidden rounded-lg border bg-muted shadow-sm transition-transform [.group:hover_&]:scale-105 ${selected ? 'ring-2 ring-primary ring-offset-2' : ''}`}
+      >
         {variant.image_url ? (
-          <img src={variant.image_url} alt={variant.name} className="h-full w-full object-cover" />
+          // eslint-disable-next-line @next/next/no-img-element -- vignette servie par le backend
+          <img src={variant.image_url} alt="" className="h-full w-full object-cover" />
         ) : (
           <div className="h-full w-full" style={{ backgroundColor: variant.hex || '#EEE' }} />
         )}
-      </div>
+      </button>
 
       {/* Boutons d'action rapides */}
-      <div className="absolute -right-1 -top-1 hidden gap-1 group-hover:flex">
-         <button
-          onClick={() => setEditing(true)}
-          className="h-5 w-5 flex items-center justify-center rounded-full bg-amber-500 text-white shadow-sm"
-          title="Modifier les prix"
-        >
-          <Hash className="h-3 w-3" />
-        </button>
+      {/* Variantes arbitraires plutôt que group-hover: Tailwind v4 réserve ce dernier à @media (hover: hover), jamais vrai sur certains écrans tactiles */}
+      <div className="absolute -right-1 -top-1 z-10 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 [.group:hover_&]:opacity-100">
         <button
-          onClick={async () => { if(confirm("Supprimer cette variante ?")) { await apiClient.samples.deleteColor(variant.id); onChanged(); } }}
+          type="button"
+          onClick={onDelete}
           className="h-5 w-5 flex items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm"
+          title="Supprimer"
+          aria-label={`Supprimer la couleur ${variant.name}`}
         >
           <X className="h-3 w-3" />
         </button>
       </div>
-      
-      <div className="mt-1 max-w-[56px] truncate text-[9px] font-bold text-center uppercase text-zinc-600">
-        {variant.unit_price > 0 ? `${variant.unit_price}€` : 'OFFERT'}
-      </div>
 
-      <Dialog open={editing} onOpenChange={setEditing}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>Modifier les prix : {variant.name}</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="priceM2" className="text-right text-xs">Prix m² (€)</Label>
-              <Input id="priceM2" type="number" value={priceM2} onChange={e => setPriceM2(e.target.value)} className="col-span-3 h-8" />
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="unitPrice" className="text-right text-xs">Prix Unit. (€)</Label>
-              <Input id="unitPrice" type="number" value={unitPrice} onChange={e => setUnitPrice(e.target.value)} className="col-span-3 h-8" />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button size="sm" onClick={save} disabled={saving}>
-              {saving ? <Loader2 className="h-3 w-3 animate-spin mr-2" /> : null}
-              Enregistrer
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <div className="mt-1 max-w-[56px] truncate text-[9px] font-bold text-center uppercase text-zinc-600">
+        {unitPriceValue > 0 ? formatPrice(unitPriceValue) : 'OFFERT'}
+      </div>
+      {ownColourPrice !== null && (
+        <div className="max-w-[56px] truncate text-center text-[9px] font-semibold text-amber-700" title="Prix au m² propre à cette couleur">
+          {ownColourPrice} €/m²
+        </div>
+      )}
     </div>
   );
 }

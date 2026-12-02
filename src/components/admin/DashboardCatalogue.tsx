@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import toast from 'react-hot-toast';
+import { formatPrice } from '@/lib/format';
 import {
   IconPackage,
   IconPlus,
@@ -362,7 +363,7 @@ export function DashboardCatalogue() {
     <div className="px-4 lg:px-6 space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="text-xl font-serif font-semibold tracking-tight text-[#1A1917]">Articles & Accessoires</h3>
+          <h3 className="text-xl font-semibold tracking-tight text-[#1A1917]">Articles & Accessoires</h3>
           <p className="text-sm text-muted-foreground">Gérez les articles, portes et accessoires disponibles à la vente</p>
         </div>
         <Button onClick={() => { resetForm(); setIsDialogOpen(true); }} className="flex-1 sm:flex-none">
@@ -407,7 +408,7 @@ export function DashboardCatalogue() {
                   <CardTitle className="text-base line-clamp-1">{item.name}</CardTitle>
                 </div>
                 <div className="text-right">
-                  <p className="text-lg font-bold text-primary">{item.unit_price}€</p>
+                  <p className="text-lg font-bold text-primary">{formatPrice(item.unit_price)}</p>
                   <p className="text-[10px] text-muted-foreground">par {item.unit}</p>
                 </div>
               </div>
