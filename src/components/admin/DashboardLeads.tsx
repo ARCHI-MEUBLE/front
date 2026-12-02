@@ -1,22 +1,26 @@
 "use client"
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { QuoteRequestsPanel } from '@/components/admin/leads/QuoteRequestsPanel';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
+import { RequestsBoard } from '@/components/admin/requests/RequestsBoard';
 import { ContactRequestsPanel } from '@/components/admin/leads/ContactRequestsPanel';
+import { FileText, Mail } from 'lucide-react';
 
-export function DashboardLeads() {
+// Demandes de devis (configurateur et formulaire), traitées jusqu'à la commande : devis, messages, refus ;
+// et messages du formulaire de contact
+export function DashboardLeads({ initialRequestId = null }: { initialRequestId?: number | null }) {
   return (
-    <Tabs defaultValue="quotes" className="w-full">
-      <TabsList className="grid w-full grid-cols-2 gap-2 mb-6 bg-muted/50 p-2">
-        <TabsTrigger value="quotes" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground font-medium">
+    <Tabs defaultValue="quotes" className="w-full px-4 lg:px-6">
+      <AdminTabsList className="mb-6 grid grid-cols-1 sm:grid-cols-2">
+        <AdminTabsTrigger value="quotes" size="section" icon={<FileText />} hint="Configurateur et formulaire de devis">
           Demandes de devis
-        </TabsTrigger>
-        <TabsTrigger value="contact" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground font-medium">
+        </AdminTabsTrigger>
+        <AdminTabsTrigger value="contact" size="section" icon={<Mail />} hint="Formulaire de contact du site">
           Messages de contact
-        </TabsTrigger>
-      </TabsList>
+        </AdminTabsTrigger>
+      </AdminTabsList>
       <TabsContent value="quotes">
-        <QuoteRequestsPanel />
+        <RequestsBoard initialRequestId={initialRequestId} />
       </TabsContent>
       <TabsContent value="contact">
         <ContactRequestsPanel />

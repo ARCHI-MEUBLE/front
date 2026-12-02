@@ -1,15 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Rows3, Columns3, Archive, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
+import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
-import { getChildRatios } from '@/lib/configurator/zoneStats';
+import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
 import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
+import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
-// propre sélecteur à l'étape Finitions, voir HandleSelector)
+// propre sélecteur à l'étape Poignées, voir HandleSelector)
 export type ZoneControlSection = 'division' | 'facades' | 'storage' | 'accessories';
 
 export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'storage', 'accessories', 'division'];
@@ -32,6 +33,8 @@ interface ZoneControlsProps {
   onSelectParent?: () => void;
   onToggleLight?: (zoneId: string) => void;
   onToggleCableHole?: (zoneId: string) => void;
+  // Garder la planche entre deux tiroirs empilés (id de la division horizontale)
+  onToggleKeepDividers?: (zoneId: string) => void;
   onToggleDressing?: (zoneId: string) => void;
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
@@ -67,6 +70,10 @@ export function SelectedZoneDimensions({
   const stepMm = 10;
   const [widthInput, setWidthInput] = useState(widthMm.toString());
   const [heightInput, setHeightInput] = useState(heightMm.toString());
+
+  // Le plan 2D éclaire la cote réglée dans la case sélectionnée : au survol du champ ou pendant la saisie
+  useEffect(() => () => setActiveDimension(null), []);
+  const dimensionFocus = (axis: 'width' | 'height') => dimensionFieldHandlers({ scope: 'zone', axis });
 
   // Sync inputs when props change
   useEffect(() => {
@@ -133,7 +140,7 @@ export function SelectedZoneDimensions({
         </>
       )}
       {/* Largeur */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2" {...dimensionFocus('width')}>
         <Columns3 className="h-4 w-4 text-black/65" />
         <span className="text-sm text-black/65">Largeur:</span>
         {canAdjustWidth && onSetWidth ? (
@@ -176,7 +183,7 @@ export function SelectedZoneDimensions({
       <div className="h-6 w-px bg-black/10" />
 
       {/* Hauteur */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2" {...dimensionFocus('height')}>
         <Rows3 className="h-4 w-4 text-black/65" />
         <span className="text-sm text-black/65">Hauteur:</span>
         {canAdjustHeight && onSetHeight ? (
@@ -478,6 +485,7 @@ const DOOR_OPTIONS = [
   { id: 'door' as ZoneContent, icon: DoorClosed, label: 'Porte gauche', desc: 'Une seule porte' },
   { id: 'door_right' as ZoneContent, icon: DoorClosed, label: 'Porte droite', desc: 'Une seule porte' },
   { id: 'door_double' as ZoneContent, icon: DoorClosed, label: 'Double porte', desc: 'Deux portes' },
+  { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' },
   { id: 'push_door' as ZoneContent, icon: Hand, label: 'Porte Push', desc: 'Sans poignée', needsSideChoice: true, dialogType: 'push' as const },
 ];
 
@@ -493,6 +501,7 @@ export default function ZoneControls({
   onSelectParent,
   onToggleLight,
   onToggleCableHole,
+  onToggleKeepDividers,
   onToggleDressing,
   onApplyNoBack,
   onGroupZones,
@@ -542,6 +551,24 @@ export default function ZoneControls({
   const cmLabel = (mm: number) => `${Math.round(mm / 10)} cm`;
   const railReason = knownSize ? hangingRailAvailability(zoneWidth, zoneHeight, depth).reason : undefined;
   const currentFacade = isLeaf ? (selectedZone.content ?? 'empty') : (selectedZone.doorContent ?? 'empty');
+  // Division horizontale où deux tiroirs se touchent : c'est elle qui décide de garder ou non les planches.
+  // Sur un compartiment, l'option n'apparaît que si ce tiroir touche un autre tiroir (au-dessus ou en dessous).
+  const leafIndex = isLeaf && parentZone ? (parentZone.children ?? []).findIndex((child) => child.id === selectedZone.id) : -1;
+  const parentPairs = leafIndex >= 0 && parentZone ? drawerPairs(parentZone) : [];
+  const dividerGroup = isLeaf
+    ? (parentZone && (parentPairs[leafIndex - 1] || parentPairs[leafIndex]) ? parentZone : null)
+    : (canKeepDividers(selectedZone) ? selectedZone : null);
+  const keepDividersRow =
+    dividerGroup && onToggleKeepDividers ? (
+      <ToggleRow
+        icon={Rows3}
+        iconActiveClass="text-am-navy"
+        label="Planche entre les tiroirs"
+        desc={dividerGroup.keepDividers ? 'Une planche sépare chaque tiroir' : 'Tiroirs collés : plus de place, moins de matière'}
+        active={!!dividerGroup.keepDividers}
+        onClick={() => onToggleKeepDividers(dividerGroup.id)}
+      />
+    ) : null;
 
   const applyFacade = (content: ZoneContent) => {
     // Plusieurs compartiments : la porte se pose sur l'ensemble, qui est regroupé pour l'occasion
@@ -769,6 +796,8 @@ export default function ZoneControls({
               ))}
             </div>
 
+            {keepDividersRow && <div className="mt-3">{keepDividersRow}</div>}
+
             {selectedZone.content === 'niche' && (
               <div className="mt-3 space-y-3">
                 <InfoNote>
@@ -808,25 +837,13 @@ export default function ZoneControls({
                 })()}
               </div>
             )}
-
-            {(selectedZone.content === 'drawer' || selectedZone.content === 'push_drawer') && onSetDrawerModel && (
-              <div className="mt-3 space-y-2">
-                <SectionLabel hint="La profondeur du caisson s'ajuste seule à celle du meuble, selon les glissières disponibles pour cette référence.">
-                  Référence du tiroir
-                </SectionLabel>
-                <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
-                  {DRAWER_MODELS.map((model) => (
-                    <DrawerModelTile
-                      key={model.key}
-                      model={model}
-                      selected={resolveZoneDrawerModel(selectedZone).key === model.key}
-                      disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm)}
-                      onSelect={() => onSetDrawerModel(selectedZone.id, model.key)}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+          </div>
+        ) : keepDividersRow ? (
+          <div>
+            <SectionLabel hint="Sans planche, chaque tiroir coulisse sur ses glissières, fixées aux côtés du meuble.">
+              Tiroirs de ce groupe
+            </SectionLabel>
+            {keepDividersRow}
           </div>
         ) : !show('facades') ? (
           <InfoNote>Ce groupe est divisé : cliquez sur l&apos;un de ses compartiments pour y mettre un tiroir.</InfoNote>

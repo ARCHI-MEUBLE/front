@@ -180,6 +180,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // For non-JSON responses (like file downloads), stream the response
       const buffer = await response.arrayBuffer();
       res.setHeader('Content-Type', responseContentType || 'application/octet-stream');
+      // Nom du fichier (facture PDF, DXF…) et cache privé : sans eux, le navigateur enregistre « download.php »
+      for (const header of ['content-disposition', 'cache-control']) {
+        const value = response.headers.get(header);
+        if (value) res.setHeader(header, value);
+      }
       res.status(response.status).send(Buffer.from(buffer));
     }
   } catch (error) {

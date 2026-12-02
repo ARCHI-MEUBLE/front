@@ -36,7 +36,7 @@ export const GRID_TABS: GridTab[] = [
     label: 'Matières',
     categories: ['materials'],
     intro:
-      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut.',
+      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut. Les façades sur mesure vendues seules reprennent ces prix, avec la majoration façade.',
   },
   {
     key: 'fronts',
@@ -110,6 +110,8 @@ export const PARAM_HELP: Record<string, string> = {
   'panels.back.surface_factor': 'Exemple : × 0,5 compte le fond à la moitié du prix au m² de sa matière.',
   'fronts.facade.material_factor': 'Exemple : × 1,3 compte une façade 30 % plus cher que le même panneau brut.',
   'fronts.glass.supplement_per_m2': 'Ajouté à la façade d’une porte vitrée, par m² de porte.',
+  'fronts.sliding.rail_price_per_m': 'Compté deux fois la largeur de l’ouverture (rail du haut et rail du bas). Exemple : 1,80 m d’ouverture = 3,60 m de rail.',
+  'fronts.sliding.groove_price_per_m': 'Usinage de la défonce qui reçoit le rail, deux fois la largeur de l’ouverture.',
   'options.flush_mounting.supplement': 'Ajouté une fois par meuble monté en encastré (0 = sans supplément).',
   'bases.metal.foot_spacing_mm': 'Exemple : 1 000 mm pose une paire de pieds de plus par mètre de largeur.',
   'bases.metal.min_pairs': 'Nombre de paires de pieds facturées au minimum, même pour un petit meuble.',

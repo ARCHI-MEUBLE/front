@@ -100,7 +100,8 @@ import { handleModelsApi } from '@/lib/handleModelsApi';
 import HandleSelector from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
-import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
+import { computeZoneStats, findParentZone, getZoneSize, hasDividerBetween, listLeafZones } from '@/lib/configurator/zoneStats';
+import { mixedRowRuns } from '@/lib/configurator/generationRows';
 import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
 
 // Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
@@ -108,8 +109,8 @@ const PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM = 80;
 const PLINTHE_DEFONCE_DEFAULT_WIDTH_MM = 40;
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { displayColorName } from '@/lib/displayNames';
-import { findConstraintIssues, type ConstraintIssue, type IssueKind } from '@/lib/configurator/constraints';
-import { fixConstraintIssues } from '@/lib/configurator/constraintFix';
+import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
+import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { extendSelection, groupSelection, selectableNeighborIds } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
@@ -385,12 +386,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [generating, setGenerating] = useState(false);
   const [showRestoreDialog, setShowRestoreDialog] = useState(false);
   const [pendingRestoreConfig, setPendingRestoreDialog] = useState<any>(null);
-  const [glbUrl, setGlbUrl] = useState<string | null>(null);
-  const [dxfUrl, setDxfUrl] = useState<string | null>(null);
   const [editingConfigId, setEditingConfigId] = useState<number | null>(null);
   const [editingConfigName, setEditingConfigName] = useState<string>('');
   const [initialConfigApplied, setInitialConfigApplied] = useState(false);
-  const [skipNextAutoGenerate, setSkipNextAutoGenerate] = useState(false);
 
   const [templatePrompt, setTemplatePrompt] = useState<string | null>(null);
 
@@ -653,7 +651,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
   const hasZoneSpecificDoors = useMemo(() => {
     const checkZone = (zone: Zone): boolean => {
-      if (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double')) {
+      if (zone.type === 'leaf' && (zone.content === 'door' || zone.content === 'door_right' || zone.content === 'door_double' || zone.content === 'sliding_door')) {
         return true;
       }
       if (zone.children) {
@@ -774,7 +772,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const isSelectedZoneColorizable = useMemo(() => {
     if (!selectedZone) return false;
 
-    const colorableContents = ['drawer', 'push_drawer', 'door', 'door_right', 'door_double', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right', 'niche'];
+    const colorableContents = ['drawer', 'push_drawer', 'door', 'door_right', 'door_double', 'sliding_door', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right', 'niche'];
 
     if (selectedZone.type === 'leaf' && colorableContents.includes(selectedZone.content || '')) {
       return true;
@@ -801,16 +799,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return countHorizontalDivisions(rootZone);
   }, [rootZone]);
 
-  const furnitureStructure = useMemo(() => {
-    if (!glbUrl) return null;
-    
-    const isBuffet = templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3');
-    
-    return {
-      isBuffet,
-      shelfCount: shelfCount,
-    };
-  }, [glbUrl, templatePrompt, shelfCount]);
+  // Mansarde (M2) et sous-escalier (M3) : rendus en buffet. Ne dépend plus du modèle généré par le serveur, qui n'est
+  // fait qu'à l'enregistrement.
+  const furnitureStructure = useMemo(
+    () => ({
+      isBuffet: templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3'),
+      shelfCount,
+    }),
+    [templatePrompt, shelfCount]
+  );
 
   // Meuble exporté pour la réalité augmentée (section « Voir chez moi ») : celui de la vue 3D, sans pièce ni sélection
   const arFurniture = useMemo<ThreeViewerProps>(() => ({
@@ -898,6 +895,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return list;
   }, [materialTypesForSelection]);
 
+  // Toutes les couleurs, toutes matières : une partie ou une façade peut venir d'une autre matière que le meuble
+  const allColorOptions = useMemo<SampleColor[]>(
+    () => Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])),
+    [materialsMap]
+  );
+
   const selectedColorOption = useMemo<SampleColor | null>(() => {
     if (selectedColorId == null) return null;
     return colorsForMaterial.find((option) => option.id === selectedColorId) || null;
@@ -934,12 +937,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
+    } else if (step === STEP.HANDLES) {
+      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le meuble ; un clic sur une porte
+      // ou un tiroir règle ensuite sa poignée à part
+      const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
+      if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
     } else if (step === STEP.FINISHES) {
-      // Une seule zone choisie reste choisie : un compartiment, ou une porte de groupe dont on règle la poignée
-      const keepSelection =
-        selectedZoneIds.length === 1 &&
-        !!selectedZone &&
-        (selectedZone.type === 'leaf' || handleFacadeKind(selectedZone) !== null);
+      // Accessoires : un compartiment sélectionné reste sélectionné, sinon le premier
+      const keepSelection = selectedZoneIds.length === 1 && selectedZone?.type === 'leaf';
       if (!keepSelection) {
         const leafId = firstLeafId(selectedZone ?? rootZone);
         if (leafId) {
@@ -965,6 +970,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setSelectedZoneIds(zoneId ? [zoneId] : []);
     if (zoneId) setZoneTouched(true);
   }, [activeStep, rootZone, selectedZoneIds]);
+
+  // Cote du meuble saisie dans le plan 2D (double-clic), déjà ramenée dans les limites
+  const handlePlanDimensionChange = useCallback((key: DimensionKey, valueMm: number) => {
+    if (key === 'width') setWidth(valueMm);
+    else if (key === 'height') setHeight(valueMm);
+    else setDepth(valueMm);
+  }, []);
 
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
@@ -1003,10 +1015,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
   // Limites physiques non respectées : le meuble ne peut pas être fabriqué (et le générateur 3D peut
   // échouer), on ne l'envoie donc pas au backend et on ne l'enregistre pas tant que ce n'est pas corrigé
-  const constraintIssues = useMemo(
-    () => findConstraintIssues(rootZone, { width, height, depth, usableWidth: usableWidthMm }),
-    [rootZone, width, height, depth, usableWidthMm]
+  // Mêmes dimensions pour la vérification et pour le bouton « Corriger » (largeur intérieure : bords arrondis déduits)
+  const roundedWidthMm = (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0);
+  const constraintDims = useMemo(
+    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm }),
+    [width, height, depth, usableWidthMm, roundedWidthMm]
   );
+  const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
   const hasZoneIssues = constraintIssues.length > 0;
 
   // Ouvre l'étape où se corrige un problème, avec la zone concernée sélectionnée
@@ -1027,22 +1042,20 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Bouton « Corriger » : rend le meuble fabricable en gardant au mieux ce qui a été dessiné (annulable comme
   // toute modification) ; ce qui ne peut pas être corrigé seul ouvre l'étape concernée
   const fixZoneIssues = useCallback(() => {
-    const fix = fixConstraintIssues(rootZone, { width, height, depth });
+    const fix = fixConstraintIssues(rootZone, constraintDims);
     if (fix.root !== rootZone) setRootZone(fix.root);
     if (fix.dims.width !== width) setWidth(fix.dims.width);
     if (fix.dims.height !== height) setHeight(fix.dims.height);
     if (fix.dims.depth !== depth) setDepth(fix.dims.depth);
 
+    // Un seul message à la fois, même si l'on clique plusieurs fois
     if (fix.remaining.length > 0) {
-      toast.error(`À corriger à la main : ${fix.remaining[0].message}`);
+      toast.error(`À corriger à la main : ${fix.remaining[0].message}`, { id: 'constraint-fix' });
       focusIssue(fix.remaining[0]);
       return;
     }
-    const [first, ...others] = fix.changes;
-    toast.success(others.length > 0 ? `Meuble corrigé : ${first} (et ${others.length} autre${others.length > 1 ? 's' : ''} modification${others.length > 1 ? 's' : ''})` : `Meuble corrigé : ${first}`, {
-      duration: 6000,
-    });
-  }, [rootZone, width, height, depth, setRootZone, focusIssue]);
+    toast.success(describeConstraintFix(fix.changes), { id: 'constraint-fix', duration: 6000 });
+  }, [rootZone, constraintDims, width, height, depth, setRootZone, focusIssue]);
 
   // Menu de la zone sélectionnée : son titre, sa taille, ses voisines et son groupe parent
   const quickMenu = useMemo(() => {
@@ -1169,7 +1182,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       selectedZone?.content === 'drawer' || selectedZone?.content === 'push_drawer' ? 'drawers' : 'doors'
     ];
   const selectedFacadeDefaultName =
-    colorsForMaterial.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
+    allColorOptions.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
   // Une niche, elle, prend par défaut le fond du meuble en plus sombre
   const selectedIsNiche = selectedZone?.content === 'niche';
 
@@ -1180,7 +1193,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       componentColors.drawers.colorId === componentColors.structure.colorId);
   const facadeColorLabel = facadeSameAsStructure
     ? null
-    : colorsForMaterial.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
+    : allColorOptions.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
 
   // Prix : estimé par le backend, qui refait le même calcul à l'enregistrement. Un quart de seconde après le dernier
   // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
@@ -1469,6 +1482,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           str.includes('T') ? 'drawer' :
           str.includes('D') ? 'dressing' :
           str.includes('P2') ? 'door_double' :
+          str.includes('Pc') ? 'sliding_door' :
           str.includes('Pm') ? 'mirror_door' :
           str.includes('Po') ? 'push_door' :
           str.includes('Pd') ? 'door_right' :
@@ -1863,7 +1877,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (!pendingRestoreConfig) return;
     const c = pendingRestoreConfig;
     
-    setSkipNextAutoGenerate(false); 
     setInitialConfigApplied(false);
 
     if (c.width) setWidth(c.width);
@@ -1942,33 +1955,28 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     });
 
     let prefix = isHorizontal ? 'H' : 'V';
-    
-    const allChildrenAreDrawers = childCount >= 2 && children.every(c => c.content === 'drawer' || c.content === 'push_drawer');
-    
-    if (isHorizontal && allChildrenAreDrawers) {
+
+    // Limites où une planche existe vraiment : entre deux tiroirs voisins il n'y en a pas (sauf si le client la garde)
+    const boardLimits = Array.from({ length: Math.max(0, childCount - 1) }, (_, i) => i).filter(
+        (i) => !isHorizontal || hasDividerBetween(zone, i)
+    );
+    const separatorId = (i: number) => (isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`);
+    if (childCount >= 2 && (boardLimits.length === 0 || boardLimits.every((i) => deletedPanelIds.has(separatorId(i))))) {
         prefix += 'I';
-    } else if (childCount === 2) {
-        const sepId = isHorizontal ? `separator-h-${currentPath}h0-0` : `separator-v-${currentPath}v0-0`;
-        if (deletedPanelIds.has(sepId)) {
-            prefix += 'I';
-        }
-    } else if (childCount > 2) {
-        let allDeleted = true;
-        for (let i = 0; i < childCount - 1; i++) {
-            const sepId = isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`;
-            if (!deletedPanelIds.has(sepId)) {
-                allDeleted = false;
-                break;
-            }
-        }
-        if (allDeleted) {
-            prefix += 'I';
-        }
     }
 
     let zoneCode = '';
 
-    if (zone.splitRatio !== undefined && childCount === 2) {
+    // Division horizontale mixte (des tiroirs voisins et d'autres niveaux) : les tiroirs voisins forment un bloc sans planche
+    const runs = prefix === 'H' ? mixedRowRuns(zone) : null;
+
+    if (runs) {
+      const parts = runs.map((run) => {
+        const prompts = run.children.map((index) => childPrompts[childCount - 1 - index]);
+        return run.children.length === 1 ? prompts[0] : `HI[${run.innerWeights.join(',')}](${prompts.join(',')})`;
+      });
+      zoneCode = `${prefix}[${runs.map((run) => run.weight).join(',')}](${parts.join(',')})`;
+    } else if (zone.splitRatio !== undefined && childCount === 2) {
       const r1 = Math.round(zone.splitRatio);
       const r2 = 100 - r1;
       const ratios = isHorizontal ? [r2, r1] : [r1, r2];
@@ -1988,7 +1996,41 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return zoneCode;
   }, [deletedPanelIds, handleModels, handleDefaults]);
 
-  const generateModel = useCallback(async (prompt: string) => {
+  // Code de génération Python (modèle GLB et plan DXF de fabrication) du meuble affiché ; null sans modèle de départ
+  const buildGenerationPrompt = useCallback((): string | null => {
+    const match = templatePrompt?.match(/^(M[1-5])\(([^)]+)\)(.*)$/);
+    if (!match) return null;
+
+    let prompt = `${match[1]}(${width},${depth},${height})`;
+    const flagsMatch = (match[3] || '').match(/^([^HV\[]*)/);
+    let flags = (flagsMatch ? flagsMatch[1] : '').replace(/[PTD]/g, '');
+
+    flags = flags.replace(/S2?/g, '');
+    if (socle === 'metal') flags += 'S';
+    else if (socle === 'wood') flags += 'S2';
+
+    // Z (bords arrondis) doit précéder tout ce qui pose les planches latérales (E, déjà dans
+    // originalFlags le cas échéant) — voir char=="Z" dans procedure_real.py
+    flags = flags.replace(/Z[gd]?(\([^)]*\))?/g, '');
+    flags = `${roundedFlag}${flags}`;
+
+    if (!hasZoneSpecificDoors) {
+      if (doorType === 'double') flags += 'P2';
+      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
+    }
+
+    prompt += flags;
+    const zonePrompt = buildPromptFromZoneTree(rootZone);
+    if (zonePrompt && zonePrompt.trim()) prompt += zonePrompt;
+    return prompt;
+  }, [templatePrompt, width, depth, height, socle, roundedFlag, hasZoneSpecificDoors, doorType, doorSide, buildPromptFromZoneTree, rootZone]);
+
+  // Modèle GLB et plan DXF de fabrication, générés par le serveur au moment d'enregistrer : ils correspondent au meuble
+  // enregistré. (Ils étaient refaits à chaque modification : une exécution Python par réglage, inutile tant qu'on
+  // n'enregistre pas, et vite bloquée par la limite du serveur, 60 générations par 10 minutes.)
+  const generateManufacturingFiles = useCallback(async (): Promise<{ glbUrl: string | null; dxfUrl: string | null }> => {
+    const prompt = buildGenerationPrompt();
+    if (!prompt) return { glbUrl: null, dxfUrl: null };
     setGenerating(true);
     try {
       let singleColor: string | undefined;
@@ -2022,61 +2064,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         zonesForSegmentation
       );
 
-      let glbUrlAbsolute = result.glb_url;
-      setGlbUrl(glbUrlAbsolute);
-      setDxfUrl(result.dxf_url || null);
+      return { glbUrl: result.glb_url || null, dxfUrl: result.dxf_url || null };
     } catch (error) {
-      console.warn('Génération 3D impossible :', error instanceof Error ? error.message : error);
+      // Enregistrement quand même : l'admin garde le DXF générique (Admin › Configurations) et peut régénérer
+      console.warn('Génération du modèle de fabrication impossible :', error instanceof Error ? error.message : error);
+      return { glbUrl: null, dxfUrl: null };
     } finally {
       setGenerating(false);
     }
-  }, [selectedColorOption, useMultiColor, componentColors, doorType, deletedPanelIds, rootZone]);
-
-  useEffect(() => {
-    if (!templatePrompt || !initialConfigApplied) return;
-    if (skipNextAutoGenerate) {
-      setSkipNextAutoGenerate(false);
-      return;
-    }
-
-    const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-    const match = templatePrompt.match(regex);
-    if (!match) return;
-
-    const meubleType = match[1];
-    let prompt = `${meubleType}(${width},${depth},${height})`;
-
-    const rest = match[3] || '';
-    const flagsMatch = rest.match(/^([^HV\[]*)/);
-    const originalFlags = flagsMatch ? flagsMatch[1] : '';
-    let flags = originalFlags.replace(/[PTD]/g, '');
-
-    flags = flags.replace(/S2?/g, '');
-    if (socle === 'metal') flags += 'S';
-    else if (socle === 'wood') flags += 'S2';
-
-    // Z (bords arrondis) doit précéder tout ce qui pose les planches latérales (E, déjà dans
-    // originalFlags le cas échéant) — voir char=="Z" dans procedure_real.py
-    flags = flags.replace(/Z[gd]?(\([^)]*\))?/g, '');
-    flags = `${roundedFlag}${flags}`;
-
-    if (!hasZoneSpecificDoors) {
-      if (doorType === 'double') flags += 'P2';
-      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
-    }
-    
-    prompt += flags;
-
-    const zonePrompt = buildPromptFromZoneTree(rootZone);
-    if (zonePrompt && zonePrompt.trim()) {
-      prompt += zonePrompt;
-    }
-
-    if (hasZoneIssues) return;
-
-    const timer = setTimeout(() => generateModel(prompt), 300);
-    return () => clearTimeout(timer);
-  }, [templatePrompt, width, height, depth, socle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, finish, rootZone, initialConfigApplied, skipNextAutoGenerate, buildPromptFromZoneTree, generateModel, useMultiColor, componentColors, doorType, doorSide, selectedColorOption, selectedColorId, hasZoneIssues]);
+  }, [buildGenerationPrompt, selectedColorOption, useMultiColor, componentColors, doorType, deletedPanelIds, rootZone]);
 
   const handleToggleDoors = useCallback(() => {
     setDoorsOpen(prev => !prev);
@@ -2309,6 +2305,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     try {
       const { fullPrompt, configData } = buildConfigPayload();
+      const { glbUrl, dxfUrl } = await generateManufacturingFiles();
 
       const payload = {
         id: editingConfigId ?? undefined,
@@ -2671,11 +2668,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       onSelectedZoneIdsChange={setSelectedZoneIds}
                       width={usableWidthMm}
                       height={height}
+                      depth={depth}
                       hasSocle={socle !== 'none'}
                       roundedLeft={roundedLeft}
                       roundedLeftWidthMm={roundedLeftWidth}
                       roundedRight={roundedRight}
                       roundedRightWidthMm={roundedRightWidth}
+                      onFurnitureDimensionChange={isViewMode ? undefined : handlePlanDimensionChange}
                       onSelectZone={isViewMode ? undefined : handleZoneClick}
                       canvasMaxHeight={isMobile ? 190 : planViewportHeight ? Math.min(720, Math.max(240, planViewportHeight - 230)) : undefined}
                       hideControls
@@ -2995,7 +2994,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     style={{ borderRadius: '2px' }}
                   >
                     <span className="h-3 w-3 animate-spin border-2 border-am-navy border-t-transparent" style={{ borderRadius: '50%' }} />
-                    Mise à jour…
+                    Préparation des plans de fabrication…
                   </div>
                 )}
               </div>
@@ -3234,22 +3233,29 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
+                    {activeStep === STEP.HANDLES && (
+                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
+                        {hasHandleFacades ? (
+                          <HandleSelector
+                            rootZone={rootZone}
+                            selectedZone={selectedZoneIds.length === 1 ? selectedZone : null}
+                            models={handleModels}
+                            loading={handleModelsLoading}
+                            defaults={handleDefaults}
+                            onDefaultsChange={setHandleDefaults}
+                            onRootZoneChange={setRootZone}
+                          />
+                        ) : (
+                          <ZoneEmptyState>
+                            Ce meuble n&apos;a ni porte ni tiroir à poignée : rien à choisir ici. Ajoutez des façades à
+                            l&apos;étape Portes ou Tiroirs, ou passez aux finitions.
+                          </ZoneEmptyState>
+                        )}
+                      </StepSection>
+                    )}
+
                     {activeStep === STEP.FINISHES && (
                       <>
-                        {hasHandleFacades && (
-                          <StepSection title="Poignées" aside="Tout le meuble ou une façade">
-                            <HandleSelector
-                              rootZone={rootZone}
-                              selectedZone={selectedZoneIds.length === 1 ? selectedZone : null}
-                              models={handleModels}
-                              loading={handleModelsLoading}
-                              defaults={handleDefaults}
-                              onDefaultsChange={setHandleDefaults}
-                              onRootZoneChange={setRootZone}
-                            />
-                          </StepSection>
-                        )}
-
                         <StepSection title="Accessoires" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>

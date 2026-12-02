@@ -10,7 +10,8 @@ import toast from 'react-hot-toast';
 import { ArrowRight, Info, Loader2, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { pricingAdminApi, pricingErrorMessage, type PricingParam } from '@/lib/pricingAdminApi';
 import { GRID_TABS, OTHER_TAB, sortParams, tabForCategory, type GridTab, type GridTabKey } from './pricing/gridTabs';
 import { formatParamValue } from './pricing/gridUnits';
@@ -107,17 +108,13 @@ export function DashboardPricingConfig() {
               </div>
             ) : (
               <Tabs value={tab} onValueChange={(value) => setTab(value as GridTabKey)} className="w-full">
-                <TabsList className="mb-4 flex h-auto w-full flex-wrap justify-start gap-1 bg-muted/50 p-1.5">
+                <AdminTabsList className="mb-4">
                   {tabs.map((t) => (
-                    <TabsTrigger
-                      key={t.key}
-                      value={t.key}
-                      className="flex-none px-3 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-                    >
+                    <AdminTabsTrigger key={t.key} value={t.key} className="flex-none">
                       {t.label}
-                    </TabsTrigger>
+                    </AdminTabsTrigger>
                   ))}
-                </TabsList>
+                </AdminTabsList>
 
                 {tabs.map((t) => {
                   const tabParams = sortParams(byTab.get(t.key) ?? [], t);
@@ -169,7 +166,10 @@ export function DashboardPricingConfig() {
       <Card className="gap-3">
         <CardHeader>
           <CardTitle className="text-base">Les autres prix du site</CardTitle>
-          <CardDescription>Ils ne dépendent pas de cette grille et se règlent dans leur section.</CardDescription>
+          <CardDescription>
+            Ils se règlent dans leur section. Les façades sur mesure reprennent le prix au m² des couleurs et des matières et la
+            majoration façade de cette grille ; seules leurs charnières se règlent à part.
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => goToSection('samples')}>
