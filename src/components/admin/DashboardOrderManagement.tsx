@@ -1,6 +1,8 @@
 "use client"
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { IconBox, IconShoppingCart } from '@tabler/icons-react';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { DashboardOrders } from '@/components/admin/DashboardOrders';
 import { DashboardConfigs } from '@/components/admin/DashboardConfigs';
 import type { OrdersTab } from '@/components/admin/dashboardSections';
@@ -11,14 +13,14 @@ export function DashboardOrderManagement({ tab, onTabChange }: { tab: OrdersTab;
   return (
     <Tabs value={tab} onValueChange={(value) => onTabChange(value as OrdersTab)} className="w-full gap-4 md:gap-6">
       <div className="px-4 lg:px-6">
-        <TabsList className="grid w-full grid-cols-2 gap-2 bg-muted/50 p-2 h-auto">
-          <TabsTrigger value="orders" className="font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+        <AdminTabsList className="grid grid-cols-1 sm:grid-cols-2">
+          <AdminTabsTrigger value="orders" size="section" icon={<IconShoppingCart />} hint="Commandes passées, paiement et suivi">
             Commandes
-          </TabsTrigger>
-          <TabsTrigger value="configurations" className="font-medium data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+          </AdminTabsTrigger>
+          <AdminTabsTrigger value="configurations" size="section" icon={<IconBox />} hint="Meubles configurés par les clients, en 3D">
             Configurations clients
-          </TabsTrigger>
-        </TabsList>
+          </AdminTabsTrigger>
+        </AdminTabsList>
       </div>
       <TabsContent value="orders" className="flex flex-col gap-4 md:gap-6">
         <DashboardOrders />

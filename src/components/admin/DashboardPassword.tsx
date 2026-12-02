@@ -22,7 +22,8 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { Separator } from '@/components/ui/separator';
 
 type User = {
@@ -274,16 +275,14 @@ export function DashboardPassword() {
         <CardContent className="p-0">
           <Tabs defaultValue="appearance" className="w-full">
             <div className="px-6 pt-2">
-              <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="appearance">
-                  <IconPalette className="w-4 h-4 mr-2" />
+              <AdminTabsList className="grid grid-cols-1 sm:grid-cols-2">
+                <AdminTabsTrigger value="appearance" size="section" icon={<IconPalette />} hint="Thème et couleurs du dashboard">
                   Apparence
-                </TabsTrigger>
-                <TabsTrigger value="accounts">
-                  <IconUserCircle className="w-4 h-4 mr-2" />
+                </AdminTabsTrigger>
+                <AdminTabsTrigger value="accounts" size="section" icon={<IconUserCircle />} hint="Admins et utilisateurs">
                   Comptes
-                </TabsTrigger>
-              </TabsList>
+                </AdminTabsTrigger>
+              </AdminTabsList>
             </div>
 
             <Separator className="my-4" />

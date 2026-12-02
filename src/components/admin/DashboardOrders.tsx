@@ -33,7 +33,8 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs } from '@/components/ui/tabs';
+import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -466,15 +467,14 @@ export function DashboardOrders() {
         </CardHeader>
         <CardContent>
           <Tabs value={filterStatus} onValueChange={setFilterStatus}>
-            <TabsList className="grid grid-cols-3 lg:grid-cols-7 w-full">
-              <TabsTrigger value="all">Toutes</TabsTrigger>
+            <AdminTabsList className="grid grid-cols-3 lg:grid-cols-7">
+              <AdminTabsTrigger value="all">Toutes</AdminTabsTrigger>
               {Object.entries(STATUS_CONFIG).map(([status, { label, Icon }]) => (
-                <TabsTrigger key={status} value={status} className="flex items-center gap-1">
-                  <Icon className="w-3 h-3" />
+                <AdminTabsTrigger key={status} value={status} icon={<Icon />} aria-label={label} title={label}>
                   <span className="hidden sm:inline">{label}</span>
-                </TabsTrigger>
+                </AdminTabsTrigger>
               ))}
-            </TabsList>
+            </AdminTabsList>
           </Tabs>
         </CardContent>
       </Card>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { IconLoader2, IconPaperclip } from '@tabler/icons-react';
 import { formatPrice } from '@/lib/format';
 import { formatDate, quoteAdminApi, REQUEST_STATUS, type RequestRow, type RequestStatus } from '@/lib/quoteApi';
+import { adminTabClass } from '@/components/admin/AdminTabs';
 import { RequestDetailPanel } from './RequestDetailPanel';
 import { RequestStatusPill } from './StatusPill';
 
@@ -112,7 +113,7 @@ function FilterChip({ active, onClick, label, count }: { active: boolean; onClic
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`rounded-full border px-3 py-1 text-xs transition-colors ${active ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted'}`}
+      className={adminTabClass('filter')}
     >
       {label} <span className="opacity-70">{count}</span>
     </button>
