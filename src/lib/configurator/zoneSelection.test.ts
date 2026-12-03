@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeRects, extendSelection, groupSelection, selectableNeighborIds, selectionSizeMm } from './zoneSelection';
+import { computeRects, extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, selectionSizeMm, shrinkSelection } from './zoneSelection';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 
 function leaf(id: string, extra: Partial<Zone> = {}): Zone {
@@ -61,6 +61,38 @@ describe('extendSelection', () => {
 describe('selectableNeighborIds', () => {
   it('lists the neighbours of the selection inside its caisson', () => {
     expect(selectableNeighborIds(grid(), ['a']).sort()).toEqual(['b', 'c']);
+  });
+});
+
+describe('shrinkSelection', () => {
+  it('removes a compartment at the end of the selection', () => {
+    expect(shrinkSelection(grid(), ['a', 'b'], 'b')?.ids).toEqual(['a']);
+    expect(shrinkSelection(grid(), ['a', 'c'], 'a')?.ids).toEqual(['c']);
+  });
+
+  it('removes the whole row or column of a corner so the selection stays a rectangle', () => {
+    expect(shrinkSelection(grid(), ['a', 'b', 'c', 'd'], 'a')?.ids).toEqual(['b', 'd']);
+  });
+
+  it('refuses to empty the selection', () => {
+    expect(shrinkSelection(grid(), ['a'], 'a')).toBeNull();
+  });
+
+  it('refuses a compartment that is not selected', () => {
+    expect(shrinkSelection(grid(), ['a', 'b'], 'c')).toBeNull();
+  });
+
+  it('refuses a compartment in the middle of the selection', () => {
+    const root: Zone = { id: 'root', type: 'vertical', children: [leaf('a'), leaf('b'), leaf('c')] };
+    expect(shrinkSelection(root, ['a', 'b', 'c'], 'b')).toBeNull();
+    expect(shrinkSelection(root, ['a', 'b', 'c'], 'c')?.ids).toEqual(['a', 'b']);
+  });
+});
+
+describe('removableSelectedIds', () => {
+  it('lists the compartments that can leave a multi-selection, none for a single one', () => {
+    expect(removableSelectedIds(grid(), ['a', 'b']).sort()).toEqual(['a', 'b']);
+    expect(removableSelectedIds(grid(), ['a'])).toEqual([]);
   });
 });
 

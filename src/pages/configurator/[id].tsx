@@ -112,7 +112,7 @@ import { displayColorName } from '@/lib/displayNames';
 import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
 import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
-import { extendSelection, groupSelection, selectableNeighborIds } from '@/lib/configurator/zoneSelection';
+import { extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, shrinkSelection } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 
@@ -967,6 +967,31 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (zoneId) setZoneTouched(true);
   }, [activeStep, rootZone, selectedZoneIds]);
 
+  // Vue 3D : un clic sélectionne toujours une seule zone, y compris à l'étape Portes. Pour grouper des
+  // compartiments voisins, on passe par le bouton « + » de leur case (handleAddNeighbor)
+  const handleZoneSelect3D = useCallback((zoneId: string | null) => {
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(zoneId ? [zoneId] : []);
+    if (zoneId) setZoneTouched(true);
+  }, []);
+
+  // Bouton « + » d'un compartiment voisin : ajoute ce compartiment à la sélection actuelle
+  const handleAddNeighbor = useCallback((zoneId: string) => {
+    const extended = extendSelection(rootZone, selectedZoneIds, zoneId);
+    if (!extended) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(extended.ids);
+    setZoneTouched(true);
+  }, [rootZone, selectedZoneIds]);
+
+  // Bouton « − » d'un compartiment choisi : le retire de la sélection actuelle
+  const handleRemoveFromSelection = useCallback((zoneId: string) => {
+    const shrunk = shrinkSelection(rootZone, selectedZoneIds, zoneId);
+    if (!shrunk) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(shrunk.ids);
+  }, [rootZone, selectedZoneIds]);
+
   // Cote du meuble saisie dans le plan 2D (double-clic), déjà ramenée dans les limites
   const handlePlanDimensionChange = useCallback((key: DimensionKey, valueMm: number) => {
     if (key === 'width') setWidth(valueMm);
@@ -977,6 +1002,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
     () => (activeStep === STEP.DOORS && !isViewMode ? selectableNeighborIds(rootZone, selectedZoneIds) : []),
+    [activeStep, isViewMode, rootZone, selectedZoneIds]
+  );
+
+  // Compartiments de la sélection que l'on peut en retirer : signalés dans la vue 3D (sélection de plusieurs seulement)
+  const removableZoneIds = useMemo(
+    () => (activeStep === STEP.DOORS && !isViewMode && selectedZoneIds.length > 1 ? removableSelectedIds(rootZone, selectedZoneIds) : []),
     [activeStep, isViewMode, rootZone, selectedZoneIds]
   );
 
@@ -2696,7 +2727,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     selectedZoneIds={highlightedZoneIds}
                     selectionTint={activeStep !== STEP.MATERIALS}
                     neighborZoneIds={neighborZoneIds}
-                    onSelectZone={isViewMode ? undefined : handleZoneClick}
+                    onAddNeighbor={isViewMode ? undefined : handleAddNeighbor}
+                    removableZoneIds={removableZoneIds}
+                    onRemoveFromSelection={isViewMode ? undefined : handleRemoveFromSelection}
+                    onSelectZone={isViewMode ? undefined : handleZoneSelect3D}
                     isBuffet={furnitureStructure?.isBuffet}
                     doorsOpen={doorsOpen}
                     showDecorations={showDecorations}
