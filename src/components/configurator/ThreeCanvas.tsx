@@ -274,7 +274,7 @@ export function Furniture({
 
     const finalShelfImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.shelves?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.shelves, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.shelves?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDoorColor = useMemo(() => {
