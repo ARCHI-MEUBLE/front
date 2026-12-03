@@ -92,18 +92,6 @@ export function listLeafZones(root: Zone): Zone[] {
   return (root.children ?? []).flatMap(listLeafZones);
 }
 
-// Pile de tiroirs : division horizontale dont tous les enfants sont des tiroirs. Pas de planche entre eux
-// (les tiroirs coulissent chacun dans leur casier) : même règle que FurnitureCostLines côté back.
-export function isDrawerStack(zone: Zone): boolean {
-  const children = zone.children;
-  return zone.type === 'horizontal' && !!children && children.length >= 2 && children.every((child) => isDrawerContent(child.content));
-}
-
-// Épaisseur (mm ou m, comme `thickness`) retirée entre deux enfants d'une division horizontale
-export function horizontalGap(zone: Zone, thickness: number): number {
-  return isDrawerStack(zone) ? 0 : thickness;
-}
-
 // Part (en %) de chaque enfant d'une zone divisée
 export function getChildRatios(zone: Zone): number[] {
   const children = zone.children ?? [];

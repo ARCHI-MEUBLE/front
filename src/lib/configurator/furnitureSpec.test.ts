@@ -103,9 +103,9 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain(
       '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
     );
-    // (1662 - 2 × 19) / 3 = 541 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
+    // (1662 - 2 × 19) / 3 = 541 ; (592 - 19) / 2 = 287
     expect(text).toContain('  - Colonne 1 : 541 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
-    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 296 mm de haut (intérieur)');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 287 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
     expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 541 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
     expect(text).toContain('  - Colonne 3 · compartiment 4 : Niche ;');
