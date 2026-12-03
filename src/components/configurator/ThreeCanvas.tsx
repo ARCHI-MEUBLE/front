@@ -330,18 +330,28 @@ export function Furniture({
     const furnitureHandleModelId = handleDefaults?.modelId ?? null;
     const doorHandleOrientation = handleDefaults?.doorOrientation ?? DEFAULT_HANDLE_DEFAULTS.doorOrientation;
     const drawerHandleOrientation = handleDefaults?.drawerOrientation ?? DEFAULT_HANDLE_DEFAULTS.drawerOrientation;
+    const furnitureNoHandles = handleDefaults?.noHandles ?? false;
     const furnitureHandles = useMemo<HandleDefaults>(
-        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation }),
-        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation]
+        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation, noHandles: furnitureNoHandles }),
+        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation, furnitureNoHandles]
+    );
+    // Poignée d'une porte ou d'un tiroir : « Système sans poignée » (étape Ouvertures) et le retrait d'une seule
+    // façade s'appliquent déjà dans resolveZoneHandle (defaults.noHandles / zone.handleHidden)
+    const resolveHandle = useCallback(
+        (zone: Zone, kind: 'door' | 'drawer'): ResolvedHandle => resolveZoneHandle(zone, kind, handleModels, furnitureHandles),
+        [handleModels, furnitureHandles]
     );
     // Porte globale (ancien format) : pas de zone à elle, elle suit le choix du meuble
     const rootDoorHandle = useMemo<ResolvedHandle>(
-        () => ({
-            model: defaultHandleModel(handleModels, furnitureHandles),
-            legacyType: null,
-            orientation: furnitureHandles.doorOrientation,
-            customized: false,
-        }),
+        () =>
+            furnitureHandles.noHandles
+                ? { model: null, legacyType: null, orientation: furnitureHandles.doorOrientation, customized: false, hidden: true }
+                : {
+                      model: defaultHandleModel(handleModels, furnitureHandles),
+                      legacyType: null,
+                      orientation: furnitureHandles.doorOrientation,
+                      customized: false,
+                  },
         [handleModels, furnitureHandles]
     );
 
@@ -997,7 +1007,7 @@ export function Furniture({
                             topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
-                            handle={resolveZoneHandle(zone, 'drawer', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'drawer')}
                             isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -1079,7 +1089,7 @@ export function Furniture({
                                 height={height}
                                 hexColor={zone.zoneColor?.hex || finalDoorColor}
                                 imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                                handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                                handle={resolveHandle(zone, 'door')}
                                 isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -1095,7 +1105,7 @@ export function Furniture({
                     const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                     const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
                     // Poignée de la porte (les deux battants d'une double en portent une chacun)
-                    const doorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                    const doorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                     if (isMirror) {
                         items.push(
@@ -1187,7 +1197,7 @@ export function Furniture({
                             height={height}
                             hexColor={zone.zoneColor?.hex || finalDoorColor}
                             imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                            handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'door')}
                             isOpen={openCompartments[zone.id]}
                         />
                     </group>
@@ -1203,7 +1213,7 @@ export function Furniture({
 
                 const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                 const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
-                const groupDoorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                const groupDoorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                 if (isMirror) {
                     items.push(
@@ -1333,7 +1343,7 @@ export function Furniture({
         separatorColor, separatorImageUrl,
         openCompartments, showDecorations, hideFacades, zoneHandlers,
         selectedPanelIds, onSelectPanel,
-        handleModels, furnitureHandles
+        handleModels, furnitureHandles, resolveHandle
     ]);
 
 

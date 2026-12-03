@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { CONFIG_STEPS, LAST_STEP, STEP } from './steps';
 
 describe('configurator steps', () => {
-  it('gives the handles their own step 6, before the finishes in step 7', () => {
+  it('gives the openings their own step 6, before the finishes in step 7', () => {
     expect(CONFIG_STEPS.map((step) => step.label)).toEqual([
       'Dimensions',
       'Base & bords',
       'Division',
       'Portes & tiroirs',
       'Matières',
-      'Poignées',
+      'Ouvertures',
       'Finitions',
     ]);
-    expect(STEP.HANDLES).toBe(6);
+    expect(STEP.OPENINGS).toBe(6);
     expect(STEP.FINISHES).toBe(7);
     expect(LAST_STEP).toBe(STEP.FINISHES);
   });

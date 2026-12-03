@@ -214,6 +214,9 @@ function modelText(model: HandleModel): string {
 }
 
 function resolvedHandleText(resolved: ResolvedHandle, zone: Zone): string {
+  if (resolved.hidden) {
+    return 'système sans poignée (aucune poignée)';
+  }
   if (resolved.legacyType) {
     return `${LEGACY_HANDLE_LABELS[resolved.legacyType]} (ancien type de poignée, sans modèle)`;
   }
@@ -424,11 +427,15 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
       lines.push('- Aucune poignée (pas de porte ni de tiroir à poignée)');
     } else {
       const furnitureModel = defaultHandleModel(models, defaults);
-      lines.push(`- Modèle pour tout le meuble : ${furnitureModel ? modelText(furnitureModel) : 'poignée standard (aucun modèle enregistré)'}`);
-      if (!furnitureModel || shapeHasOrientation(furnitureModel.shape)) {
-        lines.push(
-          `- Sens de pose : ${HANDLE_ORIENTATION_LABELS[defaults.doorOrientation].toLowerCase()} sur les portes, ${HANDLE_ORIENTATION_LABELS[defaults.drawerOrientation].toLowerCase()} sur les tiroirs`
-        );
+      if (defaults.noHandles) {
+        lines.push('- Modèle pour tout le meuble : système sans poignée (aucune poignée, sauf façade avec son propre choix)');
+      } else {
+        lines.push(`- Modèle pour tout le meuble : ${furnitureModel ? modelText(furnitureModel) : 'poignée standard (aucun modèle enregistré)'}`);
+        if (!furnitureModel || shapeHasOrientation(furnitureModel.shape)) {
+          lines.push(
+            `- Sens de pose : ${HANDLE_ORIENTATION_LABELS[defaults.doorOrientation].toLowerCase()} sur les portes, ${HANDLE_ORIENTATION_LABELS[defaults.drawerOrientation].toLowerCase()} sur les tiroirs`
+          );
+        }
       }
       // Une double porte compte ses deux vantaux, comme le résumé des équipements
       const doorCount = facades

@@ -25,6 +25,9 @@ export type Zone = {
   // Poignée propre à cette porte ou ce tiroir (sinon celle du meuble, voir lib/configurator/handles.ts)
   handleModelId?: number;
   handleOrientation?: 'horizontal' | 'vertical';
+  // « Système sans poignée », posé sur cette seule porte ou ce seul tiroir (étape Ouvertures, portée « Porte ou
+  // tiroir sélectionné ») : aucune poignée ne se dessine, quel que soit le modèle ou l'ancien type ci-dessus
+  handleHidden?: boolean;
   // Référence de caisson de tiroir posée sur ce compartiment (voir lib/configurator/drawerModels.ts) ;
   // sans elle, la référence par défaut s'applique. Sans effet hors tiroir / tiroir Push.
   drawerModelId?: string;
