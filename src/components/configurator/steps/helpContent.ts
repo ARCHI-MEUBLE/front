@@ -120,15 +120,16 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     ],
     tips: ['Un doute sur une teinte ? « Commander des échantillons » vous permet de la voir en vrai.'],
   },
-  [STEP.HANDLES]: {
-    purpose: 'Choisissez les poignées de vos portes et de vos tiroirs.',
+  [STEP.OPENINGS]: {
+    purpose: 'Choisissez comment s’ouvrent vos portes et vos tiroirs : le type de poignée, puis son modèle.',
     actions: [
-      'Dans « Pour tout le meuble », choisissez un modèle : il se pose sur toutes les portes et tous les tiroirs.',
-      'Si le modèle le permet, choisissez son sens, horizontal ou vertical, pour les portes et pour les tiroirs.',
+      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système sans poignée ».',
+      'Choisissez ensuite un modèle : il se pose sur toutes les portes et tous les tiroirs du meuble.',
       'Pour une poignée différente, cliquez sur une porte ou un tiroir du meuble et choisissez son modèle.',
     ],
     tips: [
       'Les portes et tiroirs « Push » s’ouvrent d’une pression : ils n’ont pas de poignée.',
+      'Les portes coulissantes ne prennent qu’une poignée encastrée.',
       'Sans porte ni tiroir, rien à choisir ici : passez à l’étape suivante.',
     ],
   },

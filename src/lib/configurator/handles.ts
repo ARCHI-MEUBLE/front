@@ -12,7 +12,7 @@
 // dès qu'on lui choisit une poignée (ou qu'on applique un choix à tout le meuble), handleType est retiré.
 
 import type { HandleType, Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
-import { getZoneFacade, isDoorContent, isDrawerContent, isPushContent, isSlidingDoor } from './zoneStats';
+import { findZoneById, getZoneFacade, isDoorContent, isDrawerContent, isPushContent, isSlidingDoor } from './zoneStats';
 
 export type HandleShape = 'bar' | 'flat_bar' | 'profile' | 'knob' | 'cup' | 'recessed' | 'leather';
 export type HandleOrientation = 'horizontal' | 'vertical';
@@ -70,6 +70,10 @@ export interface HandleDefaults {
   modelId: number | null;
   doorOrientation: HandleOrientation;
   drawerOrientation: HandleOrientation;
+  // « Système sans poignée » (étape Ouvertures), portée « Pour tout le meuble » : enregistré avec la
+  // configuration, comme le reste de ces choix. Absent ou faux : comme avant. Une façade garde sa poignée si
+  // elle a son propre modèle ou sens de pose (voir resolveZoneHandle), ou son propre retrait (zone.handleHidden).
+  noHandles?: boolean;
 }
 
 export const DEFAULT_HANDLE_DEFAULTS: HandleDefaults = {
@@ -87,6 +91,9 @@ export interface ResolvedHandle {
   orientation: HandleOrientation;
   // La porte ou le tiroir a son propre choix (sinon : celui du meuble)
   customized: boolean;
+  // « Système sans poignée » choisi à l'étape Ouvertures : aucune poignée ne se dessine, même sans modèle ni
+  // ancien type (sinon la vue 3D retombe sur une barre par défaut, voir Handle dans StructuralElements.tsx)
+  hidden?: boolean;
 }
 
 export function isHandleShape(value: unknown): value is HandleShape {
@@ -180,9 +187,18 @@ export function resolveZoneHandle(
   const ownOrientation = isHandleOrientation(zone.handleOrientation) ? zone.handleOrientation : null;
   const customized = zone.handleModelId != null || ownOrientation !== null;
 
+  // « Système sans poignée » posé sur cette seule façade (étape Ouvertures) : rien ne se dessine, avant même de
+  // regarder un éventuel modèle ou ancien type, qui ne comptent plus tant que ce choix tient
+  if (zone.handleHidden) {
+    return { model: null, legacyType: null, orientation: furnitureOrientation, customized: true, hidden: true };
+  }
+
   // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon celui du meuble s'il l'est,
   // sinon la première cuvette de l'admin (aucune : pas de poignée, plutôt qu'une barre qui bloquerait le vantail)
   if (hasSlidingDoor(zone)) {
+    if (!customized && defaults.noHandles) {
+      return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
+    }
     const furnitureModel = defaultHandleModel(models, defaults);
     const model = [ownModel, furnitureModel].find(isFlushHandle) ?? firstFlushModel(models);
     return {
@@ -203,6 +219,12 @@ export function resolveZoneHandle(
     };
   }
 
+  // « Système sans poignée » pour tout le meuble (étape Ouvertures) : rien ne se dessine sur cette façade, sauf
+  // si elle a son propre modèle ou sens de pose (ci-dessus, zone.handleHidden gagne toujours en premier)
+  if (!customized && defaults.noHandles) {
+    return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
+  }
+
   return {
     model: ownModel ?? defaultHandleModel(models, defaults),
     legacyType: null,
@@ -216,7 +238,9 @@ export function resolveZoneHandle(
 // 1 verticale, 2 horizontale, 3 bouton, 4 encastrée (ancien type).
 export function handlePromptCode(zone: Zone, kind: HandleFacadeKind, models: HandleModel[], defaults: HandleDefaults): string {
   const resolved = resolveZoneHandle(zone, kind, models, defaults);
-  if (!resolved.customized) return '';
+  // Pas de code pour « sans poignée » : aucun des quatre n'en représente l'absence, émettre une orientation
+  // par défaut tromperait la relecture (voir zoneHandleFromPromptCode)
+  if (!resolved.customized || resolved.hidden) return '';
   if (resolved.legacyType === 'knob' || resolved.model?.shape === 'knob') return '3';
   if (resolved.legacyType === 'recessed' || resolved.model?.shape === 'recessed') return '4';
   return resolved.orientation === 'vertical' ? '1' : '2';
@@ -242,6 +266,9 @@ export function parseHandleDefaults(value: unknown): HandleDefaults {
     drawerOrientation: isHandleOrientation(raw.drawerOrientation)
       ? raw.drawerOrientation
       : DEFAULT_HANDLE_DEFAULTS.drawerOrientation,
+    // Absent côté type (et ici) quand faux : ne change pas la forme de l'objet pour les configurations déjà
+    // enregistrées avant ce champ
+    ...(raw.noHandles === true ? { noHandles: true } : {}),
   };
 }
 
@@ -257,6 +284,7 @@ export function clearZoneHandles(
     if (kind && (!only || only === kind)) {
       next = { ...zone };
       delete next.handleType;
+      delete next.handleHidden;
       if (fields.includes('model')) delete next.handleModelId;
       if (fields.includes('orientation')) delete next.handleOrientation;
     }
@@ -272,11 +300,12 @@ export function clearZoneHandles(
   return visit(root);
 }
 
-// Pose (ou retire, avec null) le choix propre d'une porte ou d'un tiroir
+// Pose (ou retire, avec null) le choix propre d'une porte ou d'un tiroir. hidden : « Système sans poignée »
+// posé sur cette seule façade, qui écrase le modèle et le sens de pose (ignorés quand il est présent)
 export function setZoneHandle(
   root: Zone,
   zoneId: string,
-  choice: { modelId: number | null; orientation: HandleOrientation | null } | null
+  choice: { modelId: number | null; orientation: HandleOrientation | null; hidden?: boolean } | null
 ): Zone {
   const visit = (zone: Zone): Zone => {
     if (zone.id === zoneId) {
@@ -284,8 +313,13 @@ export function setZoneHandle(
       delete next.handleType;
       delete next.handleModelId;
       delete next.handleOrientation;
-      if (choice?.modelId != null) next.handleModelId = choice.modelId;
-      if (choice?.orientation) next.handleOrientation = choice.orientation;
+      delete next.handleHidden;
+      if (choice?.hidden) {
+        next.handleHidden = true;
+      } else {
+        if (choice?.modelId != null) next.handleModelId = choice.modelId;
+        if (choice?.orientation) next.handleOrientation = choice.orientation;
+      }
       return next;
     }
     if (!zone.children) return zone;
@@ -295,6 +329,35 @@ export function setZoneHandle(
   return visit(root);
 }
 
+// Id des façades d'un type (portes, ou tiroirs), dans l'ordre de l'arbre
+function kindFacadeIds(root: Zone, kind: HandleFacadeKind): string[] {
+  return listHandleFacades(root)
+    .filter((facade) => facade.kind === kind)
+    .map((facade) => facade.zone.id);
+}
+
+// Pose le même modèle (et le même sens de pose) sur toutes les façades d'un type à la fois : un raccourci pour
+// ne pas cliquer chaque porte ou chaque tiroir une par une, qui remplace le choix propre de chacune
+export function setKindModel(root: Zone, kind: HandleFacadeKind, modelId: number, orientation: HandleOrientation | null): Zone {
+  return kindFacadeIds(root, kind).reduce((acc, id) => setZoneHandle(acc, id, { modelId, orientation }), root);
+}
+
+// Change seulement le sens de pose de toutes les façades d'un type à la fois : chacune garde son propre modèle
+export function setKindOrientation(root: Zone, kind: HandleFacadeKind, orientation: HandleOrientation): Zone {
+  return kindFacadeIds(root, kind).reduce((acc, id) => {
+    const zone = findZoneById(acc, id);
+    return setZoneHandle(acc, id, { modelId: zone?.handleModelId ?? null, orientation });
+  }, root);
+}
+
+// Retire (hidden true), ou remet (false), la poignée de toutes les façades d'un type à la fois
+export function setKindHidden(root: Zone, kind: HandleFacadeKind, hidden: boolean): Zone {
+  return kindFacadeIds(root, kind).reduce(
+    (acc, id) => setZoneHandle(acc, id, hidden ? { modelId: null, orientation: null, hidden: true } : null),
+    root
+  );
+}
+
 // Ligne « Poignées » des récapitulatifs : « Barre ronde noire (verticale) », ou plusieurs modèles séparés par des virgules
 export function summarizeHandles(root: Zone, models: HandleModel[], defaults: HandleDefaults): string | null {
   const facades = listHandleFacades(root);
@@ -302,8 +365,12 @@ export function summarizeHandles(root: Zone, models: HandleModel[], defaults: Ha
   const labels = new Map<string, number>();
   for (const { zone, kind } of facades) {
     const resolved = resolveZoneHandle(zone, kind, models, defaults);
-    const name = resolved.model?.name ?? (resolved.legacyType ? LEGACY_HANDLE_LABELS[resolved.legacyType] : 'Poignée standard');
-    const hasOrientation = resolved.model ? shapeHasOrientation(resolved.model.shape) : legacyOrientation(resolved.legacyType) !== null || !resolved.legacyType;
+    const name = resolved.hidden
+      ? 'Sans poignée'
+      : resolved.model?.name ?? (resolved.legacyType ? LEGACY_HANDLE_LABELS[resolved.legacyType] : 'Poignée standard');
+    const hasOrientation =
+      !resolved.hidden &&
+      (resolved.model ? shapeHasOrientation(resolved.model.shape) : legacyOrientation(resolved.legacyType) !== null || !resolved.legacyType);
     const label = hasOrientation ? `${name} (${HANDLE_ORIENTATION_LABELS[resolved.orientation].toLowerCase()})` : name;
     labels.set(label, (labels.get(label) ?? 0) + 1);
   }

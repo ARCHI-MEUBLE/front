@@ -22,6 +22,7 @@ import { Books, Plant, Vase, Lamp, CompartmentLight, CableHole, ShelfDecoration 
 import { ScreenshotCapture } from './scene/ScreenshotCapture';
 import { ZoneHighlights } from './scene/ZoneHighlights';
 import { ZoneHoverTag } from './scene/ZoneHoverTag';
+import { SelectionButtons } from './scene/SelectionButtons';
 import { CameraRig, type CameraApi } from './scene/CameraRig';
 import { CameraToolbar } from './scene/CameraToolbar';
 import { createDoubleClickDetector, isRealClick } from './scene/pointer';
@@ -67,8 +68,12 @@ interface ThreeViewerProps {
     selectedZoneIds?: string[];
     // false : la zone sélectionnée n'est soulignée que par un contour, sans voile orangé (choix des couleurs)
     selectionTint?: boolean;
-    // Compartiments voisins de la sélection que l'on peut lui ajouter d'un clic (étape Portes)
+    // Compartiments voisins de la sélection que l'on peut lui ajouter via leur bouton « + » (étape Portes)
     neighborZoneIds?: string[];
+    onAddNeighbor?: (id: string) => void;
+    // Compartiments de la sélection que l'on peut en retirer via leur bouton « − » (étape Portes)
+    removableZoneIds?: string[];
+    onRemoveFromSelection?: (id: string) => void;
     onSelectZone?: (id: string | null) => void;
     selectedPanelIds?: Set<string>;
     onSelectPanel?: (panelId: string | null) => void;
@@ -128,6 +133,9 @@ export function Furniture({
                        selectedZoneIds = [],
                        selectionTint = true,
                        neighborZoneIds = [],
+                       onAddNeighbor,
+                       removableZoneIds = [],
+                       onRemoveFromSelection,
                        onSelectZone,
                        selectedPanelIds = new Set(),
                        onSelectPanel,
@@ -330,18 +338,28 @@ export function Furniture({
     const furnitureHandleModelId = handleDefaults?.modelId ?? null;
     const doorHandleOrientation = handleDefaults?.doorOrientation ?? DEFAULT_HANDLE_DEFAULTS.doorOrientation;
     const drawerHandleOrientation = handleDefaults?.drawerOrientation ?? DEFAULT_HANDLE_DEFAULTS.drawerOrientation;
+    const furnitureNoHandles = handleDefaults?.noHandles ?? false;
     const furnitureHandles = useMemo<HandleDefaults>(
-        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation }),
-        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation]
+        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation, noHandles: furnitureNoHandles }),
+        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation, furnitureNoHandles]
+    );
+    // Poignée d'une porte ou d'un tiroir : « Système sans poignée » (étape Ouvertures) et le retrait d'une seule
+    // façade s'appliquent déjà dans resolveZoneHandle (defaults.noHandles / zone.handleHidden)
+    const resolveHandle = useCallback(
+        (zone: Zone, kind: 'door' | 'drawer'): ResolvedHandle => resolveZoneHandle(zone, kind, handleModels, furnitureHandles),
+        [handleModels, furnitureHandles]
     );
     // Porte globale (ancien format) : pas de zone à elle, elle suit le choix du meuble
     const rootDoorHandle = useMemo<ResolvedHandle>(
-        () => ({
-            model: defaultHandleModel(handleModels, furnitureHandles),
-            legacyType: null,
-            orientation: furnitureHandles.doorOrientation,
-            customized: false,
-        }),
+        () =>
+            furnitureHandles.noHandles
+                ? { model: null, legacyType: null, orientation: furnitureHandles.doorOrientation, customized: false, hidden: true }
+                : {
+                      model: defaultHandleModel(handleModels, furnitureHandles),
+                      legacyType: null,
+                      orientation: furnitureHandles.doorOrientation,
+                      customized: false,
+                  },
         [handleModels, furnitureHandles]
     );
 
@@ -997,7 +1015,7 @@ export function Furniture({
                             topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
-                            handle={resolveZoneHandle(zone, 'drawer', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'drawer')}
                             isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -1079,7 +1097,7 @@ export function Furniture({
                                 height={height}
                                 hexColor={zone.zoneColor?.hex || finalDoorColor}
                                 imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                                handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                                handle={resolveHandle(zone, 'door')}
                                 isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -1095,7 +1113,7 @@ export function Furniture({
                     const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                     const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
                     // Poignée de la porte (les deux battants d'une double en portent une chacun)
-                    const doorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                    const doorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                     if (isMirror) {
                         items.push(
@@ -1187,7 +1205,7 @@ export function Furniture({
                             height={height}
                             hexColor={zone.zoneColor?.hex || finalDoorColor}
                             imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                            handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'door')}
                             isOpen={openCompartments[zone.id]}
                         />
                     </group>
@@ -1203,7 +1221,7 @@ export function Furniture({
 
                 const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                 const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
-                const groupDoorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                const groupDoorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                 if (isMirror) {
                     items.push(
@@ -1333,7 +1351,7 @@ export function Furniture({
         separatorColor, separatorImageUrl,
         openCompartments, showDecorations, hideFacades, zoneHandlers,
         selectedPanelIds, onSelectPanel,
-        handleModels, furnitureHandles
+        handleModels, furnitureHandles, resolveHandle
     ]);
 
 
@@ -1347,22 +1365,6 @@ export function Furniture({
     // Fourni (édition) : un clic sur une planche la choisit et ouvre son menu (« Supprimer la planche »).
     // Sans lui (consultation), un clic sur un panneau tombe sur le compartiment qu'il borde.
     const panelToolActive = !!onSelectPanel;
-    const backPanelHandlers = panelToolActive
-        ? {
-            onPointerOver: (e: ThreeEvent<PointerEvent>) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-            },
-            onPointerOut: () => {
-                document.body.style.cursor = 'default';
-            },
-            onClick: (e: ThreeEvent<MouseEvent>) => {
-                e.stopPropagation();
-                if (!isRealClick(e)) return;
-                handlePanelSelect(selectedPanelIds.has('panel-back') ? null : 'panel-back');
-            },
-        }
-        : {};
 
     // Porte globale (ancien format) : un clic ouvre ou ferme les portes et sélectionne le meuble entier
     const rootDoorHandlers = {
@@ -1602,6 +1604,15 @@ export function Furniture({
                 neighborZoneIds={neighborZoneIds}
                 hoveredZoneId={hoveredZoneId}
                 selectionTint={selectionTint}
+                structureColor={finalStructureColor}
+            />
+            <SelectionButtons
+                rootZone={rootZone}
+                layout={layout}
+                neighborZoneIds={neighborZoneIds}
+                onAdd={onAddNeighbor}
+                removableZoneIds={removableZoneIds}
+                onRemove={onRemoveFromSelection}
             />
             {hoveredZoneId && rootZone && (
                 <ZoneHoverTag
@@ -1738,36 +1749,20 @@ export function Furniture({
                             />
                         )
                     ))}
-                    {panelToolActive && panelSegments.backSegments.map((segment) => (
-                        <PanelSegmentHitbox
-                            key={segment.id}
-                            panelId={segment.id}
-                            position={[segment.x, segment.y, backPanelZ]}
-                            size={[segment.width, segment.height, 0.004]}
-                            isSelected={selectedPanelIds.has(segment.id)}
-                            onSelect={handlePanelSelect}
-                            isDeleted={deletedPanelIds.has(segment.id)}
-                        />
-                    ))}
+                    {/* Pas de zone de clic sur le fond : vu de derrière, un clic traverse la plaque et sélectionne
+                        le compartiment (les autres planches gardent la leur). Le fond d'un compartiment se retire
+                        avec « Sans fond » dans les réglages du compartiment. */}
                 </>
             ) : (
-                <group {...backPanelHandlers}>
-                    <BackPanelWithOpenings
-                        totalWidth={w - 0.01}
-                        totalHeight={sideHeight - 0.01}
-                        yOffset={sideHeight/2 + yOffset}
-                        zOffset={backPanelZ}
-                        openSpaces={openSpaceInfo}
-                        hexColor={finalBackColor}
-                        imageUrl={finalBackImageUrl}
-                    />
-                    {selectedPanelIds.has('panel-back') && (
-                        <mesh position={[0, sideHeight/2 + yOffset, backPanelZ + 0.001]}>
-                            <boxGeometry args={[w - 0.005, sideHeight - 0.005, 0.006]} />
-                            <meshBasicMaterial color="#3B3E58" wireframe transparent opacity={0.5} toneMapped={false} />
-                        </mesh>
-                    )}
-                </group>
+                <BackPanelWithOpenings
+                    totalWidth={w - 0.01}
+                    totalHeight={sideHeight - 0.01}
+                    yOffset={sideHeight/2 + yOffset}
+                    zOffset={backPanelZ}
+                    openSpaces={openSpaceInfo}
+                    hexColor={finalBackColor}
+                    imageUrl={finalBackImageUrl}
+                />
             )}
         </group>
         {roundedLeft && (
