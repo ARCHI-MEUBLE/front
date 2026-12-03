@@ -320,10 +320,16 @@ export function shrinkSelection(root: Zone, selectedIds: string[], removedId: st
   return best;
 }
 
-// Éléments de la sélection que l'on peut en retirer d'un clic (pour les signaler dans la vue 3D)
+// Éléments (cases) couverts par la sélection, sans doublon
+export function selectedUnitIds(root: Zone, selectedIds: string[]): string[] {
+  return [...new Set(selectedIds.flatMap((id) => unitsOf(root, id).map((unit) => unit.id)))];
+}
+
+// Éléments de la sélection que l'on peut en retirer d'un clic (pour les signaler dans la vue 3D). Quand la
+// sélection n'est qu'une case, elle seule est proposée : la retirer revient à la désélectionner
 export function removableSelectedIds(root: Zone, selectedIds: string[]): string[] {
-  const ids = [...new Set(selectedIds.flatMap((id) => unitsOf(root, id).map((unit) => unit.id)))];
-  if (ids.length < 2) return [];
+  const ids = selectedUnitIds(root, selectedIds);
+  if (ids.length < 2) return ids;
   return ids.filter((id) => shrinkSelection(root, selectedIds, id));
 }
 

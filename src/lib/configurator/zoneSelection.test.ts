@@ -90,9 +90,16 @@ describe('shrinkSelection', () => {
 });
 
 describe('removableSelectedIds', () => {
-  it('lists the compartments that can leave a multi-selection, none for a single one', () => {
+  it('lists the compartments that can leave a multi-selection', () => {
     expect(removableSelectedIds(grid(), ['a', 'b']).sort()).toEqual(['a', 'b']);
-    expect(removableSelectedIds(grid(), ['a'])).toEqual([]);
+  });
+
+  it('offers a single selected compartment so it can be deselected', () => {
+    expect(removableSelectedIds(grid(), ['a'])).toEqual(['a']);
+  });
+
+  it('offers nothing when nothing is selected', () => {
+    expect(removableSelectedIds(grid(), [])).toEqual([]);
   });
 });
 

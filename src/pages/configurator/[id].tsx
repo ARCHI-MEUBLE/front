@@ -113,7 +113,7 @@ import { displayColorName } from '@/lib/displayNames';
 import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
 import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
-import { extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, shrinkSelection } from '@/lib/configurator/zoneSelection';
+import { extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, selectedUnitIds, shrinkSelection } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 
@@ -985,8 +985,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setZoneTouched(true);
   }, [rootZone, selectedZoneIds]);
 
-  // Bouton « − » d'un compartiment choisi : le retire de la sélection actuelle
+  // Bouton « − » d'un compartiment choisi : le retire de la sélection actuelle (seul, il la vide)
   const handleRemoveFromSelection = useCallback((zoneId: string) => {
+    const units = selectedUnitIds(rootZone, selectedZoneIds);
+    if (units.length === 1 && units[0] === zoneId) {
+      setSelectedPanelIds(new Set());
+      setSelectedZoneIds([]);
+      return;
+    }
     const shrunk = shrinkSelection(rootZone, selectedZoneIds, zoneId);
     if (!shrunk) return;
     setSelectedPanelIds(new Set());
@@ -1006,9 +1012,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     [activeStep, isViewMode, rootZone, selectedZoneIds]
   );
 
-  // Compartiments de la sélection que l'on peut en retirer : signalés dans la vue 3D (sélection de plusieurs seulement)
+  // Compartiments de la sélection que l'on peut en retirer : signalés dans la vue 3D (une case seule aussi : pour la désélectionner)
   const removableZoneIds = useMemo(
-    () => (activeStep === STEP.DOORS && !isViewMode && selectedZoneIds.length > 1 ? removableSelectedIds(rootZone, selectedZoneIds) : []),
+    () => (activeStep === STEP.DOORS && !isViewMode && selectedZoneIds.length > 0 ? removableSelectedIds(rootZone, selectedZoneIds) : []),
     [activeStep, isViewMode, rootZone, selectedZoneIds]
   );
 
