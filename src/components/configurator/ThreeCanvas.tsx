@@ -256,7 +256,7 @@ export function Furniture({
         const hex = componentColors?.structure?.hex;
         return (hex && hex !== '') ? hex : baseStructureColor;
     }, [useMultiColor, componentColors?.structure?.hex, baseStructureColor]);
-
+    
     // Une partie qui a sa propre couleur (hex) n'hérite pas de la texture de la structure :
     // son imageUrl nul signifie « aucune image », pas « hériter ».
     const resolvePartImageUrl = (part: { hex: string | null; imageUrl?: string | null } | undefined, inherited: string | null) =>
@@ -276,7 +276,7 @@ export function Furniture({
     const finalShelfImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
         return resolvePartImageUrl(componentColors?.shelves, finalStructureImageUrl);
-    }, [useMultiColor, componentColors?.shelves, baseStructureImageUrl, finalStructureImageUrl]);
+    }, [useMultiColor, componentColors?.shelves?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDoorColor = useMemo(() => {
         if (!useMultiColor) return baseStructureColor;
