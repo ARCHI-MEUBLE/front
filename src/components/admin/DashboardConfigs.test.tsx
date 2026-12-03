@@ -44,6 +44,11 @@ describe('DashboardConfigs', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const rowOf = (id: number) => screen.getByText(`#${id}`).closest('tr') as HTMLElement;
+  // Fenêtre (panneau « Détails » ou confirmation) qui contient ce texte. Une recherche par rôle dans toute la page
+  // (207 lignes) prend plusieurs secondes sous jsdom et faisait dépasser le délai des tests : on cherche dans la
+  // fenêtre seule.
+  const dialogWith = async (text: string | RegExp) =>
+    (await screen.findByText(text)).closest('[role="dialog"]') as HTMLElement;
 
   it('loads every configuration page by page', async () => {
     render(<DashboardConfigs />);
@@ -59,20 +64,21 @@ describe('DashboardConfigs', () => {
     expect(within(rowOf(2)).getByRole('button', { name: /Créer/ })).toBeInTheDocument();
 
     fireEvent.click(within(rowOf(1)).getByRole('button', { name: /Détails/ }));
-    expect(await screen.findByText(/Une commande existe pour ce meuble/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Validée' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'En commande' })).toBeNull();
+    const panel = await dialogWith(/Une commande existe pour ce meuble/);
+    expect(panel).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Validée' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'En commande' })).toBeNull();
   });
 
   it('offers only the manual statuses, with what each one means', async () => {
     render(<DashboardConfigs />);
     await screen.findByText('207 résultats');
     fireEvent.click(within(rowOf(2)).getByRole('button', { name: /Détails/ }));
-    await screen.findByText(/il ne peut pas encore la commander depuis son panier/);
-    expect(screen.getByRole('button', { name: 'En attente' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Validée' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Annulée' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'En commande' })).toBeNull();
+    const panel = await dialogWith(/il ne peut pas encore la commander depuis son panier/);
+    expect(within(panel).getByRole('button', { name: 'En attente' })).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Validée' })).toBeEnabled();
+    expect(within(panel).getByRole('button', { name: 'Annulée' })).toBeEnabled();
+    expect(within(panel).queryByRole('button', { name: 'En commande' })).toBeNull();
   });
 
   it('asks for confirmation in a dialog before creating the order, and shows the server error there', async () => {
@@ -81,8 +87,8 @@ describe('DashboardConfigs', () => {
     await screen.findByText('207 résultats');
     fireEvent.click(within(rowOf(2)).getByRole('button', { name: /Créer/ }));
 
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Créer la commande ?')).toBeInTheDocument();
+    const dialog = await dialogWith('Créer la commande ?');
+    expect(dialog).not.toBeNull();
     expect(within(dialog).getByText(/Meuble 2, pour Camille Test2/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Créer la commande' }));
 

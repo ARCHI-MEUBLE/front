@@ -407,6 +407,12 @@
   to { transform: translateY(0); }
 }
 
+/* Configurateur, téléphone : l'aide d'une étape monte du bas de l'écran */
+@keyframes am-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
 /* Plan 2D : la cote qu'on vient de modifier (largeur ou hauteur) s'allume puis revient au calme */
 @keyframes am-cote-flash {
   0%, 45% { background-color: var(--am-navy); color: #fff; }
