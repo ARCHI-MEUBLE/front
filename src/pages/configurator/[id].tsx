@@ -22,6 +22,7 @@ const ThreeViewer = dynamic(() => import('@/components/configurator/ThreeViewer'
 import DimensionsPanel from '@/components/configurator/DimensionsPanel';
 import StepNav from '@/components/configurator/steps/StepNav';
 import StepIntro from '@/components/configurator/steps/StepIntro';
+import StepHelp from '@/components/configurator/steps/StepHelp';
 import StepSection from '@/components/configurator/steps/StepSection';
 import DivisionSteps, { zoneAtLevel, type DivisionLevel } from '@/components/configurator/steps/DivisionSteps';
 import ZoneQuickMenu from '@/components/configurator/steps/ZoneQuickMenu';
@@ -3091,7 +3092,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </div>
                     )}
 
-                    <StepIntro step={CONFIG_STEPS[activeStep - 1]} total={LAST_STEP} />
+                    <StepIntro
+                      step={CONFIG_STEPS[activeStep - 1]}
+                      total={LAST_STEP}
+                      help={<StepHelp activeStep={activeStep} onGoToStep={goToStep} />}
+                    />
 
                     {activeStep === STEP.DIMENSIONS && (
                       <div className="space-y-4">
@@ -3185,7 +3190,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             />
                           )}
                           <p className="text-[11px] leading-relaxed text-black/65">
-                            Astuce : maintenez Maj et cliquez sur un compartiment voisin pour poser une seule porte sur l&apos;ensemble.
+                            {/* Un simple clic sur un voisin l'ajoute à la sélection (handleZoneClick) : Maj n'est pas nécessaire */}
+                            Astuce : pour poser une seule porte sur plusieurs compartiments, cliquez ensuite sur un compartiment
+                            voisin (entouré de pointillés dans la vue 3D). La croix du petit menu efface la sélection pour recommencer.
                           </p>
                         </StepSection>
                       </>
