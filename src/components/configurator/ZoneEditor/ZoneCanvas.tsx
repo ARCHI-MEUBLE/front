@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect, SyntheticEvent, KeyboardEvent } from 'react';
-import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Pencil, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Layers, Pencil, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
 import { Zone, ZoneContent, ZONE_CONTENT_META } from './types';
 import { moveDivider } from '@/lib/configurator/zoneResize';
 import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M } from '@/lib/configurator/zoneBounds';
@@ -7,6 +7,8 @@ import { planChain, type ChainSegment, type PlanFrame } from '@/lib/configurator
 import type { DimensionKey } from '@/lib/configurator/constraints';
 import { layoutLeafText } from './leafLayout';
 import { CHAIN_GUTTER_PX, DIMENSION_GUTTER_PX, DimensionChain, DimensionLine, PlanValue, type ChainItem } from './PlanDimensions';
+import { PerimeterPlanks, PlankMark } from './PlankMarks';
+import { PLANK_THICKNESS_MM, removedPerimeterSides, separatorPlankCount } from '@/lib/configurator/planPlanks';
 import {
     activeAxis,
     dimensionForDivider,
@@ -162,6 +164,8 @@ interface ZoneNodeProps {
     insideSelection?: boolean;
     // Cotes des cases modifiables au double-clic
     editing?: PlanDimensionEditing;
+    // Épaisseur des cloisons et des étagères : bande hachurée à l'échelle et pastille sur chacune
+    showThickness?: boolean;
 }
 
 function ZoneNode({
@@ -180,6 +184,7 @@ function ZoneNode({
                       panelPath = '',
                       insideSelection = false,
                       editing,
+                      showThickness = false,
                   }: ZoneNodeProps) {
     const isSelected = selectedZoneIds.includes(zone.id);
     const activeDimension = useActiveDimension();
@@ -457,7 +462,18 @@ function ZoneNode({
                             panelPath={childPath}
                             insideSelection={insideSelection || isSelected}
                             editing={editing}
+                            showThickness={showThickness}
                         />
+
+                        {showThickness && showDivider && !dividerRemoved && pxPerMm && separatorPlankCount(zone, index) > 0 && (
+                            // Planche(s) à l'épaisseur réelle, entre cet enfant et le suivant : deux entre des caissons
+                            <PlankMark
+                                orientation={isHorizontal ? 'horizontal' : 'vertical'}
+                                count={separatorPlankCount(zone, index) === 2 ? 2 : 1}
+                                pxPerMm={pxPerMm}
+                                lengthPx={(isHorizontal ? realWidth : realHeight) * pxPerMm}
+                            />
+                        )}
 
                         {dividerRemoved && (
                             // Planche retirée dans la vue 3D : le plan la montre en pointillés au lieu d'un séparateur plein
@@ -557,6 +573,8 @@ export default function ZoneCanvas({
                                    }: ZoneCanvasProps) {
                                        const canvasContainerRef = useRef<HTMLDivElement>(null);
                                        const [availableWidth, setAvailableWidth] = useState<number | null>(null);
+    // Épaisseur des planches (côtés, dessus, dessous, cloisons, étagères) : visible par défaut, masquable
+    const [showThickness, setShowThickness] = useState(true);
     // Largeur ou hauteur du meuble en cours de réglage (étape Dimensions) : sa ligne de cote s'éclaire
     const furnitureAxis = activeAxis(useActiveDimension(), 'furniture');
     // Largeur déclarée d'origine (bords arrondis compris) : `width` reçu ici est déjà réduit des
@@ -695,19 +713,35 @@ export default function ZoneCanvas({
             {/* En-tête : la profondeur, seule mesure que le plan vu de face ne peut pas coter */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-lg font-semibold text-black">Plan du meuble</h3>
-                {depth !== undefined && (
-                    <span className="flex items-center gap-1 text-xs text-black/65">
-                        Profondeur
-                        <PlanValue
-                            valueMm={Math.round(depth)}
-                            name="Profondeur du meuble"
-                            onCommit={changeFurniture('depth')}
-                            className="px-1 py-px font-mono font-semibold text-black"
-                        >
-                            {Math.round(depth)} mm
-                        </PlanValue>
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        aria-pressed={showThickness}
+                        title={`${showThickness ? 'Masquer' : 'Afficher'} l'épaisseur des planches (${PLANK_THICKNESS_MM} mm)`}
+                        onClick={() => setShowThickness((value) => !value)}
+                        className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                            showThickness
+                                ? 'border-am-navy bg-am-navy text-white'
+                                : 'border-black/20 bg-white text-black/65 hover:border-am-navy/50 hover:text-black'
+                        }`}
+                    >
+                        <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                        Épaisseurs
+                    </button>
+                    {depth !== undefined && (
+                        <span className="flex items-center gap-1 text-xs text-black/65">
+                            Profondeur
+                            <PlanValue
+                                valueMm={Math.round(depth)}
+                                name="Profondeur du meuble"
+                                onCommit={changeFurniture('depth')}
+                                className="px-1 py-px font-mono font-semibold text-black"
+                            >
+                                {Math.round(depth)} mm
+                            </PlanValue>
+                        </span>
+                    )}
+                </div>
             </div>
 
             {/* Canvas GRAND - Conteneur qui s'adapte au canvas */}
@@ -774,7 +808,16 @@ export default function ZoneCanvas({
                                         pxPerMm={mmToPx}
                                         deletedPanelIds={deletedPanelIds}
                                         editing={editing}
+                                        showThickness={showThickness}
                                     />
+                                    {showThickness && (
+                                        <PerimeterPlanks
+                                            widthPx={carcassCanvasWidth}
+                                            heightPx={carcassCanvasHeight}
+                                            pxPerMm={mmToPx}
+                                            hiddenSides={removedPerimeterSides(deletedPanelIds)}
+                                        />
+                                    )}
                                 </div>
                                 {roundedRight && roundedBand('right', roundedRightWidthMm, roundedRightCanvasWidth)}
                             </div>
@@ -806,6 +849,11 @@ export default function ZoneCanvas({
             <p className="mt-4 text-center text-base text-black/65">
                 {showNumbers ? "Les numéros correspondent à l'inventaire détaillé" : "Cliquez sur une zone pour la modifier"}
             </p>
+            {showThickness && (
+                <p className="mt-1 text-center text-sm text-black/65">
+                    {`Les bandes hachurées sont les planches : ${PLANK_THICKNESS_MM} mm d'épaisseur.`}
+                </p>
+            )}
             {editing && !showNumbers && (
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-sm text-black/65">
                     <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

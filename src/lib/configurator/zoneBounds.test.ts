@@ -157,14 +157,30 @@ describe('getZoneInteriorSizeMm', () => {
     expect(size.height).toBeCloseTo(730 - plinthMm - 2 * thicknessMm, 6);
   });
 
-  it('shares the interior between columns, panel thickness of each divider deducted', () => {
+  it('shares the interior between caissons, a double panel (2 × thickness) deducted at each limit', () => {
+    // Division verticale à la racine : des caissons, chacun a sa propre paroi
     const root: Zone = { id: 'root', type: 'vertical', children: [leaf('a'), leaf('b'), leaf('c')] };
     const interiorWidth = 1500 - 2 * thicknessMm;
-    const share = (interiorWidth - 2 * thicknessMm) / 3;
+    const share = (interiorWidth - 2 * 2 * thicknessMm) / 3;
 
     const a = getZoneInteriorSizeMm(root, 'a', 1500, 730, false)!;
     expect(a.width).toBeCloseTo(share, 6);
     expect(a.height).toBeCloseTo(730 - 2 * thicknessMm, 6);
+  });
+
+  it('deducts a single panel for a partition inside a caisson', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      splitRatio: 50,
+      children: [leaf('left'), { id: 'right', type: 'vertical', children: [leaf('r0'), leaf('r1'), leaf('r2')] }],
+    };
+    const interiorWidth = 1500 - 2 * thicknessMm;
+    const caisson = (interiorWidth - 2 * thicknessMm) / 2;
+    const column = (caisson - 2 * thicknessMm) / 3;
+
+    expect(getZoneInteriorSizeMm(root, 'left', 1500, 730, false)!.width).toBeCloseTo(caisson, 6);
+    expect(getZoneInteriorSizeMm(root, 'r1', 1500, 730, false)!.width).toBeCloseTo(column, 6);
   });
 
   it('returns null for an unknown zone', () => {

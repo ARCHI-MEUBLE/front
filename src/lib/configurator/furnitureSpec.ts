@@ -457,7 +457,7 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     lines.push('', 'DÉCOUPAGE INTÉRIEUR');
     lines.push(
       "Arbre des divisions : chaque groupe se partage en niveaux (de haut en bas) ou en colonnes (de gauche à droite) selon les " +
-        `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites (aucune entre deux tiroirs voisins, sauf mention contraire). Les compartiments sont numérotés comme sur le plan.`
+        `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites (${2 * THICKNESS_MM} mm, deux planches, entre deux caissons ; aucune entre deux tiroirs voisins, sauf mention contraire). Les compartiments sont numérotés comme sur le plan.`
     );
     describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colors }, 'Meuble entier', 0, lines);
   }
