@@ -1,16 +1,19 @@
 import { useState, useEffect } from 'react';
 import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
-import { getChildRatios } from '@/lib/configurator/zoneStats';
+import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
 import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
+import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
+import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
+import ColorCheckBadge from '../ColorCheckBadge';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
 // propre sélecteur à l'étape Poignées, voir HandleSelector)
-export type ZoneControlSection = 'division' | 'facades' | 'storage' | 'accessories';
+export type ZoneControlSection = 'division' | 'facades' | 'accessories';
 
-export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'storage', 'accessories', 'division'];
+export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'accessories', 'division'];
 
 
 
@@ -30,10 +33,13 @@ interface ZoneControlsProps {
   onSelectParent?: () => void;
   onToggleLight?: (zoneId: string) => void;
   onToggleCableHole?: (zoneId: string) => void;
+  // Garder la planche entre deux tiroirs empilés (id de la division horizontale)
+  onToggleKeepDividers?: (zoneId: string) => void;
   onToggleDressing?: (zoneId: string) => void;
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
   onSetNicheOffset?: (zoneId: string, offsetMm: number | undefined) => void;
+  onSetDrawerModel?: (zoneId: string, modelKey: string) => void;
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
   depthMm?: number; // Profondeur du meuble en mm
@@ -292,6 +298,51 @@ function OptionTile({
   );
 }
 
+// Vignette d'une référence de tiroir : même sélection (bordure, anneau, coche) que les tuiles de couleur et
+// de poignée, mais grisée (comme OptionTile) quand aucune profondeur de la référence ne tient dans le meuble.
+function DrawerModelTile({
+  model,
+  selected,
+  disabledReason,
+  onSelect,
+}: {
+  model: DrawerModel;
+  selected: boolean;
+  disabledReason?: string;
+  onSelect: () => void;
+}) {
+  const disabled = !!disabledReason && !selected;
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      disabled={disabled}
+      aria-pressed={selected}
+      title={disabledReason ?? model.name}
+      className="group flex min-w-0 flex-col gap-1.5 text-left"
+    >
+      <div
+        className={`relative aspect-square border-2 p-0.5 transition-all ${
+          selected
+            ? 'border-am-navy ring-4 ring-am-navy/15'
+            : disabled
+              ? 'cursor-not-allowed border-black/10 opacity-40'
+              : 'border-black/10 group-hover:border-am-navy'
+        }`}
+        style={{ borderRadius: '2px' }}
+      >
+        <div className="h-full w-full overflow-hidden" aria-hidden="true">
+          <DrawerModelPreview model={model} />
+        </div>
+        {selected && <ColorCheckBadge />}
+      </div>
+      <span className={`line-clamp-2 text-[11px] leading-tight ${selected ? 'font-medium text-black' : 'text-black/65'}`}>
+        {disabledReason ?? model.name}
+      </span>
+    </button>
+  );
+}
+
 function ToggleRow({
   icon: Icon,
   iconActiveClass,
@@ -450,10 +501,12 @@ export default function ZoneControls({
   onSelectParent,
   onToggleLight,
   onToggleCableHole,
+  onToggleKeepDividers,
   onToggleDressing,
   onApplyNoBack,
   onGroupZones,
   onSetNicheOffset,
+  onSetDrawerModel,
   zoneHeightMm,
   zoneWidthMm,
   depthMm,
@@ -476,6 +529,9 @@ export default function ZoneControls({
   const zoneWidth = zoneWidthMm ?? 0;
   const zoneHeight = zoneHeightMm ?? 0;
   const depth = depthMm ?? Infinity;
+  // Profondeur utile approchée (marge fond + montage) : juste pour griser une référence trop juste dans ce
+  // sélecteur, le calcul exact se refait dans la vue 3D (voir ThreeCanvas, resolveDrawerDepthMm).
+  const drawerUsableDepthMm = Number.isFinite(depth) ? Math.max(depth - 20, 0) : Infinity;
   const knownSize = zoneWidth > 0 && zoneHeight > 0;
   const facadeReason = (content: ZoneContent, width = zoneWidth) =>
     width > 0 ? facadeAvailability(content, width, depth).reason : undefined;
@@ -495,6 +551,24 @@ export default function ZoneControls({
   const cmLabel = (mm: number) => `${Math.round(mm / 10)} cm`;
   const railReason = knownSize ? hangingRailAvailability(zoneWidth, zoneHeight, depth).reason : undefined;
   const currentFacade = isLeaf ? (selectedZone.content ?? 'empty') : (selectedZone.doorContent ?? 'empty');
+  // Division horizontale où deux tiroirs se touchent : c'est elle qui décide de garder ou non les planches.
+  // Sur un compartiment, l'option n'apparaît que si ce tiroir touche un autre tiroir (au-dessus ou en dessous).
+  const leafIndex = isLeaf && parentZone ? (parentZone.children ?? []).findIndex((child) => child.id === selectedZone.id) : -1;
+  const parentPairs = leafIndex >= 0 && parentZone ? drawerPairs(parentZone) : [];
+  const dividerGroup = isLeaf
+    ? (parentZone && (parentPairs[leafIndex - 1] || parentPairs[leafIndex]) ? parentZone : null)
+    : (canKeepDividers(selectedZone) ? selectedZone : null);
+  const keepDividersRow =
+    dividerGroup && onToggleKeepDividers ? (
+      <ToggleRow
+        icon={Rows3}
+        iconActiveClass="text-am-navy"
+        label="Planche entre les tiroirs"
+        desc={dividerGroup.keepDividers ? 'Une planche sépare chaque tiroir' : 'Tiroirs collés : plus de place, moins de matière'}
+        active={!!dividerGroup.keepDividers}
+        onClick={() => onToggleKeepDividers(dividerGroup.id)}
+      />
+    ) : null;
 
   const applyFacade = (content: ZoneContent) => {
     // Plusieurs compartiments : la porte se pose sur l'ensemble, qui est regroupé pour l'occasion
@@ -541,6 +615,23 @@ export default function ZoneControls({
         />
       );
     });
+
+  // Tiroirs & niches : uniquement sur un compartiment seul, ajoutés à la suite des portes dans le même menu
+  const storageOptionTiles = () =>
+    STORAGE_OPTIONS.map(({ id, icon, label, desc }) => (
+      <OptionTile
+        key={id}
+        icon={icon}
+        label={label}
+        desc={desc}
+        active={currentFacade === id}
+        disabledReason={facadeReason(id)}
+        onClick={() => {
+          setDoorSideDialog({ isOpen: false, doorType: null });
+          applyFacade(id);
+        }}
+      />
+    ));
 
   const renderDoorSideDialog = () =>
     doorSideDialog.isOpen && (
@@ -643,19 +734,19 @@ export default function ZoneControls({
     <div className="space-y-6">
       {renderBreadcrumbs()}
 
-      {/* ── Portes & façades ─────────────────────────────── */}
+      {/* ── Portes, tiroirs & niches ──────────────────────── */}
       {show('facades') && (
         <div>
           <SectionLabel
             hint={
               isLeaf
-                ? undefined
+                ? 'Un tiroir ou une niche remplace la porte de ce compartiment.'
                 : isRoot
                   ? 'Une seule façade couvrira tout le meuble.'
                   : 'Les portes recouvriront tout ce groupe de compartiments.'
             }
           >
-            {isLeaf ? 'Portes & façades' : isRoot ? 'Portes sur tout le meuble' : 'Portes sur ce groupe'}
+            {isLeaf ? 'Portes & tiroirs' : isRoot ? 'Portes sur tout le meuble' : 'Portes sur ce groupe'}
           </SectionLabel>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -670,6 +761,7 @@ export default function ZoneControls({
               }}
             />
             {doorOptionTiles(zoneWidth)}
+            {isLeaf && storageOptionTiles()}
             {isLeaf && onApplyNoBack && (
               <OptionTile
                 icon={PanelBottomClose}
@@ -685,86 +777,79 @@ export default function ZoneControls({
           </div>
 
           {renderDoorSideDialog()}
-        </div>
-      )}
 
-      {/* ── Tiroirs & rangements (compartiments uniquement) ─── */}
-      {show('storage') && (
-        isLeaf ? (
-          <div>
-            <SectionLabel hint="Un tiroir ou une niche remplace la porte de ce compartiment.">
-              Tiroirs, niches & rangements
-            </SectionLabel>
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-              <OptionTile
-                icon={Minus}
-                label="Aucune"
-                desc="Compartiment ouvert"
-                active={(selectedZone.content ?? 'empty') === 'empty' && !selectedZone.noBack}
-                onClick={() => {
-                  setDoorSideDialog({ isOpen: false, doorType: null });
-                  onSetContent(selectedZone.id, 'empty');
-                }}
-              />
-              {STORAGE_OPTIONS.map(({ id, icon, label, desc }) => (
-                <OptionTile
-                  key={id}
-                  icon={icon}
-                  label={label}
-                  desc={desc}
-                  active={(selectedZone.content ?? 'empty') === id}
-                  disabledReason={facadeReason(id)}
-                  onClick={() => {
-                    setDoorSideDialog({ isOpen: false, doorType: null });
-                    onSetContent(selectedZone.id, id);
-                  }}
-                />
-              ))}
-            </div>
+          {/* Sous-menu tiroir : uniquement un compartiment réglé en tiroir */}
+          {isLeaf && keepDividersRow && <div className="mt-3">{keepDividersRow}</div>}
 
-            {selectedZone.content === 'niche' && (
-              <div className="mt-3 space-y-3">
-                <InfoNote>
-                  Donnez-lui sa couleur à l&apos;étape Matières & couleurs : cliquez sur la niche, puis choisissez une teinte.
-                </InfoNote>
+          {isLeaf && selectedZone.content === 'niche' && (
+            <div className="mt-3 space-y-3">
+              <InfoNote>
+                Donnez-lui sa couleur à l&apos;étape Matières & couleurs : cliquez sur la niche, puis choisissez une teinte.
+              </InfoNote>
 
-                {onSetNicheOffset && (() => {
-                  const maxOffsetMm = Math.max(10, Math.round((depth * 0.3) / 10) * 10);
-                  const offsetMm = selectedZone.nicheOffset ?? 0;
-                  const clampedOffsetMm = Math.min(maxOffsetMm, Math.max(-maxOffsetMm, offsetMm));
-                  const niveauLabel =
-                    clampedOffsetMm < 0 ? 'Niche encastrée' : clampedOffsetMm > 0 ? 'Niche débordante' : 'Niche affleurante';
-                  return (
-                    <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm font-medium text-black">{niveauLabel}</span>
-                        <span className="font-mono text-sm text-black/65">
-                          {clampedOffsetMm > 0 ? '+' : ''}{clampedOffsetMm} mm
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={-maxOffsetMm}
-                        max={maxOffsetMm}
-                        step={5}
-                        value={clampedOffsetMm}
-                        onChange={(e) => onSetNicheOffset(selectedZone.id, Number(e.target.value) || undefined)}
-                        className="mt-2 w-full"
-                      />
-                      <div className="mt-1 flex items-center justify-between text-xs text-black/50">
-                        <span>Encastrée</span>
-                        <span>Affleurante</span>
-                        <span>Débordante</span>
-                      </div>
+              {onSetNicheOffset && (() => {
+                const maxOffsetMm = Math.max(10, Math.round((depth * 0.3) / 10) * 10);
+                const offsetMm = selectedZone.nicheOffset ?? 0;
+                const clampedOffsetMm = Math.min(maxOffsetMm, Math.max(-maxOffsetMm, offsetMm));
+                const niveauLabel =
+                  clampedOffsetMm < 0 ? 'Niche encastrée' : clampedOffsetMm > 0 ? 'Niche débordante' : 'Niche affleurante';
+                return (
+                  <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-black">{niveauLabel}</span>
+                      <span className="font-mono text-sm text-black/65">
+                        {clampedOffsetMm > 0 ? '+' : ''}{clampedOffsetMm} mm
+                      </span>
                     </div>
-                  );
-                })()}
+                    <input
+                      type="range"
+                      min={-maxOffsetMm}
+                      max={maxOffsetMm}
+                      step={5}
+                      value={clampedOffsetMm}
+                      onChange={(e) => onSetNicheOffset(selectedZone.id, Number(e.target.value) || undefined)}
+                      className="mt-2 w-full"
+                    />
+                    <div className="mt-1 flex items-center justify-between text-xs text-black/50">
+                      <span>Encastrée</span>
+                      <span>Affleurante</span>
+                      <span>Débordante</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {isLeaf && (selectedZone.content === 'drawer' || selectedZone.content === 'push_drawer') && onSetDrawerModel && (
+            <div className="mt-3 space-y-2">
+              <SectionLabel hint="La profondeur du caisson s'ajuste seule à celle du meuble, selon les glissières disponibles pour cette référence.">
+                Référence du tiroir
+              </SectionLabel>
+              <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
+                {DRAWER_MODELS.map((model) => (
+                  <DrawerModelTile
+                    key={model.key}
+                    model={model}
+                    selected={resolveZoneDrawerModel(selectedZone).key === model.key}
+                    disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm)}
+                    onSelect={() => onSetDrawerModel(selectedZone.id, model.key)}
+                  />
+                ))}
               </div>
-            )}
-          </div>
-        ) : !show('facades') ? (
-          <InfoNote>Ce groupe est divisé : cliquez sur l&apos;un de ses compartiments pour y mettre un tiroir.</InfoNote>
-        ) : null
+            </div>
+          )}
+
+          {/* Sous-menu tiroir d'un groupe : planche à garder ou non entre deux tiroirs empilés */}
+          {!isLeaf && keepDividersRow && (
+            <div className="mt-3">
+              <SectionLabel hint="Sans planche, chaque tiroir coulisse sur ses glissières, fixées aux côtés du meuble.">
+                Tiroirs de ce groupe
+              </SectionLabel>
+              {keepDividersRow}
+            </div>
+          )}
+        </div>
       )}
 
       {/* ── Accessoires (compartiments uniquement) ───────── */}

@@ -10,6 +10,7 @@ import { OrderProgressSteps } from "@/components/orders/OrderProgressSteps";
 import { DUE_PAYMENT_LABELS, duePayment, orderSteps } from "@/lib/orderProgress";
 import { useCustomer } from "@/context/CustomerContext";
 import { displayColorName, displayMaterialName } from "@/lib/displayNames";
+import { facadeColorLabel } from "@/components/facades/facadeColors";
 import { formatPrice } from "@/lib/format";
 import { handleModelsApi } from "@/lib/handleModelsApi";
 import { parseHandleDefaults, type HandleModel } from "@/lib/configurator/handles";
@@ -467,7 +468,7 @@ export default function OrderConfirmationPage() {
                   <div className="space-y-2">
                     {order.facade_items!.map((facade, index) => {
                       const config = facade.config || (typeof facade.config_data === 'string' ? JSON.parse(facade.config_data) : facade.config_data);
-                      const materialName = displayColorName(config?.material?.name) || 'Matériau';
+                      const materialName = facadeColorLabel(config?.material) || 'Matériau';
                       const width = config?.width ? (config.width / 10) : 0;
                       const height = config?.height ? (config.height / 10) : 0;
                       const depth = config?.depth || 19;

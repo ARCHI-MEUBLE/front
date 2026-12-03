@@ -166,7 +166,10 @@ export function DashboardPricingConfig() {
       <Card className="gap-3">
         <CardHeader>
           <CardTitle className="text-base">Les autres prix du site</CardTitle>
-          <CardDescription>Ils ne dépendent pas de cette grille et se règlent dans leur section.</CardDescription>
+          <CardDescription>
+            Ils se règlent dans leur section. Les façades sur mesure reprennent le prix au m² des couleurs et des matières et la
+            majoration façade de cette grille ; seules leurs charnières se règlent à part.
+          </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => goToSection('samples')}>

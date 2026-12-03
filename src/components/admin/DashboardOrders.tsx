@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Tabs } from '@/components/ui/tabs';
 import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
+import { facadeColorLabel } from '@/components/facades/facadeColors';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -67,10 +68,12 @@ interface FacadeOrderItem {
     height: number;
     depth: number;
     material?: {
-      id: number;
+      id: number | null;
+      sample_color_id?: number | null;
       name: string;
+      material?: string;
       color_hex: string;
-      texture_url?: string;
+      texture_url?: string | null;
     };
     hinges?: {
       type: string;
@@ -743,7 +746,7 @@ export function DashboardOrders() {
                         const width = config?.width ? (config.width / 10) : 0;
                         const height = config?.height ? (config.height / 10) : 0;
                         const depth = config?.depth || 19;
-                        const materialName = config?.material?.name || 'Matériau';
+                        const materialName = facadeColorLabel(config?.material) || 'Matériau';
                         const hingeType = config?.hinges?.type || 'Aucune';
                         const hingeCount = config?.hinges?.count || 0;
                         const hingeDirection = config?.hinges?.direction || '';
@@ -767,7 +770,7 @@ export function DashboardOrders() {
                                   Façade {width} × {height} cm · {depth} mm
                                 </h4>
                                 <p className="text-xs text-muted-foreground mt-1">
-                                  Matériau: {materialName}
+                                  Couleur : {materialName}
                                 </p>
                                 <p className="text-xs text-muted-foreground">
                                   Type: {getHingeTypeLabel(hingeType)}

@@ -370,6 +370,23 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange, onToggleCableHole]
   );
 
+  // Garder (ou non) la planche entre deux tiroirs empilés d'une division horizontale
+  const toggleKeepDividers = useCallback(
+    (zoneId: string) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'horizontal') {
+          return { ...z, keepDividers: z.keepDividers ? undefined : true };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
+
   // Pose un fond vide : retire aussi la façade, un fond vide n'a rien à porter
   const applyNoBack = useCallback(
     (zoneId: string) => {
@@ -429,6 +446,22 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange]
   );
 
+  // Poser la référence de tiroir choisie sur ce seul compartiment (voir lib/configurator/drawerModels.ts)
+  const setDrawerModel = useCallback(
+    (zoneId: string, modelKey: string) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, drawerModelId: modelKey };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
 
   // Réinitialiser une zone
   const resetZone = useCallback(
@@ -769,10 +802,12 @@ export default function ZoneEditor({
             onSetSplitRatios={setSplitRatios}
             onToggleLight={onToggleLight || toggleLight}
             onToggleCableHole={onToggleCableHole || toggleCableHole}
+            onToggleKeepDividers={toggleKeepDividers}
             onToggleDressing={onToggleDressing || toggleDressing}
             onApplyNoBack={onApplyNoBack || applyNoBack}
             onGroupZones={groupZones}
             onSetNicheOffset={setNicheOffset}
+            onSetDrawerModel={setDrawerModel}
             zoneHeightMm={selectedZoneHeightMm}
             zoneWidthMm={selectedZoneWidthMm}
             depthMm={depth}

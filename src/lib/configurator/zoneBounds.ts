@@ -1,5 +1,5 @@
 import { ZONE_CONTENT_META, type Zone } from '@/components/configurator/ZoneEditor/types';
-import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, listLeafZones } from './zoneStats';
+import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, horizontalGapAt, listLeafZones, totalHorizontalGap } from './zoneStats';
 
 // Position des zones dans la scène 3D (mètres). Reproduit le découpage fait par la scène : l'intérieur du
 // meuble se partage entre les compartiments selon leurs proportions.
@@ -120,7 +120,8 @@ export function getZoneInteriorSizeMm(
 
     const ratios = getChildRatios(zone);
     const isVertical = zone.type === 'vertical';
-    const available = (isVertical ? width : height) - (children.length - 1) * thicknessMm;
+    const gap = isVertical ? (children.length - 1) * thicknessMm : totalHorizontalGap(zone, thicknessMm);
+    const available = (isVertical ? width : height) - gap;
 
     for (let i = 0; i < children.length; i++) {
       const childSize = (available * ratios[i]) / 100;
@@ -172,6 +173,8 @@ export interface Divider {
   start: number;
   available: number;
   thickness: number;
+  // Épaisseur des planches entre le début du groupe et cette limite (les limites sans planche comptent pour 0)
+  before: number;
   // Identifiant du panneau dans la scène (outil « Retirer planches »)
   panelId: string;
   // Le séparateur est derrière une porte de groupe : invisible tant qu'elle est fermée
@@ -207,7 +210,7 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
           dividers.push({
             zoneId: zone.id, index: i, axis: 'x',
             center: [x + childWidth + t / 2, cy, layout.depth / 2],
-            length: height, start: left, available, thickness: t,
+            length: height, start: left, available, thickness: t, before: i * t,
             panelId: `separator-v-${path}v${i}-0`, behindDoor,
           });
         }
@@ -215,21 +218,25 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
         x += childWidth + t;
       });
     } else if (zone.type === 'horizontal') {
-      const available = height - (children.length - 1) * t;
+      // Deux tiroirs voisins : pas de planche, la limite n'a pas d'épaisseur (la poignée de glissement reste utilisable)
+      const available = height - totalHorizontalGap(zone, t);
       const top = cy + height / 2;
       let y = top;
+      let before = 0;
       children.forEach((child, i) => {
         const childHeight = (available * ratios[i]) / 100;
+        const gap = i < children.length - 1 ? horizontalGapAt(zone, i, t) : 0;
         if (i < children.length - 1) {
           dividers.push({
             zoneId: zone.id, index: i, axis: 'y',
-            center: [cx, y - childHeight - t / 2, layout.depth / 2],
-            length: width, start: top, available, thickness: t,
+            center: [cx, y - childHeight - gap / 2, layout.depth / 2],
+            length: width, start: top, available, thickness: gap, before,
             panelId: `separator-h-${path}h${i}-0`, behindDoor,
           });
         }
         visit(child, cx, y - childHeight / 2, width, childHeight, `${path}r${i}-`, behindDoor);
-        y -= childHeight + t;
+        y -= childHeight + gap;
+        before += gap;
       });
     }
   };
@@ -241,9 +248,9 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
 // Part cumulée (%) des enfants qui précèdent la limite quand le milieu de son séparateur est à `coord`
 // (x d'une cloison, y d'une étagère). Inverse du placement fait par getDividers.
 export function dividerPercentAt(divider: Divider, coord: number): number {
-  const { start, available, thickness, index } = divider;
+  const { start, available, thickness, before } = divider;
   const offset = divider.axis === 'x' ? coord - start : start - coord;
-  return ((offset - index * thickness - thickness / 2) / available) * 100;
+  return ((offset - before - thickness / 2) / available) * 100;
 }
 
 export interface ZoneDescription {

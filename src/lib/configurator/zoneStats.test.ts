@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { computeZoneStats, findParentZone, getZoneFacade, getZoneSize, isPushContent, listLeafZones } from './zoneStats';
+import {
+  canKeepDividers,
+  computeZoneStats,
+  drawerPairs,
+  findParentZone,
+  getZoneFacade,
+  getZoneSize,
+  hasDividerBetween,
+  horizontalGapAt,
+  isPushContent,
+  listLeafZones,
+  totalHorizontalGap,
+} from './zoneStats';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 
 function leaf(id: string, extra: Partial<Zone> = {}): Zone {
@@ -175,5 +187,52 @@ describe('findParentZone', () => {
   it('returns null for the root and for unknown ids', () => {
     expect(findParentZone(root, 'root')).toBeNull();
     expect(findParentZone(root, 'nope')).toBeNull();
+  });
+});
+
+describe('planches entre tiroirs (drawerPairs / horizontalGapAt)', () => {
+  const stack = (...contents: Zone['content'][]): Zone => ({
+    id: 'root',
+    type: 'horizontal',
+    children: contents.map((content, i) => ({ id: `z${i}`, type: 'leaf', content })),
+  });
+  const gaps = (zone: Zone) => Array.from({ length: (zone.children?.length ?? 1) - 1 }, (_, i) => horizontalGapAt(zone, i, 19));
+
+  it('retire la planche entre chaque paire de tiroirs voisins', () => {
+    expect(gaps(stack('drawer', 'push_drawer', 'drawer'))).toEqual([0, 0]);
+    expect(totalHorizontalGap(stack('drawer', 'drawer'), 19)).toBe(0);
+  });
+
+  it('garde la planche si un des deux niveaux n’est pas un tiroir', () => {
+    expect(gaps(stack('drawer', 'empty'))).toEqual([19]);
+    expect(gaps(stack('drawer', 'shelf'))).toEqual([19]);
+    expect(totalHorizontalGap(stack('drawer', 'empty', 'drawer'), 19)).toBe(38);
+  });
+
+  it('décide limite par limite dans une pile mixte', () => {
+    const mixed = stack('drawer', 'drawer', 'empty', 'drawer', 'drawer');
+    expect(drawerPairs(mixed)).toEqual([true, false, false, true]);
+    expect(gaps(mixed)).toEqual([0, 19, 19, 0]);
+    expect(totalHorizontalGap(mixed, 19)).toBe(38);
+  });
+
+  it('garde toutes les planches quand le client le demande (keepDividers)', () => {
+    const kept = { ...stack('drawer', 'drawer', 'drawer'), keepDividers: true };
+    expect(gaps(kept)).toEqual([19, 19]);
+    expect(hasDividerBetween(kept, 0)).toBe(true);
+    expect(canKeepDividers(kept)).toBe(true);
+  });
+
+  it('ne propose l’option que s’il y a deux tiroirs voisins', () => {
+    expect(canKeepDividers(stack('drawer', 'drawer'))).toBe(true);
+    expect(canKeepDividers(stack('drawer', 'empty', 'drawer'))).toBe(false);
+    expect(canKeepDividers(stack('drawer'))).toBe(false);
+  });
+
+  it('ne s’applique jamais aux colonnes ni à un tiroir seul', () => {
+    const columns: Zone = { ...stack('drawer', 'drawer'), type: 'vertical' };
+    expect(drawerPairs(columns)).toEqual([]);
+    expect(canKeepDividers(columns)).toBe(false);
+    expect(drawerPairs({ id: 'root', type: 'leaf', content: 'drawer' })).toEqual([]);
   });
 });

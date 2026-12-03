@@ -114,9 +114,9 @@ export function DashboardSamples() {
       <div className="space-y-1">
         <h3 className="text-xl font-semibold tracking-tight">Gestion des échantillons</h3>
         <p className="max-w-3xl text-sm text-muted-foreground">
-          Gérez la palette de couleurs de chaque matériau visible dans le configurateur. Le prix au m² d&apos;un
-          matériau sert au calcul du prix des meubles (structure, fond, étagères, portes, tiroirs) ; le prix d&apos;un
-          échantillon est ce que le client paie pour le recevoir (0 = offert).
+          Gérez la palette de couleurs de chaque matériau visible dans les configurateurs de meubles et de façades. Le
+          prix au m² d&apos;un matériau sert au calcul du prix des meubles (structure, fond, étagères, portes, tiroirs) et
+          des façades sur mesure ; le prix d&apos;un échantillon est ce que le client paie pour le recevoir (0 = offert).
         </p>
       </div>
 
@@ -290,7 +290,7 @@ function CreateMaterialCard({
             </div>
             <p id={`${id}-price-help`} className={priceError ? 'text-xs text-destructive' : 'text-[11px] text-muted-foreground'}>
               {priceError ??
-                `Prix des panneaux de ce matériau dans le calcul des meubles${
+                `Prix des panneaux de ce matériau dans le calcul des meubles et des façades${
                   defaultPrice !== null ? ` (prix par défaut : ${formatEuro(defaultPrice)}/m²)` : ''
                 }.`}
             </p>
@@ -493,7 +493,7 @@ function ColorInfoCard({
             </div>
             <p id={`${id}-colour-help`} className={colourError ? 'text-xs text-destructive' : 'text-[11px] text-muted-foreground'}>
               {colourError ??
-                `Laissez vide pour appliquer le prix du matériau${materialPrice !== null ? ` (${formatEuro(materialPrice)}/m²)` : ''}.`}
+                `Meubles et façades. Laissez vide pour appliquer le prix du matériau${materialPrice !== null ? ` (${formatEuro(materialPrice)}/m²)` : ''}.`}
             </p>
           </div>
 

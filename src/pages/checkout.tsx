@@ -12,6 +12,7 @@ import { MapPin, CreditCard, Package, Truck, Shield, Check } from 'lucide-react'
 import { fetchCartShipping, shippingLines, type CartShipping, type ShippingLine } from '@/lib/shippingApi';
 import { cartTotals, isTrueFlag, orderPayment, sumItems, toAmount, type OrderPayment } from '@/lib/orderTotals';
 import FacadeDetailsModal from '@/components/facades/FacadeDetailsModal';
+import { facadeColorLabel } from '@/components/facades/facadeColors';
 import StripeCheckoutButton from '@/components/checkout/StripeCheckoutButton';
 
 const FacadeCartPreview = dynamic(
@@ -90,8 +91,10 @@ interface FacadeCartItem {
     height: number;
     depth: number;
     material: {
-      id: number;
+      id: number | null;
+      sample_color_id?: number | null;
       name: string;
+      material?: string;
       color_hex: string;
       texture_url?: string | null;
     } | string;
@@ -917,7 +920,7 @@ export default function CheckoutStripe() {
                       </p>
                       {facadeCart.items.map((item) => {
                         const materialObj = typeof item.config.material === 'object' ? item.config.material : null;
-                        const materialName = displayColorName(materialObj?.name || item.config.materialName || (typeof item.config.material === 'string' ? item.config.material : '')) || 'Matériau';
+                        const materialName = (materialObj?.name ? facadeColorLabel(materialObj) : displayColorName(item.config.materialName || (typeof item.config.material === 'string' ? item.config.material : ''))) || 'Matériau';
                         return (
                           <button
                             key={item.id}

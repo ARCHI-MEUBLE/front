@@ -7,6 +7,7 @@ export type GridTabKey =
   | 'workshop'
   | 'materials'
   | 'fronts'
+  | 'drawer_models'
   | 'options'
   | 'bases'
   | 'shipping'
@@ -35,14 +36,21 @@ export const GRID_TABS: GridTab[] = [
     label: 'Matières',
     categories: ['materials'],
     intro:
-      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut.',
+      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut. Les façades sur mesure vendues seules reprennent ces prix, avec la majoration façade.',
   },
   {
     key: 'fronts',
     label: 'Portes & tiroirs',
     categories: ['fronts'],
     intro:
-      'Chaque porte ou tiroir coûte un forfait (charnières ou coulisses, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Une double porte compte deux forfaits. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m². Une porte coulissante compte un forfait et une cuvette par vantail (2 jusqu’à 1,60 m d’ouverture, 3 au-delà), plus le rail et sa défonce au mètre, en haut et en bas.',
+      'Chaque porte coûte un forfait (charnières, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Une double porte compte deux forfaits. Un tiroir coûte le prix de sa référence Merivox (onglet « Tiroirs (références) ») plus sa façade, calculée de la même façon. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m².',
+  },
+  {
+    key: 'drawer_models',
+    label: 'Tiroirs (références)',
+    categories: ['drawers'],
+    intro:
+      'Prix du caisson (coulisses) de chaque tiroir, par référence Merivox posée (N, M, K, E Tube, E Boxcap, E Boxcover) et par profondeur de glissière : le configurateur retient la plus grande profondeur de la référence qui tient dans le meuble. Ce prix remplace l’ancien forfait unique (onglet Portes & tiroirs) pour tous les tiroirs.',
   },
   {
     key: 'options',

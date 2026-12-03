@@ -9,6 +9,7 @@
  * ******************************************/
 
 import type { ReactNode } from 'react';
+import { ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
 
 interface RoundedEdgesSelectorProps {
   left: boolean;
@@ -83,13 +84,14 @@ function RoundedEdgeToggle({
   );
 }
 
-// Quatre gabarits prédéfinis, exprimés en fraction de la profondeur du meuble : plus de sliders,
-// la largeur de l'extension et la profondeur de l'arrondi sont fixées par le gabarit choisi.
+// Trois gabarits prédéfinis : plus de sliders, la largeur de l'extension et la profondeur de
+// l'arrondi sont fixées par le gabarit choisi. "Petit arrondi" reprend la valeur fixe (en mm)
+// appliquée par défaut quand aucun gabarit spécial n'est choisi ; les deux autres sont exprimés
+// en fraction de la profondeur du meuble.
 const ROUNDED_EDGE_PRESETS = [
+  { id: 'petit', label: 'Petit arrondi', width: () => ROUNDED_EDGE_DEFAULT_WIDTH_MM, depth: () => ROUNDED_EDGE_DEFAULT_DEPTH_MM },
   { id: 'demi', label: 'Demi-arrondi', width: (depthMm: number) => depthMm / 2, depth: (depthMm: number) => depthMm / 2 },
   { id: 'elance', label: 'Arrondi élancé', width: (depthMm: number) => depthMm / 2, depth: (depthMm: number) => depthMm },
-  { id: 'integral', label: 'Arrondi intégral', width: (depthMm: number) => depthMm, depth: (depthMm: number) => depthMm },
-  { id: 'epaulement', label: 'Arrondi à épaulement', width: (depthMm: number) => depthMm, depth: (depthMm: number) => depthMm / 2 },
 ];
 
 function RoundedEdgePresets({
