@@ -859,6 +859,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setShow3DView(view3D);
     setViewLocked(true);
   }, []);
+  // 3D indisponible sur l'appareil (WebGL bloqué ou absent, voir lib/webgl.ts) : on reste sur le plan 2D, qui permet
+  // toute la configuration, au lieu de laisser la page planter
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const handleWebGLUnavailable = useCallback(() => {
+    setWebglUnavailable(true);
+    setShow3DView(false);
+    setViewLocked(true);
+  }, []);
 
   // Les planches ne se choisissent qu'en 3D : au passage au plan 2D, la planche choisie est oubliée
   useEffect(() => {
@@ -2577,6 +2585,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               <div className="absolute inset-0">
                 {!show3DView ? (
                   <div ref={planViewportRef} className="h-full w-full overflow-auto bg-am-paper px-3 pb-3 pt-14 sm:px-8 sm:pb-8 sm:pt-20">
+                    {webglUnavailable && (
+                      <p role="status" className="m-0 mb-3 text-center text-xs leading-snug text-black/70 sm:text-sm">
+                        La vue 3D ne peut pas s&apos;afficher sur cet appareil : configurez votre meuble avec ce plan.
+                      </p>
+                    )}
                     <ZoneEditor
                       rootZone={rootZone}
                       selectedZoneIds={selectedZoneIds}
@@ -2599,6 +2612,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                   </div>
                 ) : (
                   <ThreeViewer
+                    onWebGLUnavailable={handleWebGLUnavailable}
                     width={width}
                     height={height}
                     depth={depth}
@@ -2658,7 +2672,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     type="button"
                     onClick={() => chooseView(true)}
                     aria-pressed={show3DView}
-                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors ${
+                    disabled={webglUnavailable}
+                    title={webglUnavailable ? "La vue 3D n'est pas disponible sur cet appareil" : undefined}
+                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       show3DView
                         ? 'bg-am-navy text-white'
                         : 'text-black/65 hover:bg-am-mist/30 hover:text-black'

@@ -2,6 +2,7 @@ import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+import { WebGLGuard } from '@/components/three/WebGLGuard';
 
 interface Drilling {
   id: string;
@@ -139,7 +140,9 @@ export default function FacadeCartPreview({
   const maxDim = Math.max(width, height) * 0.001;
   const cameraZ = maxDim * 2.5;
 
+  // Sans 3D, un simple fond à la place de la miniature : le panier et le paiement restent utilisables
   return (
+    <WebGLGuard fallback={<div aria-hidden="true" className="h-full w-full bg-[#F5F5F4]" />}>
     <Canvas
       camera={{ position: [0, 0, cameraZ], fov: 35 }}
       style={{ background: '#F5F5F4' }}
@@ -167,5 +170,6 @@ export default function FacadeCartPreview({
         maxPolarAngle={Math.PI / 2}
       />
     </Canvas>
+    </WebGLGuard>
   );
 }
