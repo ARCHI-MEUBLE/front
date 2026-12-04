@@ -5,6 +5,7 @@ import {
   DEFAULT_HANDLE_DEFAULTS,
   handleFacadeKind,
   handlePromptCode,
+  isFlushHandle,
   listHandleFacades,
   parseHandleDefaults,
   resolveZoneHandle,
@@ -119,6 +120,14 @@ describe('shapes', () => {
     expect(['bar', 'flat_bar', 'profile', 'cup', 'leather'].every((shape) => shapeHasOrientation(shape as HandleModel['shape']))).toBe(true);
     expect(shapeHasOrientation('knob')).toBe(false);
     expect(shapeHasOrientation('recessed')).toBe(false);
+  });
+
+  it('counts cups, round recessed pulls and the HEXXA profile as recessed, never a profile that sticks out', () => {
+    const hexxa: HandleModel = { id: 7, name: 'HEXXA blanc, longueur 1100', shape: 'profile', finish_hex: '#E8E8E8', length_mm: 1100, image_url: null, position: 7 };
+    const alu: HandleModel = { id: 8, name: 'Profil aluminium', shape: 'profile', finish_hex: '#C9CCCF', length_mm: 200, image_url: null, position: 8 };
+    expect([RECESSED, CUP, hexxa].every(isFlushHandle)).toBe(true);
+    expect([alu, LEATHER, BAR, KNOB, null].some(isFlushHandle)).toBe(false);
+    expect(isFlushHandle({ ...BAR, name: 'Barre hexxa' })).toBe(false);
   });
 
   it('writes the recessed code for a recessed model and a directional code for the others', () => {

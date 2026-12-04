@@ -110,11 +110,15 @@ export function shapeHasOrientation(shape: HandleShape | null | undefined): bool
 }
 
 // Poignées qui ne dépassent pas de la façade : les seules possibles sur une porte coulissante, dont les vantaux
-// passent l'un devant l'autre
+// passent l'un devant l'autre. La 3D les dessine dans l'épaisseur de la façade.
 const FLUSH_SHAPES: HandleShape[] = ['cup', 'recessed'];
 
-export function isFlushHandle(model: HandleModel | null | undefined): boolean {
-  return !!model && FLUSH_SHAPES.includes(model.shape);
+// HEXXA est un profilé encastré (affleurant), saisi en admin avec la forme « profile » comme les profilés qui
+// dépassent : son nom le reclasse avec les encastrées
+export const FLUSH_PROFILE_NAME = /hexxa/i;
+
+export function isFlushHandle(model: Pick<HandleModel, 'shape' | 'name'> | null | undefined): boolean {
+  return !!model && (FLUSH_SHAPES.includes(model.shape) || (model.shape === 'profile' && FLUSH_PROFILE_NAME.test(model.name)));
 }
 
 // Modèles proposés pour une façade : tous, sauf sur une porte coulissante (encastrés seulement)

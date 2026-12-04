@@ -93,6 +93,15 @@ export const SHAPE_DEFAULT_DIMENSIONS: Record<HandleShape, { width: number; proj
   leather: { width: 14, projection: 22 },
 };
 
+// Poignée encastrée : posée dans l'épaisseur de la façade, rien ne dépasse. Son cadre (finition du modèle) affleure la
+// face avant, à peine devant elle pour ne pas se confondre avec elle à l'écran, et le creux pour les doigts est un fond
+// sombre posé sur le cadre.
+export const FLUSH_FRAME_DEPTH = 0.0008;
+export const FLUSH_HOLLOW_DEPTH = 0.0004;
+// Creux d'une poignée oblongue (cuvette, profilé) : 3 mm de cadre au bout, 60 % de sa hauteur
+export const FLUSH_FRAME_END = 0.003;
+export const FLUSH_HOLLOW_RATIO = 0.6;
+
 // Rivets d'une lanière sans entraxe renseigné : à 8 mm de chaque bout
 const LEATHER_END_INSET = 0.008;
 // Pieds d'une barre sans entraxe renseigné : à 10 % de chaque bout

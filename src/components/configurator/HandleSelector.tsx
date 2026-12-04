@@ -10,6 +10,7 @@ import {
   handleFacadeKind,
   handleModelsFor,
   hasSlidingDoor,
+  FLUSH_PROFILE_NAME,
   isFlushHandle,
   HANDLE_ORIENTATION_LABELS,
   HANDLE_SHAPE_LABELS,
@@ -74,12 +75,9 @@ const OPENING_TYPE_SHAPES: Record<Exclude<HandleOpeningType, 'none'>, HandleShap
   recessed_vertical: ['cup'],
 };
 
-// HEXXA est un profilé encastré (affleurant), posé en admin avec la forme « profile » comme les profilés qui
-// dépassent : son nom le reclasse avec les encastrées plutôt qu'avec les poignées « normales » de sa forme
-const RECESSED_NAME_OVERRIDE = /hexxa/i;
-
+// Profilé encastré (HEXXA) : rangé avec les encastrées plutôt qu'avec les poignées « normales » de sa forme
 function openingTypesFor(model: HandleModel): Exclude<HandleOpeningType, 'none'>[] {
-  if (RECESSED_NAME_OVERRIDE.test(model.name)) return ['recessed_horizontal', 'recessed_vertical'];
+  if (model.shape === 'profile' && FLUSH_PROFILE_NAME.test(model.name)) return ['recessed_horizontal', 'recessed_vertical'];
   return (Object.keys(OPENING_TYPE_SHAPES) as Exclude<HandleOpeningType, 'none'>[]).filter((type) =>
     OPENING_TYPE_SHAPES[type].includes(model.shape)
   );
