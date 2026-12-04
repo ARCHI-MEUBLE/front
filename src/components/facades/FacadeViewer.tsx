@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Archive, DoorClosed, DoorOpen, RectangleVertical } from 'lucide-react';
 import { useSmoothedRotationY } from '@/components/configurator/scene/useSmoothed';
 import { FacadeConfig, FacadeDrilling } from '@/types/facade';
+import { WebGLFallbackMessage, WebGLGuard } from '@/components/three/WebGLGuard';
 import { HINGE_HOLES_NAME } from './facadeHinges';
 import { HINGE_PLATE_SIZE, exampleFurniture, hingeLayout, rotateWithDoor, type FurnitureBoard, type HingeLayout } from './facadeFurniture';
 
@@ -605,6 +606,7 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
           </div>
         </div>
 
+        <WebGLGuard fallback={<WebGLFallbackMessage>L&apos;aperçu 3D de la façade ne peut pas s&apos;afficher sur cet appareil. Vos réglages restent pris en compte.</WebGLFallbackMessage>}>
         <Canvas
           shadows
           dpr={[1, 2]}
@@ -671,6 +673,7 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
           />
 
         </Canvas>
+        </WebGLGuard>
       </div>
     );
   }

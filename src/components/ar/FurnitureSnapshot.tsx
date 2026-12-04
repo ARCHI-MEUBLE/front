@@ -3,12 +3,15 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Furniture } from '@/components/configurator/ThreeCanvas';
 import type { ThreeViewerProps } from '@/components/configurator/ThreeViewer';
+import { WebGLGuard } from '@/components/three/WebGLGuard';
 
 interface FurnitureSnapshotProps {
   // Le meuble tel que le montre le configurateur
   furniture: ThreeViewerProps;
   // Appelé une fois, quand le meuble est construit et ses textures chargées
   onReady: (furniture: THREE.Object3D) => void;
+  // 3D indisponible sur l'appareil : la capture n'aura pas lieu
+  onError?: (error: Error) => void;
 }
 
 const NO_ZONES: string[] = [];
@@ -52,11 +55,12 @@ function ReadyProbe({ target, onReady }: { target: React.RefObject<THREE.Group |
 
 // Scène hors écran qui ne sert qu'à l'export pour la réalité augmentée : le même meuble que le configurateur,
 // portes et tiroirs fermés comme à la livraison, sans décoration, sélection ni poignée de réglage.
-export default function FurnitureSnapshot({ furniture, onReady }: FurnitureSnapshotProps) {
+export default function FurnitureSnapshot({ furniture, onReady, onError }: FurnitureSnapshotProps) {
   const groupRef = useRef<THREE.Group>(null);
 
   return (
     <div aria-hidden="true" style={{ position: 'fixed', left: -10000, top: 0, width: 64, height: 64, pointerEvents: 'none' }}>
+      <WebGLGuard onUnavailable={onError}>
       <Canvas dpr={1} gl={{ antialias: false, powerPreference: 'low-power' }}>
         <group ref={groupRef}>
           <Furniture
@@ -75,6 +79,7 @@ export default function FurnitureSnapshot({ furniture, onReady }: FurnitureSnaps
         </group>
         <ReadyProbe target={groupRef} onReady={onReady} />
       </Canvas>
+      </WebGLGuard>
     </div>
   );
 }

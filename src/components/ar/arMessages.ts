@@ -1,5 +1,6 @@
 import { ApiClientError } from '@/lib/apiClient';
 import type { SceneViewerIssue } from '@/lib/ar/launchAr';
+import { WebGLUnavailableError } from '@/lib/webgl';
 
 // Textes communs au configurateur et à la page /ar
 export const AR_MESSAGES = {
@@ -31,6 +32,8 @@ export const AR_MESSAGES = {
   recheck: 'Vérifier à nouveau',
   googleCamera: "L'application Google va s'ouvrir et vous demander à son tour l'accès à l'appareil photo : acceptez.",
   failed: "Le modèle 3D n'a pas pu être préparé.",
+  // WebGL bloqué ou absent (voir lib/webgl.ts) : le meuble ne peut pas être construit en 3D sur cet appareil
+  no3d: "La 3D n'est pas disponible sur cet appareil : la vue en réalité augmentée ne peut pas être préparée.",
   // Chrome, mais aussi Samsung Internet et les autres navigateurs qui ont la réalité augmentée WebXR
   webXrIntro: "Le navigateur va vous demander l'accès à l'appareil photo : acceptez, puis visez le sol.",
   webXrDenied:
@@ -73,6 +76,7 @@ export const AR_CHECK_LABELS = {
 // Message à montrer pour un échec de préparation : la raison donnée par le serveur quand elle parle à l'utilisateur
 // (trop de dépôts, serveur des modèles injoignable), sinon une phrase générale
 export function arErrorMessage(error: unknown): string {
+  if (error instanceof WebGLUnavailableError) return AR_MESSAGES.no3d;
   if (error instanceof ApiClientError && (error.statusCode === 429 || error.statusCode === 502) && error.message) {
     return error.message;
   }
