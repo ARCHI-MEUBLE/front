@@ -6,6 +6,7 @@ import { ComponentColors } from './MaterialSelector';
 import type { ThreeCanvasHandle } from './types';
 import type { RoomScene } from './scene/Room';
 import type { HandleDefaults, HandleModel } from '@/lib/configurator/handles';
+import { WebGLFallbackMessage, WebGLGuard } from '@/components/three/WebGLGuard';
 
 // On utilise dynamic import pour forcer le rendu côté client uniquement
 const ThreeCanvas = dynamic(() => import('./ThreeCanvas'), {
@@ -32,8 +33,12 @@ export interface ThreeViewerProps {
   selectedZoneIds?: string[];
   // false : la zone sélectionnée n'est soulignée que par un contour, sans voile orangé
   selectionTint?: boolean;
-  // Compartiments voisins de la sélection que l'on peut lui ajouter d'un clic (étape Portes)
+  // Compartiments voisins de la sélection que l'on peut lui ajouter via leur bouton « + » (étape Portes)
   neighborZoneIds?: string[];
+  onAddNeighbor?: (id: string) => void;
+  // Compartiments de la sélection que l'on peut en retirer via leur bouton « − » (étape Portes)
+  removableZoneIds?: string[];
+  onRemoveFromSelection?: (id: string) => void;
   onSelectZone?: (id: string | null) => void;
   isBuffet?: boolean;
   doorsOpen?: boolean;
@@ -67,16 +72,23 @@ export interface ThreeViewerProps {
   // Modèles de poignées de l'admin et choix pour tout le meuble (config_data.handles) ; sans eux, barres par défaut
   handleModels?: HandleModel[];
   handleDefaults?: HandleDefaults;
+  // 3D indisponible sur l'appareil (WebGL bloqué ou absent) ou scène plantée : le configurateur passe au plan 2D
+  onWebGLUnavailable?: () => void;
 }
 
 // Export du type pour utilisation externe
 export type { ThreeCanvasHandle };
 
-export default function ThreeViewer(props: ThreeViewerProps) {
+export default function ThreeViewer({ onWebGLUnavailable, ...props }: ThreeViewerProps) {
   // On s'assure que le conteneur a une taille explicite
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
-      <ThreeCanvas {...props} />
+      <WebGLGuard
+        fallback={<WebGLFallbackMessage>La vue 3D ne peut pas s&apos;afficher sur cet appareil : utilisez le plan 2D.</WebGLFallbackMessage>}
+        onUnavailable={() => onWebGLUnavailable?.()}
+      >
+        <ThreeCanvas {...props} />
+      </WebGLGuard>
     </div>
   );
 }

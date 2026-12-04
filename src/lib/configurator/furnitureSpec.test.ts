@@ -128,11 +128,12 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain(
       '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
     );
-    // (1662 - 2 × 19) / 3 = 541 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
-    expect(text).toContain('  - Colonne 1 : 541 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
-    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 296 mm de haut (intérieur)');
+    // Trois colonnes à la racine = trois caissons : chaque cloison est double, 2 × 19 = 38 mm.
+    // (1662 - 2 × 38) / 3 = 529 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
+    expect(text).toContain('  - Colonne 1 : 529 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 296 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
-    expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 541 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
+    expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 529 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
     expect(text).toContain('  - Colonne 3 · compartiment 4 : Niche ;');
     expect(text).toContain('passe-câble');
     expect(text).toContain('niche en retrait de 20 mm par rapport aux façades');
@@ -212,7 +213,7 @@ describe('buildFurnitureSpec : matières et planches entre tiroirs', () => {
     const [stack, ...others] = ROOT.children!;
     const text = spec({ ...CONFIG, advancedZones: { ...ROOT, children: [{ ...stack, keepDividers: true }, ...others] } });
     expect(text).toContain('planche de 19 mm gardée entre les tiroirs voisins (choix du client)');
-    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 541 mm de large × 287 mm de haut (intérieur)');
+    expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 287 mm de haut (intérieur)');
     expect(text).not.toContain('pas de planche entre les tiroirs voisins');
   });
 });

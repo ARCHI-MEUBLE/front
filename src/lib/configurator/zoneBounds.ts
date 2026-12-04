@@ -95,6 +95,23 @@ export function getZoneBox(root: Zone, zoneId: string, layout: FurnitureLayout):
   );
 }
 
+// Une division verticale à la racine sépare des caissons : chacun a sa propre paroi, la cloison entre deux est donc
+// double (deux planches l'une contre l'autre). Même règle que la scène 3D (isCaissonSplit de ThreeCanvas) ; partout
+// ailleurs une cloison est une seule planche.
+export function isCaissonSplit(zone: Zone): boolean {
+  return zone.id === 'root' && zone.type === 'vertical';
+}
+
+// Nombre de planches de chaque cloison d'une division verticale
+export function verticalPlankCount(zone: Zone): 1 | 2 {
+  return isCaissonSplit(zone) ? 2 : 1;
+}
+
+// Épaisseur (mm) retirée à chaque limite d'une division verticale
+export function verticalSeparatorMm(zone: Zone): number {
+  return verticalPlankCount(zone) * PANEL_THICKNESS_M * 1000;
+}
+
 // Taille intérieure utile (mm) d'un compartiment : la largeur/hauteur réellement disponible une fois
 // déduite l'épaisseur des panneaux (côtés, dessus/dessous, séparateurs) — contrairement à getZoneSize
 // (zoneStats.ts), purement proportionnel, qui donne la taille nominale du compartiment, planches
@@ -120,7 +137,7 @@ export function getZoneInteriorSizeMm(
 
     const ratios = getChildRatios(zone);
     const isVertical = zone.type === 'vertical';
-    const gap = isVertical ? (children.length - 1) * thicknessMm : totalHorizontalGap(zone, thicknessMm);
+    const gap = isVertical ? (children.length - 1) * verticalSeparatorMm(zone) : totalHorizontalGap(zone, thicknessMm);
     const available = (isVertical ? width : height) - gap;
 
     for (let i = 0; i < children.length; i++) {

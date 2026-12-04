@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { Archive, DoorClosed, DoorOpen, RectangleVertical } from 'lucide-react';
 import { useSmoothedRotationY } from '@/components/configurator/scene/useSmoothed';
 import { FacadeConfig, FacadeDrilling } from '@/types/facade';
+import { WebGLFallbackMessage, WebGLGuard } from '@/components/three/WebGLGuard';
 import { HINGE_HOLES_NAME } from './facadeHinges';
 import { HINGE_PLATE_SIZE, exampleFurniture, hingeLayout, rotateWithDoor, type FurnitureBoard, type HingeLayout } from './facadeFurniture';
 
@@ -510,6 +511,12 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
     // Portes ouvertes sur le meuble d'exemple (bouton comme sur le configurateur de meubles) ; une façade sans
     // charnières ne s'ouvre pas, et seule elle reste immobile
     const [doorsOpen, setDoorsOpen] = useState(false);
+    // Sans charnières, le bouton reste affiché (grisé) et explique pourquoi la porte ne s'ouvre pas, au lieu de
+    // disparaître : « Sans perçage » est le choix par défaut, un bouton absent passerait pour un oubli
+    const [noHingeNotice, setNoHingeNotice] = useState(false);
+    // Au survol ou au focus, l'explication s'affiche dans le repère du bas plutôt que dans l'infobulle du navigateur,
+    // qui débordait sur le panneau du prix
+    const [noHingeHover, setNoHingeHover] = useState(false);
     const furniture = useMemo(
       () => (inFurniture ? exampleFurniture(config) : null),
       [inFurniture, config]
@@ -530,38 +537,53 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
     const canOpen = furniture !== null && hasHinges;
     const open = canOpen && doorsOpen;
     const plural = (furniture?.facades.length ?? 1) > 1;
+    const doorLabel = open ? `Fermer ${plural ? 'les portes' : 'la porte'}` : `Ouvrir ${plural ? 'les portes' : 'la porte'}`;
+    const noHingeReason = `Sans perçage, ${plural ? "les portes ne s'ouvrent" : "la porte ne s'ouvre"} pas : choisissez des charnières à l'étape 3`;
+    const explainNoHinge = (noHingeNotice || noHingeHover) && furniture !== null && !hasHinges;
 
     let hint = hasHinges ? 'Glissez pour tourner : les trous de charnières sont au dos' : 'Glissez pour tourner · molette pour zoomer';
     if (furniture) {
       hint = furniture.facades.length > 1 ? 'Exemple : deux portes jumelées sur un meuble non fourni' : "Meuble d'exemple, non fourni";
     }
+    if (explainNoHinge) hint = noHingeReason;
 
     return (
       <div className="relative h-full w-full bg-am-paper">
         {/* Repère et bouton, dans le style des indications du configurateur de meubles */}
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex items-end justify-between gap-2 lg:inset-x-4 lg:bottom-4">
+          {/* L'explication « sans perçage » passe à la ligne au lieu d'être coupée, et elle est lue par les lecteurs d'écran */}
           <div
-            className="min-w-0 truncate border border-black/10 bg-white/95 px-3 py-1.5 text-[11px] font-medium text-black/65 shadow-sm"
+            aria-live="polite"
+            className={`min-w-0 border bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-sm ${
+              explainNoHinge ? 'border-am-navy text-black' : 'truncate border-black/10 text-black/65'
+            }`}
             style={{ borderRadius: '2px' }}
           >
             {hint}
           </div>
           {/* Boutons du configurateur de meubles : empilés en bas à droite */}
           <div className="pointer-events-auto flex flex-shrink-0 flex-col items-stretch gap-2">
-            {canOpen && (
+            {furniture && (
               <button
                 type="button"
-                aria-pressed={open}
-                onClick={() => setDoorsOpen((value) => !value)}
+                aria-pressed={canOpen ? open : undefined}
+                aria-disabled={!canOpen || undefined}
+                onClick={() => (canOpen ? setDoorsOpen((value) => !value) : setNoHingeNotice(true))}
+                onPointerEnter={(event) => event.pointerType === 'mouse' && setNoHingeHover(true)}
+                onPointerLeave={() => setNoHingeHover(false)}
+                onFocus={() => setNoHingeHover(true)}
+                onBlur={() => setNoHingeHover(false)}
                 className={`flex h-9 items-center gap-2 border px-3 text-xs font-medium shadow-sm transition-all lg:h-10 lg:px-4 lg:text-sm ${
-                  open ? 'border-am-navy bg-am-navy text-white' : 'border-black/10 bg-white text-black/65 hover:border-am-navy hover:text-black'
+                  !canOpen
+                    ? 'cursor-help border-black/10 bg-white text-black/35'
+                    : open
+                      ? 'border-am-navy bg-am-navy text-white'
+                      : 'border-black/10 bg-white text-black/65 hover:border-am-navy hover:text-black'
                 }`}
                 style={{ borderRadius: '2px' }}
               >
                 {open ? <DoorClosed className="h-4 w-4" /> : <DoorOpen className="h-4 w-4" />}
-                <span>
-                  {open ? `Fermer ${plural ? 'les portes' : 'la porte'}` : `Ouvrir ${plural ? 'les portes' : 'la porte'}`}
-                </span>
+                <span>{doorLabel}</span>
               </button>
             )}
             <button
@@ -570,6 +592,8 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
               onClick={() => {
                 setInFurniture((value) => !value);
                 setDoorsOpen(false);
+                setNoHingeNotice(false);
+                setNoHingeHover(false);
               }}
               className={`flex h-9 items-center gap-2 border px-3 text-xs font-medium shadow-sm transition-all lg:h-10 lg:px-4 lg:text-sm ${
                 inFurniture ? 'border-am-navy bg-am-navy text-white' : 'border-black/10 bg-white text-black/65 hover:border-am-navy hover:text-black'
@@ -582,6 +606,7 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
           </div>
         </div>
 
+        <WebGLGuard fallback={<WebGLFallbackMessage>L&apos;aperçu 3D de la façade ne peut pas s&apos;afficher sur cet appareil. Vos réglages restent pris en compte.</WebGLFallbackMessage>}>
         <Canvas
           shadows
           dpr={[1, 2]}
@@ -648,6 +673,7 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
           />
 
         </Canvas>
+        </WebGLGuard>
       </div>
     );
   }

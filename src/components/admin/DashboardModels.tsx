@@ -29,6 +29,7 @@ import { DashboardCatalogue } from './DashboardCatalogue';
 import { Category } from '@/lib/apiClient';
 import { formatPrice } from '@/lib/format';
 import { isEstimable, parseConfigData } from '@/lib/pricingAdminApi';
+import { checkModelPrompt } from '@/lib/configurator/promptZones';
 
 export interface AdminModel {
   id: number;
@@ -280,6 +281,11 @@ export function DashboardModels() {
   }, [preview, hoverPreview]);
 
   const sortedModels = useMemo(() => models, [models]);
+  // Problèmes du prompt saisi (écriture et limites de fabrication), affichés sous le champ et bloquant l'enregistrement
+  const promptIssues = useMemo(
+    () => (formState.prompt.trim() ? checkModelPrompt(formState.prompt) : []),
+    [formState.prompt]
+  );
   const editingModel = editingId !== null ? models.find((m) => m.id === editingId) ?? null : null;
 
   const stats = {
@@ -369,6 +375,13 @@ export function DashboardModels() {
 
     if (!formState.prompt.includes('b')) {
       toast.error('Le prompt doit contenir "b" (planche de base obligatoire)');
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Un prompt que le configurateur lirait mal donnerait un meuble impossible (casiers de plusieurs mètres…)
+    if (promptIssues.length > 0) {
+      toast.error(`Prompt à corriger : ${promptIssues[0]}`);
       setIsSubmitting(false);
       return;
     }
@@ -779,8 +792,17 @@ export function DashboardModels() {
                 value={formState.prompt}
                 onChange={handleInputChange}
                 placeholder="Le prompt doit contenir 'b' (planche de base)"
+                aria-invalid={promptIssues.length > 0}
+                aria-describedby={promptIssues.length > 0 ? 'prompt-issues' : undefined}
                 className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 font-mono"
               />
+              {promptIssues.length > 0 && (
+                <ul id="prompt-issues" className="space-y-1 text-xs text-destructive">
+                  {promptIssues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </ul>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
