@@ -15,6 +15,8 @@ export const DOOR_HANDLE_EDGE_OFFSET = 0.04;
 export const FALLBACK_FINISH_HEX = '#1C1C1C';
 // Anciennes poignées : centre devant la face avant, repris tel quel du rendu d'avant les modèles
 export const LEGACY_HANDLE_OFFSET: Record<HandleFacadeKind, number> = { door: 0.001, drawer: 0.005 };
+// Ancienne poignée encastrée : 80 x 25 mm
+export const LEGACY_RECESSED_SIZE = { length: 0.08, width: 0.025 } as const;
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
 
@@ -24,6 +26,24 @@ export interface HandleFacade {
   hingeSide?: 'left' | 'right';
   width: number;
   height: number;
+  // Vantail de porte coulissante : sa poignée encastrée reste à mi-hauteur, à portée de main sur toute la hauteur du meuble
+  sliding?: boolean;
+}
+
+// Poignée encastrée : toujours en haut de la façade, comme en atelier. Un profilé (HEXXA) est pris dans le chant du
+// haut ; une cuvette ou une encastrée ronde est creusée juste sous ce bord, à FLUSH_TOP_INSET.
+export const FLUSH_TOP_INSET = 0.02;
+
+export interface FlushTop {
+  // Distance entre le bord haut de la façade et le haut de la poignée
+  margin: number;
+  // Taille de la poignée en travers de son sens de pose : largeur d'une cuvette ou d'un profilé, diamètre d'une ronde
+  thickness: number;
+}
+
+// Profilé : dans le chant du haut, sans marge ; cuvette, encastrée ronde : juste sous le bord
+export function flushTopMargin(shape: HandleShape): number {
+  return shape === 'profile' ? 0 : FLUSH_TOP_INSET;
 }
 
 export interface HandleLayout {
@@ -47,18 +67,21 @@ export function clampHandleLength(length: number, available: number): number {
   return Math.max(HANDLE_MIN_LENGTH, Math.min(length, max));
 }
 
-// Position de la poignée sur la façade. orientation null : bouton ou poignée encastrée, posés comme une poignée verticale.
-// Tiroir : centrée. Porte : près du bord d'ouverture, à mi-hauteur ; une poignée horizontale reste entière sur la façade,
-// son bout à 4 cm du bord.
-export function layoutHandle(facade: HandleFacade, orientation: HandleOrientation | null, length: number): HandleLayout {
+// Position de la poignée sur la façade. orientation null : bouton ou poignée encastrée ronde, posés comme une poignée
+// verticale. Tiroir : centrée. Porte : près du bord d'ouverture ; une poignée horizontale reste entière sur la façade,
+// son bout à 4 cm du bord. À mi-hauteur, sauf une poignée encastrée (flushTop), posée en haut.
+export function layoutHandle(facade: HandleFacade, orientation: HandleOrientation | null, length: number, flushTop?: FlushTop): HandleLayout {
   const vertical = orientation === 'vertical';
   const bounded = orientation ? clampHandleLength(length, vertical ? facade.height : facade.width) : 0;
-  if (facade.kind === 'drawer') return { x: 0, y: 0, length: bounded, vertical };
+  // Hauteur occupée par la poignée sur la façade ; sur une façade trop basse, elle reste centrée
+  const extent = vertical ? bounded : (flushTop?.thickness ?? 0);
+  const y = flushTop && !facade.sliding ? Math.max(0, facade.height / 2 - flushTop.margin - extent / 2) : 0;
+  if (facade.kind === 'drawer') return { x: 0, y, length: bounded, vertical };
 
   const opensOnRight = facade.hingeSide !== 'right';
   const fromEdge = orientation === 'horizontal' ? DOOR_HANDLE_EDGE_OFFSET + bounded / 2 : DOOR_HANDLE_EDGE_OFFSET;
   const x = opensOnRight ? facade.width / 2 - fromEdge : -facade.width / 2 + fromEdge;
-  return { x, y: 0, length: bounded, vertical };
+  return { x, y, length: bounded, vertical };
 }
 
 const LEGACY_TYPES: HandleType[] = ['vertical_bar', 'horizontal_bar', 'knob', 'recessed'];

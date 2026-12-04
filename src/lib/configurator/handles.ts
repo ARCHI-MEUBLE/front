@@ -276,6 +276,15 @@ export function parseHandleDefaults(value: unknown): HandleDefaults {
   };
 }
 
+// Choisir un modèle ou un sens de pose pour tout le meuble remet ses poignées : sans ça, après « Retirer toutes les
+// poignées », le choix était enregistré mais le meuble restait sans poignée
+export function withFurnitureHandles(defaults: HandleDefaults): HandleDefaults {
+  if (!defaults.noHandles) return defaults;
+  const next = { ...defaults };
+  delete next.noHandles;
+  return next;
+}
+
 // Retire le choix propre aux zones visées (et l'ancien type) : elles suivent de nouveau le choix du meuble
 export function clearZoneHandles(
   root: Zone,

@@ -9,7 +9,10 @@ import {
     FLUSH_FRAME_END,
     FLUSH_HOLLOW_DEPTH,
     FLUSH_HOLLOW_RATIO,
+    FLUSH_TOP_INSET,
+    flushTopMargin,
     LEGACY_HANDLE_OFFSET,
+    LEGACY_RECESSED_SIZE,
     layoutHandle,
     legacyHandleLength,
     legacyHandleType,
@@ -280,7 +283,7 @@ function LegacyHandleShape({ type, length }: { type: HandleType; length: number 
     }
     if (type === 'recessed') {
         // Ancienne poignée encastrée (80 x 25 mm) : dans l'épaisseur de la façade comme les modèles encastrés
-        return <FlushHandleShape round={false} length={0.08} width={0.025} finish={null} />;
+        return <FlushHandleShape round={false} length={LEGACY_RECESSED_SIZE.length} width={LEGACY_RECESSED_SIZE.width} finish={null} />;
     }
     return (
         <mesh rotation={[0, 0, QUARTER_TURN]} castShadow>
@@ -304,7 +307,12 @@ export function Handle({ handle, facade, origin }: HandleProps) {
     if (handle?.model) {
         const { model } = handle;
         const orientation = shapeHasOrientation(model.shape) ? handle.orientation : null;
-        const layout = layoutHandle(facade, orientation, modelHandleLength(model.length_mm));
+        const length = modelHandleLength(model.length_mm);
+        // Encastrée : en haut de la façade (voir FLUSH_TOP_INSET)
+        const flushTop = isFlushHandle(model)
+            ? { margin: flushTopMargin(model.shape), thickness: modelHandleDimensions(model, length).width }
+            : undefined;
+        const layout = layoutHandle(facade, orientation, length, flushTop);
         return (
             <group
                 position={[origin[0] + layout.x, origin[1] + layout.y, origin[2]]}
@@ -318,7 +326,8 @@ export function Handle({ handle, facade, origin }: HandleProps) {
     // Ancienne configuration, ou aucun modèle chargé : barre noire d'avant, dans l'orientation choisie
     const type = legacyHandleType(handle?.legacyType, handle?.orientation ?? (facade.kind === 'drawer' ? 'horizontal' : 'vertical'));
     const orientation = legacyOrientation(type);
-    const layout = layoutHandle(facade, orientation, legacyHandleLength(type, facade));
+    const flushTop = type === 'recessed' ? { margin: FLUSH_TOP_INSET, thickness: LEGACY_RECESSED_SIZE.width } : undefined;
+    const layout = layoutHandle(facade, orientation, legacyHandleLength(type, facade), flushTop);
     // Une ancienne encastrée part de la face avant, sans le décalage des barres d'avant
     const offset = type === 'recessed' ? 0 : LEGACY_HANDLE_OFFSET[facade.kind];
     return (

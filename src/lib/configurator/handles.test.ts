@@ -12,6 +12,7 @@ import {
   setZoneHandle,
   shapeHasOrientation,
   summarizeHandles,
+  withFurnitureHandles,
   zoneHandleFromPromptCode,
   type HandleModel,
 } from './handles';
@@ -149,6 +150,23 @@ describe('parseHandleDefaults', () => {
     expect(parseHandleDefaults({ modelId: '4', doorOrientation: 'diagonal' })).toEqual(DEFAULT_HANDLE_DEFAULTS);
     expect(parseHandleDefaults(null)).toEqual(DEFAULT_HANDLE_DEFAULTS);
     expect(parseHandleDefaults({ modelId: -1 })).toEqual(DEFAULT_HANDLE_DEFAULTS);
+  });
+});
+
+describe('withFurnitureHandles', () => {
+  it('brings the handles back on a furniture where they were all removed', () => {
+    const removed = { ...DEFAULT_HANDLE_DEFAULTS, noHandles: true };
+    const drawer = leaf('t', { content: 'drawer' });
+    expect(resolveZoneHandle(drawer, 'drawer', MODELS, { ...removed, modelId: 2 }).model).toBeNull();
+
+    const chosen = { ...withFurnitureHandles(removed), modelId: 2 };
+    expect(chosen).not.toHaveProperty('noHandles');
+    expect(resolveZoneHandle(drawer, 'drawer', MODELS, chosen).model).toBe(BRASS);
+  });
+
+  it('leaves defaults that still have their handles untouched', () => {
+    const defaults = { ...DEFAULT_HANDLE_DEFAULTS, modelId: 2 };
+    expect(withFurnitureHandles(defaults)).toBe(defaults);
   });
 });
 

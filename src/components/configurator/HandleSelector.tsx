@@ -23,6 +23,7 @@ import {
   setKindOrientation,
   setZoneHandle,
   shapeHasOrientation,
+  withFurnitureHandles,
   type HandleDefaults,
   type HandleFacadeKind,
   type HandleModel,
@@ -377,13 +378,14 @@ export default function HandleSelector({
     const orientationPatch = autoOrientationFallback
       ? { doorOrientation: autoOrientation(model, autoOrientationFallback), drawerOrientation: autoOrientation(model, autoOrientationFallback) }
       : {};
-    onDefaultsChange({ ...defaults, modelId: model.id, ...orientationPatch });
+    onDefaultsChange({ ...withFurnitureHandles(defaults), modelId: model.id, ...orientationPatch });
     clearOwnChoices(['model']);
   };
 
   const chooseFurnitureOrientation = (kind: HandleFacadeKind, orientation: HandleOrientation) => {
+    const withHandles = withFurnitureHandles(defaults);
     onDefaultsChange(
-      kind === 'door' ? { ...defaults, doorOrientation: orientation } : { ...defaults, drawerOrientation: orientation }
+      kind === 'door' ? { ...withHandles, doorOrientation: orientation } : { ...withHandles, drawerOrientation: orientation }
     );
     clearOwnChoices(['orientation'], kind);
   };
