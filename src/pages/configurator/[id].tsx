@@ -96,7 +96,8 @@ import {
   type HandleDefaults,
   type HandleModel,
 } from '@/lib/configurator/handles';
-import { leafHandleFromPrompt, matchGroupDoor, zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { parsePromptRootZone } from '@/lib/configurator/promptZones';
 import { handleModelsApi } from '@/lib/handleModelsApi';
 import HandleSelector, { type HandleOpeningType } from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
@@ -1452,89 +1453,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       setDoorType('none');
     }
 
-    const parseZones = (str: string, idPrefix: string): Zone => {
-      const hMatch = str.match(/^H(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      const vMatch = str.match(/^V(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      // Porte de groupe, avec son chiffre de poignée éventuel (« Pg1( », « P21( ») ; « P2( » reste une double porte
-      const gMatch = matchGroupDoor(str);
-
-      if (hMatch || vMatch || gMatch) {
-        const isH = !!hMatch;
-        const isV = !!vMatch;
-        const isG = !!gMatch && !isH && !isV;
-
-        const match = hMatch || vMatch;
-        const ratiosStr = isH || isV ? match![1] : gMatch!.ratios;
-        const inner = isH || isV ? match![3] : gMatch!.inner;
-        
-        const parts: string[] = [];
-        let current = '';
-        let depth = 0;
-        for (let i = 0; i < inner.length; i++) {
-          // Les virgules des ratios `[25,50,25]` ne séparent pas des enfants
-          if (inner[i] === '(' || inner[i] === '[') depth++;
-          if (inner[i] === ')' || inner[i] === ']') depth--;
-          if (inner[i] === ',' && depth === 0) {
-            parts.push(current);
-            current = '';
-          } else {
-            current += inner[i];
-          }
-        }
-        parts.push(current);
-
-        const ratios = ratiosStr ? ratiosStr.split(',').map(r => parseFloat(r)) : undefined;
-
-        const orderedParts = isH ? [...parts].reverse() : parts;
-        const orderedRatios = isH && ratios ? [...ratios].reverse() : ratios;
-
-        const zoneType = isH ? 'horizontal' : (isV ? 'vertical' : 'leaf');
-        
-        let detectedType: 'horizontal' | 'vertical' | 'leaf' = zoneType;
-        if (isG) {
-          if (inner.startsWith('H')) detectedType = 'horizontal';
-          else if (inner.startsWith('V')) detectedType = 'vertical';
-          else detectedType = 'leaf';
-        }
-
-        return {
-          id: idPrefix,
-          type: detectedType,
-          doorContent: isG ? gMatch!.doorContent : undefined,
-          ...(isG ? gMatch!.handle : {}),
-          children: orderedParts.map((p, idx) => parseZones(p, `${idPrefix}-${idx}`)),
-          splitRatio: (orderedRatios && orderedRatios.length === 2) ? orderedRatios[0] : undefined,
-          splitRatios: (orderedRatios && orderedRatios.length > 2) ? orderedRatios : undefined,
-        };
-      }
-
-      return {
-        id: idPrefix,
-        type: 'leaf',
-        content: (
-          str.includes('To') ? 'push_drawer' :
-          str.includes('T') ? 'drawer' :
-          str.includes('D') ? 'dressing' :
-          str.includes('P2') ? 'door_double' :
-          str.includes('Pc') ? 'sliding_door' :
-          str.includes('Pm') ? 'mirror_door' :
-          str.includes('Po') ? 'push_door' :
-          str.includes('Pd') ? 'door_right' :
-          (str.includes('P') || str.includes('Pg')) ? 'door' :
-          str.includes('p') ? 'pegboard' :
-          'empty'
-        ) as ZoneContent,
-        // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
-        ...leafHandleFromPrompt(str),
-      };
-    };
-
-    const structurePart = compact.replace(/M\d+\([^)]+\)[^HVD]*/, '');
-    if (structurePart && !['P', 'P2', 'Pg', 'Pd'].includes(structurePart)) {
-      setRootZone(parseZones(structurePart, 'root'));
-    } else {
-      setRootZone({ id: 'root', type: 'leaf', content: 'empty' });
-    }
+    // Arbre de zones du texte, proportions ramenées en pourcentages (voir lib/configurator/promptZones.ts)
+    setRootZone(parsePromptRootZone(compact));
   }, []);
 
   const loadModel = useCallback(async () => {
@@ -1687,27 +1607,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
             }
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
@@ -1769,27 +1670,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
             }
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
