@@ -15,6 +15,7 @@ export const DASHBOARD_SECTIONS = [
   'samples',
   'handles',
   'realisations',
+  'advice',
   'password',
 ] as const;
 
@@ -36,6 +37,7 @@ export const SECTION_TITLES: Record<DashboardSection, { title: string; descripti
   samples: { title: 'Matériaux & couleurs', description: 'Matières, couleurs, prix au m² et prix des échantillons' },
   handles: { title: 'Modèles de poignées', description: 'Poignées proposées dans le configurateur, étape Finitions' },
   realisations: { title: 'Réalisations', description: 'Gérer les photos et détails des projets réels' },
+  advice: { title: 'Conseils', description: 'Articles de conseils du site, avec texte et images, à publier quand vous voulez' },
   password: { title: 'Paramètres', description: 'Modifier le mot de passe' },
 };
 
