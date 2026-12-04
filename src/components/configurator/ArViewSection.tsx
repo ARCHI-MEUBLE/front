@@ -11,6 +11,7 @@ import { apiClient } from '@/lib/apiClient';
 import { arModelFileFromUrl, arModelPath } from '@/lib/ar/arModelFile';
 import { furnitureToGlb, furnitureToUsdzUrl, prepareFurnitureForExport } from '@/lib/ar/exportFurniture';
 import { isQuickLookReliable, openQuickLook } from '@/lib/ar/launchAr';
+import { WebGLUnavailableError } from '@/lib/webgl';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 // Scène hors écran montée le temps d'un export (WebGL : navigateur seulement)
@@ -150,6 +151,22 @@ export default function ArViewSection({ furniture, configKey, disabledReason }: 
     [snapshot, device, uploadGlb, showQrCode, storePrepared]
   );
 
+  // 3D indisponible sur l'appareil : la capture n'aura pas lieu, on le dit au lieu d'attendre indéfiniment
+  const handleSnapshotError = useCallback(
+    (error: Error) => {
+      const request = snapshot;
+      if (!request) return;
+      setSnapshot(null);
+      const reason = new WebGLUnavailableError(error.message);
+      if (request.purpose === 'qr') {
+        setQr({ status: 'error', message: arErrorMessage(reason), detail: arErrorDetail(error) });
+        return;
+      }
+      if (request.key === latestKey.current) setFailed({ key: request.key, message: arErrorMessage(reason), detail: arErrorDetail(error) });
+    },
+    [snapshot]
+  );
+
   const openQrCode = () => {
     const qrId = ++qrRequest.current;
     setQr({ status: 'loading' });
@@ -245,7 +262,7 @@ export default function ArViewSection({ furniture, configKey, disabledReason }: 
       )}
       {detail && <p className="break-all font-mono text-[10px] leading-relaxed text-am-wine">Détail (développement) : {detail}</p>}
 
-      {snapshot && <FurnitureSnapshot key={snapshot.id} furniture={furniture} onReady={handleSnapshotReady} />}
+      {snapshot && <FurnitureSnapshot key={snapshot.id} furniture={furniture} onReady={handleSnapshotReady} onError={handleSnapshotError} />}
 
       {!arCapable && (
         <Dialog open={qr !== null} onOpenChange={(open) => !open && closeQrCode()}>

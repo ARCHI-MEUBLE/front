@@ -1,6 +1,6 @@
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { DIMENSION_LIMITS, PANEL_THICKNESS_MM, clampDimension, type DimensionKey } from './constraints';
-import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M } from './zoneBounds';
+import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M, verticalSeparatorMm } from './zoneBounds';
 import { applySplitRatios, moveDivider, type ResizeAxis } from './zoneResize';
 import { findParentZone, findZoneById, getChildRatios, getZoneSize, totalHorizontalGap } from './zoneStats';
 
@@ -74,7 +74,7 @@ export function resizeFromPlan(
   if (!interior || !nominal || index < 0) return null;
 
   // Longueur que se partagent les enfants, séparations déduites (même calcul que la scène 3D)
-  const gap = axis === 'height' ? totalHorizontalGap(parent, PANEL_THICKNESS_MM) : (children.length - 1) * PANEL_THICKNESS_MM;
+  const gap = axis === 'height' ? totalHorizontalGap(parent, PANEL_THICKNESS_MM) : (children.length - 1) * verticalSeparatorMm(parent);
   const available = interior[axis] - gap;
   if (!(available > 0)) return null;
 

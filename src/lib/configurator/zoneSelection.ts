@@ -280,6 +280,59 @@ export function selectableNeighborIds(root: Zone, selectedIds: string[]): string
     .map((unit) => unit.id);
 }
 
+// Sélection obtenue en retirant `removedId` de `selectedIds`, ou null si ce n'est pas possible (il ne resterait
+// rien, ou le compartiment est au milieu de la sélection). La sélection restant un rectangle, on retire toute la
+// colonne ou toute la ligne de la sélection qui contient ce compartiment, en gardant la plus grande des deux
+// (par exemple : dans une sélection de 2 x 2, retirer un coin retire sa colonne)
+export function shrinkSelection(root: Zone, selectedIds: string[], removedId: string): SelectionExtension | null {
+  const rects = computeRects(root);
+  const selected = new Map<string, Zone>();
+  selectedIds.flatMap((id) => unitsOf(root, id)).forEach((unit) => selected.set(unit.id, unit));
+  const removed = selected.get(removedId);
+  if (!removed || selected.size < 2) return null;
+
+  const current = bounding([...selected.keys()].map((id) => rects.get(id)!));
+  const target = rects.get(removed.id)!;
+  const units = listUnits(root);
+
+  // Chaque candidat garde ce qui reste d'un côté de la coupe, à condition que le compartiment soit au bord
+  const candidates: ((unitRect: Rect) => boolean)[] = [];
+  if (near(target.x0, current.x0)) candidates.push((r) => r.x0 >= target.x1 - EPS);
+  if (near(target.x1, current.x1)) candidates.push((r) => r.x1 <= target.x0 + EPS);
+  if (near(target.y0, current.y0)) candidates.push((r) => r.y0 >= target.y1 - EPS);
+  if (near(target.y1, current.y1)) candidates.push((r) => r.y1 <= target.y0 + EPS);
+
+  let best: SelectionExtension | null = null;
+  let bestCount = 0;
+  for (const keep of candidates) {
+    const kept = [...selected.values()].filter((unit) => keep(rects.get(unit.id)!));
+    if (!kept.length || kept.length <= bestCount) continue;
+
+    const rect = snapRect(units, rects, bounding(kept.map((unit) => rects.get(unit.id)!)));
+    const covered = units.filter((unit) => contains(rect, rects.get(unit.id)!));
+    // Le rectangle ne doit contenir que ce qui reste : sinon la sélection ne serait plus un rectangle
+    if (covered.length !== kept.length || !covered.every((unit) => kept.some((k) => k.id === unit.id))) continue;
+    if (!carve(root, rects, rect, () => 'probe')) continue;
+
+    best = { ids: covered.map((unit) => unit.id), rect };
+    bestCount = kept.length;
+  }
+  return best;
+}
+
+// Éléments (cases) couverts par la sélection, sans doublon
+export function selectedUnitIds(root: Zone, selectedIds: string[]): string[] {
+  return [...new Set(selectedIds.flatMap((id) => unitsOf(root, id).map((unit) => unit.id)))];
+}
+
+// Éléments de la sélection que l'on peut en retirer d'un clic (pour les signaler dans la vue 3D). Quand la
+// sélection n'est qu'une case, elle seule est proposée : la retirer revient à la désélectionner
+export function removableSelectedIds(root: Zone, selectedIds: string[]): string[] {
+  const ids = selectedUnitIds(root, selectedIds);
+  if (ids.length < 2) return ids;
+  return ids.filter((id) => shrinkSelection(root, selectedIds, id));
+}
+
 // Dimensions (mm) du rectangle couvert par la sélection
 export function selectionSizeMm(root: Zone, ids: string[], width: number, height: number): { width: number; height: number } | null {
   const rects = computeRects(root);

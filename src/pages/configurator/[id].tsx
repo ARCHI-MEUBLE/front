@@ -22,6 +22,7 @@ const ThreeViewer = dynamic(() => import('@/components/configurator/ThreeViewer'
 import DimensionsPanel from '@/components/configurator/DimensionsPanel';
 import StepNav from '@/components/configurator/steps/StepNav';
 import StepIntro from '@/components/configurator/steps/StepIntro';
+import StepHelp from '@/components/configurator/steps/StepHelp';
 import StepSection from '@/components/configurator/steps/StepSection';
 import DivisionSteps, { zoneAtLevel, type DivisionLevel } from '@/components/configurator/steps/DivisionSteps';
 import ZoneQuickMenu from '@/components/configurator/steps/ZoneQuickMenu';
@@ -95,9 +96,10 @@ import {
   type HandleDefaults,
   type HandleModel,
 } from '@/lib/configurator/handles';
-import { leafHandleFromPrompt, matchGroupDoor, zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { parsePromptRootZone } from '@/lib/configurator/promptZones';
 import { handleModelsApi } from '@/lib/handleModelsApi';
-import HandleSelector from '@/components/configurator/HandleSelector';
+import HandleSelector, { type HandleOpeningType } from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
 import { computeZoneStats, findParentZone, getZoneSize, hasDividerBetween, listLeafZones } from '@/lib/configurator/zoneStats';
@@ -112,7 +114,7 @@ import { displayColorName } from '@/lib/displayNames';
 import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
 import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
-import { extendSelection, groupSelection, selectableNeighborIds } from '@/lib/configurator/zoneSelection';
+import { extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, selectedUnitIds, shrinkSelection } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 
@@ -430,6 +432,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [handleModels, setHandleModels] = useState<HandleModel[]>([]);
   const [handleModelsLoading, setHandleModelsLoading] = useState(true);
   const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
+  // Étape Ouvertures : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le même
+  // menu que l'étape Poignées, restreint par forme. « Système sans poignée » écrit directement dans handleDefaults
+  // (noHandles) ou dans la zone sélectionnée (handleHidden, voir handles.ts) : un vrai retrait, enregistré comme le reste.
+  const [openingType, setOpeningType] = useState<HandleOpeningType | null>(null);
 
   const [doorsOpen, setDoorsOpen] = useState(true);
   const [showDecorations, setShowDecorations] = useState(true);
@@ -853,6 +859,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setShow3DView(view3D);
     setViewLocked(true);
   }, []);
+  // 3D indisponible sur l'appareil (WebGL bloqué ou absent, voir lib/webgl.ts) : on reste sur le plan 2D, qui permet
+  // toute la configuration, au lieu de laisser la page planter
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const handleWebGLUnavailable = useCallback(() => {
+    setWebglUnavailable(true);
+    setShow3DView(false);
+    setViewLocked(true);
+  }, []);
 
   // Les planches ne se choisissent qu'en 3D : au passage au plan 2D, la planche choisie est oubliée
   useEffect(() => {
@@ -929,9 +943,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
-    } else if (step === STEP.HANDLES) {
-      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le meuble ; un clic sur une porte
-      // ou un tiroir règle ensuite sa poignée à part
+    } else if (step === STEP.OPENINGS) {
+      // Ouvertures : sans façade à poignée sélectionnée, on part du choix pour tout le
+      // meuble ; un clic sur une porte ou un tiroir règle ensuite sa poignée à part
       const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
       if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
     } else if (step === STEP.FINISHES) {
@@ -963,6 +977,37 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (zoneId) setZoneTouched(true);
   }, [activeStep, rootZone, selectedZoneIds]);
 
+  // Vue 3D : un clic sélectionne toujours une seule zone, y compris à l'étape Portes. Pour grouper des
+  // compartiments voisins, on passe par le bouton « + » de leur case (handleAddNeighbor)
+  const handleZoneSelect3D = useCallback((zoneId: string | null) => {
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(zoneId ? [zoneId] : []);
+    if (zoneId) setZoneTouched(true);
+  }, []);
+
+  // Bouton « + » d'un compartiment voisin : ajoute ce compartiment à la sélection actuelle
+  const handleAddNeighbor = useCallback((zoneId: string) => {
+    const extended = extendSelection(rootZone, selectedZoneIds, zoneId);
+    if (!extended) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(extended.ids);
+    setZoneTouched(true);
+  }, [rootZone, selectedZoneIds]);
+
+  // Bouton « − » d'un compartiment choisi : le retire de la sélection actuelle (seul, il la vide)
+  const handleRemoveFromSelection = useCallback((zoneId: string) => {
+    const units = selectedUnitIds(rootZone, selectedZoneIds);
+    if (units.length === 1 && units[0] === zoneId) {
+      setSelectedPanelIds(new Set());
+      setSelectedZoneIds([]);
+      return;
+    }
+    const shrunk = shrinkSelection(rootZone, selectedZoneIds, zoneId);
+    if (!shrunk) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(shrunk.ids);
+  }, [rootZone, selectedZoneIds]);
+
   // Cote du meuble saisie dans le plan 2D (double-clic), déjà ramenée dans les limites
   const handlePlanDimensionChange = useCallback((key: DimensionKey, valueMm: number) => {
     if (key === 'width') setWidth(valueMm);
@@ -973,6 +1018,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
     () => (activeStep === STEP.DOORS && !isViewMode ? selectableNeighborIds(rootZone, selectedZoneIds) : []),
+    [activeStep, isViewMode, rootZone, selectedZoneIds]
+  );
+
+  // Compartiments de la sélection que l'on peut en retirer : signalés dans la vue 3D (une case seule aussi : pour la désélectionner)
+  const removableZoneIds = useMemo(
+    () => (activeStep === STEP.DOORS && !isViewMode && selectedZoneIds.length > 0 ? removableSelectedIds(rootZone, selectedZoneIds) : []),
     [activeStep, isViewMode, rootZone, selectedZoneIds]
   );
 
@@ -1410,89 +1461,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       setDoorType('none');
     }
 
-    const parseZones = (str: string, idPrefix: string): Zone => {
-      const hMatch = str.match(/^H(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      const vMatch = str.match(/^V(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      // Porte de groupe, avec son chiffre de poignée éventuel (« Pg1( », « P21( ») ; « P2( » reste une double porte
-      const gMatch = matchGroupDoor(str);
-
-      if (hMatch || vMatch || gMatch) {
-        const isH = !!hMatch;
-        const isV = !!vMatch;
-        const isG = !!gMatch && !isH && !isV;
-
-        const match = hMatch || vMatch;
-        const ratiosStr = isH || isV ? match![1] : gMatch!.ratios;
-        const inner = isH || isV ? match![3] : gMatch!.inner;
-        
-        const parts: string[] = [];
-        let current = '';
-        let depth = 0;
-        for (let i = 0; i < inner.length; i++) {
-          // Les virgules des ratios `[25,50,25]` ne séparent pas des enfants
-          if (inner[i] === '(' || inner[i] === '[') depth++;
-          if (inner[i] === ')' || inner[i] === ']') depth--;
-          if (inner[i] === ',' && depth === 0) {
-            parts.push(current);
-            current = '';
-          } else {
-            current += inner[i];
-          }
-        }
-        parts.push(current);
-
-        const ratios = ratiosStr ? ratiosStr.split(',').map(r => parseFloat(r)) : undefined;
-
-        const orderedParts = isH ? [...parts].reverse() : parts;
-        const orderedRatios = isH && ratios ? [...ratios].reverse() : ratios;
-
-        const zoneType = isH ? 'horizontal' : (isV ? 'vertical' : 'leaf');
-        
-        let detectedType: 'horizontal' | 'vertical' | 'leaf' = zoneType;
-        if (isG) {
-          if (inner.startsWith('H')) detectedType = 'horizontal';
-          else if (inner.startsWith('V')) detectedType = 'vertical';
-          else detectedType = 'leaf';
-        }
-
-        return {
-          id: idPrefix,
-          type: detectedType,
-          doorContent: isG ? gMatch!.doorContent : undefined,
-          ...(isG ? gMatch!.handle : {}),
-          children: orderedParts.map((p, idx) => parseZones(p, `${idPrefix}-${idx}`)),
-          splitRatio: (orderedRatios && orderedRatios.length === 2) ? orderedRatios[0] : undefined,
-          splitRatios: (orderedRatios && orderedRatios.length > 2) ? orderedRatios : undefined,
-        };
-      }
-
-      return {
-        id: idPrefix,
-        type: 'leaf',
-        content: (
-          str.includes('To') ? 'push_drawer' :
-          str.includes('T') ? 'drawer' :
-          str.includes('D') ? 'dressing' :
-          str.includes('P2') ? 'door_double' :
-          str.includes('Pc') ? 'sliding_door' :
-          str.includes('Pm') ? 'mirror_door' :
-          str.includes('Po') ? 'push_door' :
-          str.includes('Pd') ? 'door_right' :
-          (str.includes('P') || str.includes('Pg')) ? 'door' :
-          str.includes('p') ? 'pegboard' :
-          'empty'
-        ) as ZoneContent,
-        // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
-        ...leafHandleFromPrompt(str),
-      };
-    };
-
-    const structurePart = compact.replace(/M\d+\([^)]+\)[^HVD]*/, '');
-    if (structurePart && !['P', 'P2', 'Pg', 'Pd'].includes(structurePart)) {
-      setRootZone(parseZones(structurePart, 'root'));
-    } else {
-      setRootZone({ id: 'root', type: 'leaf', content: 'empty' });
-    }
+    // Arbre de zones du texte, proportions ramenées en pourcentages (voir lib/configurator/promptZones.ts)
+    setRootZone(parsePromptRootZone(compact));
   }, []);
 
   const loadModel = useCallback(async () => {
@@ -1645,27 +1615,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
             }
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
@@ -1727,27 +1678,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
             }
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
@@ -2653,6 +2585,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               <div className="absolute inset-0">
                 {!show3DView ? (
                   <div ref={planViewportRef} className="h-full w-full overflow-auto bg-am-paper px-3 pb-3 pt-14 sm:px-8 sm:pb-8 sm:pt-20">
+                    {webglUnavailable && (
+                      <p role="status" className="m-0 mb-3 text-center text-xs leading-snug text-black/70 sm:text-sm">
+                        La vue 3D ne peut pas s&apos;afficher sur cet appareil : configurez votre meuble avec ce plan.
+                      </p>
+                    )}
                     <ZoneEditor
                       rootZone={rootZone}
                       selectedZoneIds={selectedZoneIds}
@@ -2675,6 +2612,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                   </div>
                 ) : (
                   <ThreeViewer
+                    onWebGLUnavailable={handleWebGLUnavailable}
                     width={width}
                     height={height}
                     depth={depth}
@@ -2692,7 +2630,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     selectedZoneIds={highlightedZoneIds}
                     selectionTint={activeStep !== STEP.MATERIALS}
                     neighborZoneIds={neighborZoneIds}
-                    onSelectZone={isViewMode ? undefined : handleZoneClick}
+                    onAddNeighbor={isViewMode ? undefined : handleAddNeighbor}
+                    removableZoneIds={removableZoneIds}
+                    onRemoveFromSelection={isViewMode ? undefined : handleRemoveFromSelection}
+                    onSelectZone={isViewMode ? undefined : handleZoneSelect3D}
                     isBuffet={furnitureStructure?.isBuffet}
                     doorsOpen={doorsOpen}
                     showDecorations={showDecorations}
@@ -2731,7 +2672,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     type="button"
                     onClick={() => chooseView(true)}
                     aria-pressed={show3DView}
-                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors ${
+                    disabled={webglUnavailable}
+                    title={webglUnavailable ? "La vue 3D n'est pas disponible sur cet appareil" : undefined}
+                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       show3DView
                         ? 'bg-am-navy text-white'
                         : 'text-black/65 hover:bg-am-mist/30 hover:text-black'
@@ -3053,7 +2996,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </div>
                     )}
 
-                    <StepIntro step={CONFIG_STEPS[activeStep - 1]} total={LAST_STEP} />
+                    <StepIntro
+                      step={CONFIG_STEPS[activeStep - 1]}
+                      total={LAST_STEP}
+                      help={<StepHelp activeStep={activeStep} onGoToStep={goToStep} />}
+                    />
 
                     {activeStep === STEP.DIMENSIONS && (
                       <div className="space-y-4">
@@ -3147,7 +3094,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             />
                           )}
                           <p className="text-[11px] leading-relaxed text-black/65">
-                            Astuce : maintenez Maj et cliquez sur un compartiment voisin pour poser une seule porte sur l&apos;ensemble.
+                            {/* Un simple clic sur un voisin l'ajoute à la sélection (handleZoneClick) : Maj n'est pas nécessaire */}
+                            Astuce : pour poser une seule porte sur plusieurs compartiments, cliquez ensuite sur un compartiment
+                            voisin (entouré de pointillés dans la vue 3D). La croix du petit menu efface la sélection pour recommencer.
                           </p>
                         </StepSection>
                       </>
@@ -3209,8 +3158,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
-                    {activeStep === STEP.HANDLES && (
-                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
+                    {activeStep === STEP.OPENINGS && (
+                      <StepSection title="Ouvertures" aside="Tout le meuble ou une façade">
                         {hasHandleFacades ? (
                           <HandleSelector
                             rootZone={rootZone}
@@ -3220,6 +3169,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             defaults={handleDefaults}
                             onDefaultsChange={setHandleDefaults}
                             onRootZoneChange={setRootZone}
+                            openingType={openingType}
+                            onOpeningTypeChange={setOpeningType}
                           />
                         ) : (
                           <ZoneEmptyState>

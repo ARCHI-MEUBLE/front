@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, Hand, BoxSelect, ChevronLeft, ChevronRight, PanelBottomClose, SquareDashed } from 'lucide-react';
+import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, BoxSelect, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
 import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
 import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
@@ -10,7 +10,7 @@ import ColorCheckBadge from '../ColorCheckBadge';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
-// propre sélecteur à l'étape Poignées, voir HandleSelector)
+// propre sélecteur à l'étape Ouvertures, voir HandleSelector)
 export type ZoneControlSection = 'division' | 'facades' | 'accessories';
 
 export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'accessories', 'division'];
@@ -477,16 +477,20 @@ export function DivisionStepper({
 
 const STORAGE_OPTIONS = [
   { id: 'drawer' as ZoneContent, icon: Archive, label: 'Tiroir', desc: 'Avec poignée' },
-  { id: 'push_drawer' as ZoneContent, icon: BoxSelect, label: 'Tiroir Push', desc: 'Sans poignée' },
   { id: 'niche' as ZoneContent, icon: SquareDashed, label: 'Niche', desc: 'Intérieur coloré' },
 ];
+
+// Les trois sens de porte : regroupés derrière une seule tuile « Porte » sur le menu d'un compartiment,
+// voir doorTypeOptionTiles. Utilisés directement (en tuiles individuelles) pour plusieurs compartiments à la fois.
+const DOOR_FAMILY_IDS: ZoneContent[] = ['door', 'door_right', 'door_double'];
+
+const SLIDING_DOOR_OPTION = { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' };
 
 const DOOR_OPTIONS = [
   { id: 'door' as ZoneContent, icon: DoorClosed, label: 'Porte gauche', desc: 'Une seule porte' },
   { id: 'door_right' as ZoneContent, icon: DoorClosed, label: 'Porte droite', desc: 'Une seule porte' },
   { id: 'door_double' as ZoneContent, icon: DoorClosed, label: 'Double porte', desc: 'Deux portes' },
-  { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' },
-  { id: 'push_door' as ZoneContent, icon: Hand, label: 'Porte Push', desc: 'Sans poignée', needsSideChoice: true, dialogType: 'push' as const },
+  SLIDING_DOOR_OPTION,
 ];
 
 export default function ZoneControls({
@@ -518,12 +522,6 @@ export default function ZoneControls({
   const visibleSections = sections ?? ALL_ZONE_SECTIONS;
   const show = (section: ZoneControlSection) => visibleSections.includes(section);
   const isMultiSelection = selectedZoneIds.length > 1;
-
-  // Choix du côté d'ouverture pour les portes Push
-  const [doorSideDialog, setDoorSideDialog] = useState<{
-    isOpen: boolean;
-    doorType: 'push' | null;
-  }>({ isOpen: false, doorType: null });
 
   // Limites physiques : une taille inconnue n'impose aucune restriction
   const zoneWidth = zoneWidthMm ?? 0;
@@ -581,40 +579,42 @@ export default function ZoneControls({
     }
   };
 
-  const handleDoorOptionClick = (option: (typeof DOOR_OPTIONS)[number]) => {
-    if ('needsSideChoice' in option && option.needsSideChoice) {
-      setDoorSideDialog({ isOpen: true, doorType: option.dialogType });
-    } else {
-      setDoorSideDialog({ isOpen: false, doorType: null });
-      applyFacade(option.id);
-    }
-  };
-
-  const handleDoorSideChoice = (side: 'left' | 'right') => {
-    applyFacade(side === 'left' ? 'push_door' : 'push_door_right');
-    setDoorSideDialog({ isOpen: false, doorType: null });
-  };
-
-  // Mêmes portes pour un compartiment seul, un groupe ou plusieurs compartiments sélectionnés ;
-  // seule la largeur couverte change les limites de fabrication
+  // Mêmes portes pour plusieurs compartiments sélectionnés à la fois ; seule la largeur couverte
+  // change les limites de fabrication. Sur un compartiment seul, elles sont regroupées derrière
+  // une seule tuile « Porte », voir doorTypeOptionTiles.
   const doorOptionTiles = (width: number) =>
-    DOOR_OPTIONS.map((option) => {
-      const { id, icon, label, desc } = option;
-      const hasSideChoice = 'needsSideChoice' in option && option.needsSideChoice;
-      const isActive =
-        !isMultiSelection && (hasSideChoice ? currentFacade === id || currentFacade === `${id}_right` : currentFacade === id);
-      return (
-        <OptionTile
-          key={id}
-          icon={icon}
-          label={label}
-          desc={desc}
-          active={isActive}
-          disabledReason={facadeReason(id, width)}
-          onClick={() => handleDoorOptionClick(option)}
-        />
-      );
-    });
+    DOOR_OPTIONS.map(({ id, icon, label, desc }) => (
+      <OptionTile
+        key={id}
+        icon={icon}
+        label={label}
+        desc={desc}
+        active={!isMultiSelection && currentFacade === id}
+        disabledReason={facadeReason(id, width)}
+        onClick={() => applyFacade(id)}
+      />
+    ));
+
+  // Sous-menu de la tuile « Porte » : le sens d'ouverture, une fois une porte posée
+  const doorTypeOptionTiles = (width: number) =>
+    DOOR_OPTIONS.filter((option) => DOOR_FAMILY_IDS.includes(option.id)).map(({ id, label, desc }) => (
+      <OptionTile
+        key={id}
+        icon={DoorClosed}
+        label={label}
+        desc={desc}
+        active={currentFacade === id}
+        disabledReason={facadeReason(id, width)}
+        onClick={() => applyFacade(id)}
+      />
+    ));
+
+  // Grisée seulement si aucun sens d'ouverture ne tient dans la largeur : sinon le sous-menu
+  // indique lui-même lequel des trois est disponible
+  const doorFamilyDisabledReason = (width: number) => {
+    const reasons = DOOR_FAMILY_IDS.map((id) => facadeReason(id, width));
+    return reasons.every(Boolean) ? reasons[0] : undefined;
+  };
 
   // Tiroirs & niches : uniquement sur un compartiment seul, ajoutés à la suite des portes dans le même menu
   const storageOptionTiles = () =>
@@ -626,47 +626,9 @@ export default function ZoneControls({
         desc={desc}
         active={currentFacade === id}
         disabledReason={facadeReason(id)}
-        onClick={() => {
-          setDoorSideDialog({ isOpen: false, doorType: null });
-          applyFacade(id);
-        }}
+        onClick={() => applyFacade(id)}
       />
     ));
-
-  const renderDoorSideDialog = () =>
-    doorSideDialog.isOpen && (
-      <div className="mt-3 border border-black/10 bg-white p-4" style={{ borderRadius: '2px' }}>
-        <p className="mb-1 text-sm font-medium text-black">Côté d&apos;ouverture</p>
-        <p className="mb-3 text-xs text-black/65">Choisissez le côté d&apos;ouverture de la porte Push</p>
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => handleDoorSideChoice('left')}
-            className="flex flex-col items-center justify-center gap-1 border border-black/10 bg-white px-2 py-3 text-black transition-all hover:border-am-navy hover:bg-am-mist/30"
-            style={{ borderRadius: '2px' }}
-          >
-            <ChevronLeft className="h-5 w-5" />
-            <span className="text-xs font-medium">Gauche</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDoorSideChoice('right')}
-            className="flex flex-col items-center justify-center gap-1 border border-black/10 bg-white px-2 py-3 text-black transition-all hover:border-am-navy hover:bg-am-mist/30"
-            style={{ borderRadius: '2px' }}
-          >
-            <ChevronRight className="h-5 w-5" />
-            <span className="text-xs font-medium">Droite</span>
-          </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => setDoorSideDialog({ isOpen: false, doorType: null })}
-          className="mt-3 w-full text-center text-xs text-black/65 hover:text-black"
-        >
-          Annuler
-        </button>
-      </div>
-    );
 
   const renderBreadcrumbs = () => {
     if (!onSelectParent || !parentZone) {
@@ -720,7 +682,6 @@ export default function ZoneControls({
           </div>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">{doorOptionTiles(selectionWidthMm ?? 0)}</div>
-          {renderDoorSideDialog()}
 
           <p className="mt-3 text-center text-[11px] text-black/65">
             La porte recouvrira l&apos;intégralité de la zone sélectionnée.
@@ -755,12 +716,26 @@ export default function ZoneControls({
               label="Aucune"
               desc={isLeaf ? 'Compartiment ouvert' : 'Pas de porte'}
               active={currentFacade === 'empty' && !selectedZone.noBack}
+              onClick={() => applyFacade('empty')}
+            />
+            <OptionTile
+              icon={DoorClosed}
+              label="Porte"
+              desc="Gauche, droite ou double"
+              active={DOOR_FAMILY_IDS.includes(currentFacade)}
+              disabledReason={doorFamilyDisabledReason(zoneWidth)}
               onClick={() => {
-                setDoorSideDialog({ isOpen: false, doorType: null });
-                applyFacade('empty');
+                if (!DOOR_FAMILY_IDS.includes(currentFacade)) applyFacade('door');
               }}
             />
-            {doorOptionTiles(zoneWidth)}
+            <OptionTile
+              icon={SLIDING_DOOR_OPTION.icon}
+              label={SLIDING_DOOR_OPTION.label}
+              desc={SLIDING_DOOR_OPTION.desc}
+              active={currentFacade === SLIDING_DOOR_OPTION.id}
+              disabledReason={facadeReason(SLIDING_DOOR_OPTION.id, zoneWidth)}
+              onClick={() => applyFacade(SLIDING_DOOR_OPTION.id)}
+            />
             {isLeaf && storageOptionTiles()}
             {isLeaf && onApplyNoBack && (
               <OptionTile
@@ -768,15 +743,18 @@ export default function ZoneControls({
                 label="Fond vide"
                 desc="Pas de fond"
                 active={!!selectedZone.noBack}
-                onClick={() => {
-                  setDoorSideDialog({ isOpen: false, doorType: null });
-                  onApplyNoBack(selectedZone.id);
-                }}
+                onClick={() => onApplyNoBack(selectedZone.id)}
               />
             )}
           </div>
 
-          {renderDoorSideDialog()}
+          {/* Sous-menu porte : le sens d'ouverture, une fois la tuile « Porte » posée */}
+          {DOOR_FAMILY_IDS.includes(currentFacade) && (
+            <div className="mt-3 space-y-2">
+              <SectionLabel hint="Choisissez le sens d'ouverture de la porte.">Type de porte</SectionLabel>
+              <div className="grid grid-cols-3 gap-2.5">{doorTypeOptionTiles(zoneWidth)}</div>
+            </div>
+          )}
 
           {/* Sous-menu tiroir : uniquement un compartiment réglé en tiroir */}
           {isLeaf && keepDividersRow && <div className="mt-3">{keepDividersRow}</div>}

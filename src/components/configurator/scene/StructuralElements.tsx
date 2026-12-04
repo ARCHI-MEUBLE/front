@@ -295,6 +295,7 @@ interface HandleProps {
 }
 
 export function Handle({ handle, facade, origin }: HandleProps) {
+    if (handle?.hidden) return null;
     if (handle?.model) {
         const { model } = handle;
         const orientation = shapeHasOrientation(model.shape) ? handle.orientation : null;
