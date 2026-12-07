@@ -88,6 +88,7 @@ interface Order {
   total: number;
   status: string;
   shipping_address: string;
+  billing_address?: string;
   payment_method: string;
   payment_status: string;
   payment_strategy?: string;
@@ -588,6 +589,12 @@ export default function OrderConfirmationPage() {
                 <p className="eyebrow-lg text-black/60 mb-1">Adresse de livraison</p>
                 <p className="text-sm text-black whitespace-pre-line">{order.shipping_address}</p>
               </div>
+              {order.billing_address?.trim() && order.billing_address.trim() !== order.shipping_address?.trim() && (
+                <div>
+                  <p className="eyebrow-lg text-black/60 mb-1">Adresse de facturation</p>
+                  <p className="text-sm text-black whitespace-pre-line">{order.billing_address}</p>
+                </div>
+              )}
 
               {/* Total */}
               <div className="border-t-2 border-am-navy pt-3">

@@ -333,7 +333,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   };
 
   const isEditMode = mode === 'edit' && queryConfigId;
-  const isViewMode = mode === 'view' && queryConfigId;
+  // Lecture seule : une configuration enregistrée (?configId=) ou un meuble partagé (?partage=, ouvert depuis l'admin
+  // « Demandes & devis »), sans rien modifier ni écraser la sauvegarde locale du visiteur
+  const isViewMode = mode === 'view' && (queryConfigId || typeof router.query[SHARE_QUERY_PARAM] === 'string');
   const configIdToEdit = queryConfigId ? Number(queryConfigId) : null;
 
   useEffect(() => {
@@ -1760,7 +1762,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Meuble partagé affiché : ?partage quitte l'adresse. Un rechargement propose alors de reprendre les modifications
   // faites depuis (sauvegarde locale) au lieu de rouvrir le meuble tel qu'il a été partagé.
   useEffect(() => {
-    if (!initialConfigApplied || typeof router.query[SHARE_QUERY_PARAM] !== 'string') return;
+    // En lecture seule, le lien partagé reste dans l'adresse : c'est lui qui garde la page en lecture seule
+    if (!initialConfigApplied || typeof router.query[SHARE_QUERY_PARAM] !== 'string' || router.query.mode === 'view') return;
     const query = { ...router.query };
     delete query[SHARE_QUERY_PARAM];
     router.replace({ pathname: router.pathname, query }, undefined, { shallow: true });
@@ -2289,7 +2292,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     const { mode, ...rest } = router.query;
     router.push({
       pathname: router.pathname,
-      query: { ...rest, mode: 'edit' },
+      // Meuble partagé (sans configuration enregistrée) : le configurateur ordinaire, à partager de nouveau une fois modifié
+      query: rest.configId ? { ...rest, mode: 'edit' } : rest,
     }, undefined, { shallow: true });
   }, [router]);
 
@@ -3031,7 +3035,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
                     {activeStep === STEP.BASE_AND_EDGES && (
                       <>
-                        <StepSection title="Pieds & socle" aside="Pour tout le meuble">
+                        <StepSection title="Socle" aside="Pour tout le meuble">
                           <SocleSelector
                             value={socle}
                             onChange={setSocle}
@@ -3197,7 +3201,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           )}
                         </StepSection>
 
-                        <StepSection title="Pose et montage" aside="Pour tout le meuble">
+                        <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
                           <InstallationToggle
                             checked={installation}
                             onChange={setInstallation}

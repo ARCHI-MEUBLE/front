@@ -3,6 +3,7 @@ import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import {
   clearZoneHandles,
   DEFAULT_HANDLE_DEFAULTS,
+  firstFlushModel,
   handleFacadeKind,
   handlePromptCode,
   isFlushHandle,
@@ -129,6 +130,17 @@ describe('shapes', () => {
     expect([RECESSED, CUP, hexxa].every(isFlushHandle)).toBe(true);
     expect([alu, LEATHER, BAR, KNOB, null].some(isFlushHandle)).toBe(false);
     expect(isFlushHandle({ ...BAR, name: 'Barre hexxa' })).toBe(false);
+  });
+
+  it('puts the round recessed pull on a sliding door by default, even after a cup or HEXXA in the catalogue', () => {
+    const hexxa: HandleModel = { id: 7, name: 'HEXXA blanc, longueur 200', shape: 'profile', finish_hex: '#E8E8E8', length_mm: 200, image_url: null, position: 7 };
+    const sliding = leaf('s', { content: 'sliding_door' });
+    expect(firstFlushModel([BAR, hexxa, CUP, RECESSED])).toBe(RECESSED);
+    expect(firstFlushModel([BAR, hexxa, CUP])).toBe(hexxa);
+    expect(firstFlushModel([BAR, KNOB])).toBeNull();
+    expect(resolveZoneHandle(sliding, 'door', [BAR, hexxa, CUP, RECESSED], { ...DEFAULT_HANDLE_DEFAULTS, modelId: 1 }).model).toBe(RECESSED);
+    // Un choix encastré du meuble reste prioritaire
+    expect(resolveZoneHandle(sliding, 'door', [BAR, hexxa, CUP, RECESSED], { ...DEFAULT_HANDLE_DEFAULTS, modelId: 5 }).model).toBe(CUP);
   });
 
   it('writes the recessed code for a recessed model and a directional code for the others', () => {

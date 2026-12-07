@@ -228,8 +228,8 @@ export function ConfigurationSummary({
             </span>
           </div>
           <div className="flex justify-between gap-2 py-1.5 border-b border-black/10">
-            <span className="text-black/65">Pose et montage</span>
-            <span className="text-right font-medium">{installation ? 'Comprise' : 'Non comprise'}</span>
+            <span className="text-black/65">Kit ou pose</span>
+            <span className="text-right font-medium">{installation ? 'Posé par un artisan' : 'En kit'}</span>
           </div>
         </div>
 

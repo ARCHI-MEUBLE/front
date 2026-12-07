@@ -131,9 +131,10 @@ export function hasSlidingDoor(zone: Zone): boolean {
   return isSlidingDoor(facadeOf(zone));
 }
 
-// Cuvette de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée
+// Poignée de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée : la ronde
+// encastrée de base (demandée en réunion), sinon la première encastrée de l'admin (cuvette, HEXXA)
 export function firstFlushModel(models: HandleModel[]): HandleModel | null {
-  return models.find(isFlushHandle) ?? null;
+  return models.find((model) => model.shape === 'recessed') ?? models.find(isFlushHandle) ?? null;
 }
 
 // Façade de la zone, comme la dessine la vue 3D (contenu d'une feuille, ou porte posée sur un groupe)
@@ -198,7 +199,8 @@ export function resolveZoneHandle(
   }
 
   // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon celui du meuble s'il l'est,
-  // sinon la première cuvette de l'admin (aucune : pas de poignée, plutôt qu'une barre qui bloquerait le vantail)
+  // sinon la ronde encastrée de base (voir firstFlushModel ; aucune encastrée : pas de poignée, plutôt qu'une barre
+  // qui bloquerait le vantail)
   if (hasSlidingDoor(zone)) {
     if (!customized && defaults.noHandles) {
       return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
