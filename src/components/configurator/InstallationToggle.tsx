@@ -16,7 +16,7 @@ export default function InstallationToggle({ checked, onChange, price, disabled 
     {
       value: false,
       title: 'En kit',
-      text: 'Livré en pièces, avec la notice et la quincaillerie : vous le montez vous-même.',
+      text: 'Livré en pièces, avec la notice et la quincaillerie. Vous le montez vous-même.',
       price: 'Inclus',
     },
     {
