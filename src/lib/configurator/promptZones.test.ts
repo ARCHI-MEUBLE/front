@@ -143,8 +143,8 @@ describe('checkModelPrompt', () => {
   });
 
   it('applies the manufacturing limits of the configurator', () => {
-    // Dix colonnes de 10 cm dans un meuble de 1 m
-    expect(checkModelPrompt('M1(1000,400,2000)bFV10(,,,,,,,,,)')).toContain('Compartiment de 10 cm de large (min 20 cm).');
+    // Dix colonnes de 6 cm (intérieur) dans un meuble de 1 m
+    expect(checkModelPrompt('M1(1000,400,2000)bFV10(,,,,,,,,,)')).toContain('Compartiment de 6 cm de large (min 20 cm).');
     expect(checkModelPrompt('M1(3000,400,2000)bFV2(,)')).toContain('Largeur supérieure à 2,8 m.');
   });
 });

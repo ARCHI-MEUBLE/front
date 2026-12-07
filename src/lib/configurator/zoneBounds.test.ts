@@ -24,14 +24,15 @@ const layout: FurnitureLayout = { width: 1.5, declaredWidth: 1.5, depth: 0.5, si
 describe('getZoneBox', () => {
   it('shares the interior between three equal columns', () => {
     const root: Zone = { id: 'root', type: 'vertical', children: [leaf('a'), leaf('b'), leaf('c')] };
+    // Division à la racine = caissons : double planche entre colonnes, la boîte ne couvre que l'intérieur
     const interior = 1.5 - 0.038;
-    const share = interior / 3;
+    const share = (interior - 2 * 0.038) / 3;
 
     const a = getZoneBox(root, 'a', layout)!;
     const c = getZoneBox(root, 'c', layout)!;
     expect(a.size[0]).toBeCloseTo(share, 6);
-    expect(a.center[0]).toBeCloseTo(-share, 6);
-    expect(c.center[0]).toBeCloseTo(share, 6);
+    expect(a.center[0]).toBeCloseTo(-(share + 0.038), 6);
+    expect(c.center[0]).toBeCloseTo(share + 0.038, 6);
     expect(a.center[1]).toBeCloseTo(0.365, 6);
     expect(a.size[1]).toBeCloseTo(0.73 - 0.038, 6);
     expect(a.size[2]).toBe(0.5);
@@ -39,27 +40,27 @@ describe('getZoneBox', () => {
 
   it('stacks shelves from top to bottom', () => {
     const root: Zone = { id: 'root', type: 'horizontal', splitRatio: 25, children: [leaf('top'), leaf('bottom')] };
-    const interiorHeight = 0.73 - 0.038;
+    const interiorHeight = 0.73 - 0.038 - 0.019;
     const top = getZoneBox(root, 'top', layout)!;
     const bottom = getZoneBox(root, 'bottom', layout)!;
 
     expect(top.size[1]).toBeCloseTo(interiorHeight * 0.25, 6);
     expect(bottom.size[1]).toBeCloseTo(interiorHeight * 0.75, 6);
     expect(top.center[1]).toBeGreaterThan(bottom.center[1]);
-    // Les deux boîtes se touchent
-    expect(top.center[1] - top.size[1] / 2).toBeCloseTo(bottom.center[1] + bottom.size[1] / 2, 6);
+    // Les deux boîtes sont séparées par l'épaisseur de l'étagère
+    expect(top.center[1] - top.size[1] / 2).toBeCloseTo(bottom.center[1] + bottom.size[1] / 2 + 0.019, 6);
   });
 
   it('finds nested zones and groups, honouring the split ratios', () => {
     const group: Zone = { id: 'g', type: 'horizontal', children: [leaf('g-0'), leaf('g-1')] };
     const root: Zone = { id: 'root', type: 'vertical', splitRatios: [25, 75], children: [leaf('a'), group] };
-    const interior = 1.5 - 0.038;
+    const available = 1.5 - 0.038 - 0.038;
 
     const box = getZoneBox(root, 'g', layout)!;
-    expect(box.size[0]).toBeCloseTo(interior * 0.75, 6);
+    expect(box.size[0]).toBeCloseTo(available * 0.75, 6);
     const inner = getZoneBox(root, 'g-1', layout)!;
-    expect(inner.size[0]).toBeCloseTo(interior * 0.75, 6);
-    expect(inner.size[1]).toBeCloseTo((0.73 - 0.038) / 2, 6);
+    expect(inner.size[0]).toBeCloseTo(available * 0.75, 6);
+    expect(inner.size[1]).toBeCloseTo((0.73 - 0.038 - 0.019) / 2, 6);
     expect(getZoneBox(root, 'missing', layout)).toBeNull();
   });
 
@@ -94,16 +95,16 @@ describe('describeZone', () => {
   it('describes a compartment with its content and size', () => {
     expect(describeZone(root, 'b', 1500, 730)).toEqual({
       title: 'Compartiment 2 sur 4',
-      detail: 'Tiroir · 500 × 730 mm',
+      detail: 'Tiroir · 462 × 692 mm',
       openable: true,
     });
-    expect(describeZone(root, 'a', 1500, 730)).toMatchObject({ detail: 'Vide · 500 × 730 mm', openable: false });
+    expect(describeZone(root, 'a', 1500, 730)).toMatchObject({ detail: 'Vide · 462 × 692 mm', openable: false });
   });
 
   it('describes a group and the door laid over it', () => {
     expect(describeZone(root, 'g', 1500, 730)).toEqual({
       title: 'Groupe · 2 niveaux',
-      detail: 'Double Porte · 500 × 730 mm',
+      detail: 'Double Porte · 462 × 692 mm',
       openable: true,
     });
   });
@@ -161,6 +162,7 @@ describe('getZoneInteriorSizeMm', () => {
     // Division verticale à la racine : des caissons, chacun a sa propre paroi
     const root: Zone = { id: 'root', type: 'vertical', children: [leaf('a'), leaf('b'), leaf('c')] };
     const interiorWidth = 1500 - 2 * thicknessMm;
+    // Division verticale à la racine = caissons : double planche entre colonnes
     const share = (interiorWidth - 2 * 2 * thicknessMm) / 3;
 
     const a = getZoneInteriorSizeMm(root, 'a', 1500, 730, false)!;
@@ -198,11 +200,11 @@ describe('getDividers', () => {
     const dividers = getDividers(root, layout);
     expect(dividers).toHaveLength(2);
 
-    const column = (interiorWidth - 2 * t) / 3;
+    const column = (interiorWidth - 2 * 2 * t) / 3;
     const [first, second] = dividers;
     expect(first).toMatchObject({ zoneId: 'root', index: 0, axis: 'x', panelId: 'separator-v-v0-0', behindDoor: false });
-    expect(first.center[0]).toBeCloseTo(-interiorWidth / 2 + column + t / 2, 6);
-    expect(second.center[0]).toBeCloseTo(-interiorWidth / 2 + 2 * column + t + t / 2, 6);
+    expect(first.center[0]).toBeCloseTo(-interiorWidth / 2 + column + t, 6);
+    expect(second.center[0]).toBeCloseTo(-interiorWidth / 2 + 2 * column + 2 * t + t, 6);
     expect(first.center[1]).toBeCloseTo(0.365, 6);
     expect(first.center[2]).toBe(0.25);
     expect(first.length).toBeCloseTo(interiorHeight, 6);
@@ -214,7 +216,7 @@ describe('getDividers', () => {
     const shelf = getDividers(root, layout).find((divider) => divider.zoneId === 'g')!;
 
     expect(shelf).toMatchObject({ index: 0, axis: 'y', panelId: 'separator-h-c1-h0-0', behindDoor: true });
-    const columnWidth = (interiorWidth - t) * 0.75;
+    const columnWidth = (interiorWidth - 2 * t) * 0.75;
     expect(shelf.length).toBeCloseTo(columnWidth, 6);
     expect(shelf.center[1]).toBeCloseTo(0.73 - t - (interiorHeight - t) / 2 - t / 2, 6);
   });

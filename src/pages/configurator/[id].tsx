@@ -104,7 +104,7 @@ import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
 import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
 
-import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
+import { getUsableWidthMm, getZoneInteriorSizeMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
 
 // Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
 const PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM = 80;
@@ -1058,8 +1058,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Mêmes dimensions pour la vérification et pour le bouton « Corriger » (largeur intérieure : bords arrondis déduits)
   const roundedWidthMm = (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0);
   const constraintDims = useMemo(
-    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm }),
-    [width, height, depth, usableWidthMm, roundedWidthMm]
+    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm, hasSocle: socle !== 'none' }),
+    [width, height, depth, usableWidthMm, roundedWidthMm, socle]
   );
   const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
   const hasZoneIssues = constraintIssues.length > 0;
@@ -1132,12 +1132,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     return {
       title,
-      size: isMulti ? null : getZoneSize(rootZone, selectedZone.id, usableWidthMm, height),
+      size: isMulti ? null : getZoneInteriorSizeMm(rootZone, selectedZone.id, usableWidthMm, height, socle !== 'none'),
       neighbours,
       parentId: parent?.id ?? null,
       canDelete: !isMulti && !!parent,
     };
-  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height]);
+  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height, socle]);
 
   // Menu de la planche choisie dans la vue 3D : son nom et de quoi la retirer (ou la remettre)
   const panelMenu = useMemo(() => {
@@ -2957,6 +2957,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                         selectedZoneIds={selectedZoneIds}
                         width={usableWidthMm}
                         height={height}
+                        hasSocle={socle !== 'none'}
                         onRootZoneChange={setRootZone}
                         onSelectedZoneIdsChange={setSelectedZoneIds}
                         openStep={divisionLevel}
