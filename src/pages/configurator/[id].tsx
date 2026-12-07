@@ -96,14 +96,14 @@ import {
   type HandleDefaults,
   type HandleModel,
 } from '@/lib/configurator/handles';
-import { zoneFacadeCodes } from '@/lib/configurator/promptHandles';
-import { parsePromptRootZone } from '@/lib/configurator/promptZones';
+import { buildFurniturePromptText } from '@/lib/configurator/promptWriter';
+import { parsePromptRootZone, parsePromptWholeDoor } from '@/lib/configurator/promptZones';
 import { handleModelsApi } from '@/lib/handleModelsApi';
 import HandleSelector, { type HandleOpeningType } from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
-import { computeZoneStats, findParentZone, getZoneSize, hasDividerBetween, listLeafZones } from '@/lib/configurator/zoneStats';
-import { mixedRowRuns } from '@/lib/configurator/generationRows';
+import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
+
 import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
 
 // Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
@@ -412,11 +412,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // disposition interne (ZoneEditor, DivisionSteps, taille affichée d'un compartiment...), jamais
   // pour l'enveloppe extérieure (récap, prix, export) qui reste sur `width`.
   const usableWidthMm = getUsableWidthMm(width, roundedLeft ? roundedLeftWidth : 0, roundedRight ? roundedRightWidth : 0);
-  // Code DSL pour les bords arrondis (voir char=="Z" dans procedure_real.py) : "Zg(largeur,profondeur)"
-  // et/ou "Zd(largeur,profondeur)", chacun avec ses propres réglages.
-  const roundedFlag =
-    (roundedLeft ? `Zg(${Math.round(roundedLeftWidth)},${Math.round(roundedLeftDepth)})` : '') +
-    (roundedRight ? `Zd(${Math.round(roundedRightWidth)},${Math.round(roundedRightDepth)})` : '');
   const [finish, setFinish] = useState('Aggloméré');
   const [color, setColor] = useState(DEFAULT_COLOR_HEX);
   const [colorLabel, setColorLabel] = useState('Aggloméré naturel');
@@ -1431,11 +1426,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     else if (/S(?!\d)/.test(compact)) setSocle('metal');
     else setSocle('none');
 
-    const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
     // "Zg(largeur,profondeur)"/"Zd(largeur,profondeur)" par côté (voir char=="Z" dans
     // procedure_real.py) ; paramètres optionnels (-> valeurs par défaut) ; "Z" seul (rétrocompatible,
     // sans Zg/Zd à proximité) = les deux côtés avec les mêmes réglages. On relit le reste complet du
-    // prompt (pas flagsPart, qui s'arrête aux lettres/chiffres et couperait les parenthèses).
+    // prompt (pas seulement les lettres qui suivent les dimensions, ce qui couperait les parenthèses).
     const afterDims = compact.match(/M\d+\([^)]+\)(.*)/)?.[1] || '';
     const zgMatch = afterDims.match(/Zg(?:\(([\d.]+),([\d.]+)\))?/);
     const zdMatch = afterDims.match(/Zd(?:\(([\d.]+),([\d.]+)\))?/);
@@ -1452,14 +1446,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     };
     applySide(zgMatch || zBothMatch, setRoundedLeft, setRoundedLeftWidth, setRoundedLeftDepth);
     applySide(zdMatch || zBothMatch, setRoundedRight, setRoundedRightWidth, setRoundedRightDepth);
-    if (/P2/.test(flagsPart)) setDoorType('double');
-    else if (/P/.test(flagsPart)) {
-      setDoorType('single');
-      if (flagsPart.includes('Pd')) setDoorSide('right');
-      else setDoorSide('left');
-    } else {
-      setDoorType('none');
-    }
+    // Porte battante du meuble entier : jamais une porte coulissante, vitrée ou push (portes de case)
+    const wholeDoor = parsePromptWholeDoor(compact);
+    setDoorType(wholeDoor.doorType);
+    setDoorSide(wholeDoor.doorSide);
 
     // Arbre de zones du texte, proportions ramenées en pourcentages (voir lib/configurator/promptZones.ts)
     setRootZone(parsePromptRootZone(compact));
@@ -1605,15 +1595,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
             if (/S2/.test(compact)) initSocle = 'wood';
             else if (/S(?!\d)/.test(compact)) initSocle = 'metal';
 
-            const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
-            let initDoorType: 'none' | 'single' | 'double' = 'none';
-            let initDoorSide: 'left' | 'right' = 'left';
-            
-            if (/P2/.test(flagsPart)) initDoorType = 'double';
-            else if (/P/.test(flagsPart)) {
-              initDoorType = 'single';
-              initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
-            }
+            const { doorType: initDoorType, doorSide: initDoorSide } = parsePromptWholeDoor(compact);
 
             // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
             const initRootZone = parsePromptRootZone(compact);
@@ -1668,15 +1650,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
             if (/S2/.test(compact)) initSocle = 'wood';
             else if (/S(?!\d)/.test(compact)) initSocle = 'metal';
 
-            const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
-            let initDoorType: 'none' | 'single' | 'double' = 'none';
-            let initDoorSide: 'left' | 'right' = 'left';
-            
-            if (/P2/.test(flagsPart)) initDoorType = 'double';
-            else if (/P/.test(flagsPart)) {
-              initDoorType = 'single';
-              initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
-            }
+            const { doorType: initDoorType, doorSide: initDoorSide } = parsePromptWholeDoor(compact);
 
             // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
             const initRootZone = parsePromptRootZone(compact);
@@ -1847,107 +1821,35 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setInitialConfigApplied(true);
   };
 
-  const buildPromptFromZoneTree = useCallback((zone: Zone, currentPath: string = ''): string => {
-    // Code de la porte (Pg, Pd, P2, Pm, Po) et du contenu (T, To, D), chiffre de poignée compris
-    const { door: doorCode, leaf: leafChar } = zoneFacadeCodes(zone, handleModels, handleDefaults);
-
-    if (zone.type === 'leaf') {
-      // n(décalage signé en mm) : 0/absent = affleurante (par défaut, au nu de la façade),
-      // négatif = encastrée, positif = débordante — voir le bloc char=="n" dans procedure_real.py
-      // (glass_shelf et le chiffre de poignée du tiroir sont gérés par zoneFacadeCodes, ci-dessus)
-      const nicheChar = zone.content === 'niche' ? (zone.nicheOffset ? `n(${Math.round(zone.nicheOffset)})` : 'n') : '';
-      let finalLeaf = doorCode + leafChar + nicheChar;
-
-      if (zone.hasCableHole) {
-        finalLeaf += 'c';
-      }
-      if (zone.hasDressing && zone.content !== 'dressing') {
-        finalLeaf += 'D';
-      }
-      return finalLeaf;
-    }
-
-    const isHorizontal = zone.type === 'horizontal';
-    const children = zone.children || [];
-    const childCount = children.length;
-
-    const orderedChildren = isHorizontal ? [...children].reverse() : children;
-    const childPrompts = orderedChildren.map((c, i) => {
-        const childIdx = isHorizontal ? (childCount - 1 - i) : i;
-        const nextPath = isHorizontal ? `${currentPath}r${childIdx}-` : `${currentPath}c${childIdx}-`;
-        return buildPromptFromZoneTree(c, nextPath);
-    });
-
-    let prefix = isHorizontal ? 'H' : 'V';
-
-    // Limites où une planche existe vraiment : entre deux tiroirs voisins il n'y en a pas (sauf si le client la garde)
-    const boardLimits = Array.from({ length: Math.max(0, childCount - 1) }, (_, i) => i).filter(
-        (i) => !isHorizontal || hasDividerBetween(zone, i)
-    );
-    const separatorId = (i: number) => (isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`);
-    if (childCount >= 2 && (boardLimits.length === 0 || boardLimits.every((i) => deletedPanelIds.has(separatorId(i))))) {
-        prefix += 'I';
-    }
-
-    let zoneCode = '';
-
-    // Division horizontale mixte (des tiroirs voisins et d'autres niveaux) : les tiroirs voisins forment un bloc sans planche
-    const runs = prefix === 'H' ? mixedRowRuns(zone) : null;
-
-    if (runs) {
-      const parts = runs.map((run) => {
-        const prompts = run.children.map((index) => childPrompts[childCount - 1 - index]);
-        return run.children.length === 1 ? prompts[0] : `HI[${run.innerWeights.join(',')}](${prompts.join(',')})`;
-      });
-      zoneCode = `${prefix}[${runs.map((run) => run.weight).join(',')}](${parts.join(',')})`;
-    } else if (zone.splitRatio !== undefined && childCount === 2) {
-      const r1 = Math.round(zone.splitRatio);
-      const r2 = 100 - r1;
-      const ratios = isHorizontal ? [r2, r1] : [r1, r2];
-      zoneCode = `${prefix}[${ratios[0]},${ratios[1]}](${childPrompts.join(',')})`;
-    } else if (zone.splitRatios && zone.splitRatios.length === childCount && childCount > 2) {
-      const ratios = isHorizontal ? [...zone.splitRatios].reverse() : zone.splitRatios;
-      const ratiosStr = ratios.map(r => Math.round(r)).join(',');
-      zoneCode = `${prefix}[${ratiosStr}](${childPrompts.join(',')})`;
-    } else {
-      zoneCode = `${prefix}${childCount}(${childPrompts.join(',')})`;
-    }
-
-    if (doorCode) {
-      return doorCode + '(' + zoneCode + ')';
-    }
-
-    return zoneCode;
-  }, [deletedPanelIds, handleModels, handleDefaults]);
+  // Texte de génération du meuble affiché (lib/configurator/promptWriter.ts) : le même pour le générateur Python, la
+  // configuration enregistrée et le modèle du catalogue. `forGenerator` : type « M1 », le seul que le générateur lit
+  // avec les 3 cotes du configurateur.
+  const buildPromptText = useCallback(
+    (forGenerator: boolean): string =>
+      buildFurniturePromptText({
+        type: templatePrompt?.match(/^(M[1-5])\(/)?.[1] ?? (typeof id === 'string' ? id.split('(')[0] : null),
+        width,
+        depth,
+        height,
+        roundedLeft: roundedLeft ? { width: roundedLeftWidth, depth: roundedLeftDepth } : null,
+        roundedRight: roundedRight ? { width: roundedRightWidth, depth: roundedRightDepth } : null,
+        socle,
+        doorType,
+        doorSide,
+        root: rootZone,
+        deletedPanelIds,
+        handleModels,
+        handleDefaults,
+        forGenerator,
+      }),
+    [templatePrompt, id, width, depth, height, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, socle, doorType, doorSide, rootZone, deletedPanelIds, handleModels, handleDefaults]
+  );
 
   // Code de génération Python (modèle GLB et plan DXF de fabrication) du meuble affiché ; null sans modèle de départ
-  const buildGenerationPrompt = useCallback((): string | null => {
-    const match = templatePrompt?.match(/^(M[1-5])\(([^)]+)\)(.*)$/);
-    if (!match) return null;
-
-    let prompt = `${match[1]}(${width},${depth},${height})`;
-    const flagsMatch = (match[3] || '').match(/^([^HV\[]*)/);
-    let flags = (flagsMatch ? flagsMatch[1] : '').replace(/[PTD]/g, '');
-
-    flags = flags.replace(/S2?/g, '');
-    if (socle === 'metal') flags += 'S';
-    else if (socle === 'wood') flags += 'S2';
-
-    // Z (bords arrondis) doit précéder tout ce qui pose les planches latérales (E, déjà dans
-    // originalFlags le cas échéant) — voir char=="Z" dans procedure_real.py
-    flags = flags.replace(/Z[gd]?(\([^)]*\))?/g, '');
-    flags = `${roundedFlag}${flags}`;
-
-    if (!hasZoneSpecificDoors) {
-      if (doorType === 'double') flags += 'P2';
-      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
-    }
-
-    prompt += flags;
-    const zonePrompt = buildPromptFromZoneTree(rootZone);
-    if (zonePrompt && zonePrompt.trim()) prompt += zonePrompt;
-    return prompt;
-  }, [templatePrompt, width, depth, height, socle, roundedFlag, hasZoneSpecificDoors, doorType, doorSide, buildPromptFromZoneTree, rootZone]);
+  const buildGenerationPrompt = useCallback(
+    (): string | null => (/^M[1-5]\(/.test(templatePrompt ?? '') ? buildPromptText(true) : null),
+    [templatePrompt, buildPromptText]
+  );
 
   // Modèle GLB et plan DXF de fabrication, générés par le serveur au moment d'enregistrer : ils correspondent au meuble
   // enregistré. (Ils étaient refaits à chaque modification : une exécution Python par réglage, inutile tant qu'on
@@ -2046,18 +1948,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
       const finalImageUrl = modelForm.imageUrl;
 
-      const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-      const match = templatePrompt?.match(regex);
-      const meubleType = match?.[1] || (id as string)?.split('(')[0] || 'M1';
-
-      let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}bF`;
-      if (socle === 'metal') fullPrompt += 'S';
-      else if (socle === 'wood') fullPrompt += 'S2';
-
-      const zonePrompt = buildPromptFromZoneTree(rootZone);
-      if (zonePrompt) {
-        fullPrompt += zonePrompt;
-      }
+      // Même texte que celui d'une configuration enregistrée (avant : sans « E », donc sans côtés ni dessus au générateur)
+      const fullPrompt = buildPromptText(false);
 
       const currentConfigData = {
         dimensions: { width, depth, height },
@@ -2143,14 +2035,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Le meuble affiché dans le format enregistré en base, et son code de fabrication : ce que gardent « Valider » et le
   // lien de partage
   const buildConfigPayload = () => {
-    const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-    const match = templatePrompt?.match(regex);
-    const meubleType = match?.[1] || 'M1';
-
-    let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}EbF`;
-    if (socle === 'metal') fullPrompt += 'S';
-    else if (socle === 'wood') fullPrompt += 'S2';
-    fullPrompt += buildPromptFromZoneTree(rootZone);
+    const fullPrompt = buildPromptText(false);
 
     const configData = {
       dimensions: { width, depth, height },
