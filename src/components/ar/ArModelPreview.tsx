@@ -1,6 +1,7 @@
 import { Component, Suspense, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { Bounds, ContactShadows, Environment, OrbitControls, useGLTF } from '@react-three/drei';
+import { Bounds, ContactShadows, OrbitControls, useGLTF } from '@react-three/drei';
+import { SceneEnvironment } from '@/components/three/SceneEnvironment';
 
 function Model({ url }: { url: string }) {
   const { scene } = useGLTF(url);
@@ -31,7 +32,7 @@ export default function ArModelPreview({ url }: { url: string }) {
           <Bounds fit clip observe margin={1.15}>
             <Model url={url} />
           </Bounds>
-          <Environment preset="city" />
+          <SceneEnvironment />
         </Suspense>
         <ContactShadows position={[0, 0, 0]} opacity={0.35} scale={6} blur={2.5} far={2} />
         <OrbitControls makeDefault enablePan={false} minPolarAngle={0.3} maxPolarAngle={Math.PI / 2 - 0.05} />

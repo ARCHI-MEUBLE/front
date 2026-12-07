@@ -110,11 +110,15 @@ export function shapeHasOrientation(shape: HandleShape | null | undefined): bool
 }
 
 // Poignées qui ne dépassent pas de la façade : les seules possibles sur une porte coulissante, dont les vantaux
-// passent l'un devant l'autre
+// passent l'un devant l'autre. La 3D les dessine dans l'épaisseur de la façade.
 const FLUSH_SHAPES: HandleShape[] = ['cup', 'recessed'];
 
-export function isFlushHandle(model: HandleModel | null | undefined): boolean {
-  return !!model && FLUSH_SHAPES.includes(model.shape);
+// HEXXA est un profilé encastré (affleurant), saisi en admin avec la forme « profile » comme les profilés qui
+// dépassent : son nom le reclasse avec les encastrées
+export const FLUSH_PROFILE_NAME = /hexxa/i;
+
+export function isFlushHandle(model: Pick<HandleModel, 'shape' | 'name'> | null | undefined): boolean {
+  return !!model && (FLUSH_SHAPES.includes(model.shape) || (model.shape === 'profile' && FLUSH_PROFILE_NAME.test(model.name)));
 }
 
 // Modèles proposés pour une façade : tous, sauf sur une porte coulissante (encastrés seulement)
@@ -127,9 +131,10 @@ export function hasSlidingDoor(zone: Zone): boolean {
   return isSlidingDoor(facadeOf(zone));
 }
 
-// Cuvette de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée
+// Poignée de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée : la ronde
+// encastrée de base (demandée en réunion), sinon la première encastrée de l'admin (cuvette, HEXXA)
 export function firstFlushModel(models: HandleModel[]): HandleModel | null {
-  return models.find(isFlushHandle) ?? null;
+  return models.find((model) => model.shape === 'recessed') ?? models.find(isFlushHandle) ?? null;
 }
 
 // Façade de la zone, comme la dessine la vue 3D (contenu d'une feuille, ou porte posée sur un groupe)
@@ -194,7 +199,8 @@ export function resolveZoneHandle(
   }
 
   // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon celui du meuble s'il l'est,
-  // sinon la première cuvette de l'admin (aucune : pas de poignée, plutôt qu'une barre qui bloquerait le vantail)
+  // sinon la ronde encastrée de base (voir firstFlushModel ; aucune encastrée : pas de poignée, plutôt qu'une barre
+  // qui bloquerait le vantail)
   if (hasSlidingDoor(zone)) {
     if (!customized && defaults.noHandles) {
       return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
@@ -270,6 +276,15 @@ export function parseHandleDefaults(value: unknown): HandleDefaults {
     // enregistrées avant ce champ
     ...(raw.noHandles === true ? { noHandles: true } : {}),
   };
+}
+
+// Choisir un modèle ou un sens de pose pour tout le meuble remet ses poignées : sans ça, après « Retirer toutes les
+// poignées », le choix était enregistré mais le meuble restait sans poignée
+export function withFurnitureHandles(defaults: HandleDefaults): HandleDefaults {
+  if (!defaults.noHandles) return defaults;
+  const next = { ...defaults };
+  delete next.noHandles;
+  return next;
 }
 
 // Retire le choix propre aux zones visées (et l'ancien type) : elles suivent de nouveau le choix du meuble

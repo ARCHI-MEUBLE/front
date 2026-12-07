@@ -463,7 +463,7 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   }
 
   lines.push('', 'OPTIONS');
-  lines.push(`- Pose et montage chez le client : ${features.installation === true ? 'compris' : 'non compris (livraison seule)'}`);
+  lines.push(`- Pose et montage chez le client : ${features.installation === true ? 'compris (posé par un artisan)' : 'non compris (en kit, livraison seule)'}`);
 
   if (text(input.prompt)) {
     lines.push('', 'CODE DE FABRICATION (format interne ArchiMeuble, lu par le générateur de plans)', input.prompt!.trim());

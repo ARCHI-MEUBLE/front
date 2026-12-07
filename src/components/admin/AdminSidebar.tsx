@@ -18,6 +18,7 @@ import {
   IconColorSwatch,
   IconGripHorizontal,
   IconCategory,
+  IconBulb,
   IconCamera,
   IconMailbox,
   IconChevronRight,
@@ -125,6 +126,7 @@ const navGroups: NavGroup[] = [
     items: [
       { id: "avis", title: "Avis clients", icon: IconStar },
       { id: "realisations", title: "Réalisations", icon: IconCamera },
+      { id: "advice", title: "Conseils", icon: IconBulb },
     ],
   },
 ]

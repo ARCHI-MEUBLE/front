@@ -67,7 +67,7 @@ export const CONFIG_STEPS: StepDefinition[] = [
     id: STEP.FINISHES,
     label: 'Finitions',
     title: 'Accessoires & finitions',
-    hint: 'Dernières touches : éclairage, penderie, pose et montage, puis vérifiez le récapitulatif.',
+    hint: 'Dernières touches : éclairage, penderie, en kit ou posé par un artisan, puis vérifiez le récapitulatif.',
     view: '3d',
   },
 ];

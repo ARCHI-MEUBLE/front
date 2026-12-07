@@ -19,6 +19,7 @@ import { DashboardPricingCombined } from '@/components/admin/DashboardPricingCom
 import { DashboardSamples } from '@/components/admin/DashboardSamples';
 import { DashboardHandles } from '@/components/admin/DashboardHandles';
 import { DashboardRealisations } from '@/components/admin/DashboardRealisations';
+import { DashboardAdvice } from '@/components/admin/DashboardAdvice';
 import { DashboardFacades } from '@/components/admin/DashboardFacades';
 import {
   SECTION_TITLES,
@@ -310,6 +311,7 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'samples' && <DashboardSamples />}
                 {selectedSection === 'handles' && <DashboardHandles />}
                 {selectedSection === 'realisations' && <DashboardRealisations />}
+                {selectedSection === 'advice' && <DashboardAdvice />}
                 {selectedSection === 'password' && <DashboardPassword />}
               </div>
             </div>

@@ -66,8 +66,10 @@ export function parsePriceEstimate(data: any): PriceEstimate {
 
 // Ligne « Pose et montage » des récapitulatifs
 export function installationLabel(chosen: boolean, amount: number | null): string {
-  if (!chosen) return 'Non comprise : livraison seule';
-  return amount !== null && amount > 0 ? `Comprise dans le prix (${formatPrice(amount)})` : 'Comprise dans le prix';
+  if (!chosen) return 'En kit, à monter vous-même';
+  return amount !== null && amount > 0
+    ? `Posé par un artisan, compris dans le prix (${formatPrice(amount)})`
+    : 'Posé par un artisan, compris dans le prix';
 }
 
 export async function fetchPriceEstimate(config: PricedConfiguration, signal?: AbortSignal): Promise<PriceEstimate> {

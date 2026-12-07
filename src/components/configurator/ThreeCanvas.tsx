@@ -1,7 +1,8 @@
 import React, { Suspense, useMemo, useRef, useState, useEffect, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { Canvas, useThree, RootState, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, ContactShadows, Environment, Float, useTexture } from '@react-three/drei';
+import { OrbitControls, ContactShadows, Float, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
+import { SceneEnvironment } from '@/components/three/SceneEnvironment';
 
 import { Zone, PanelId, panelIdToString } from './ZoneEditor/types';
 import { ComponentColors } from './MaterialSelector';
@@ -1997,7 +1998,7 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
                             dividerEvents={dividerEvents}
                         />
                         <ContactShadows position={[0, 0, 0]} opacity={0.4} scale={15} blur={2.5} far={1.5} />
-                        <Environment preset="city" background={false} environmentIntensity={evening ? 0.3 : 1} />
+                        <SceneEnvironment background={false} environmentIntensity={evening ? 0.3 : 1} />
                     </RoomLightsContext.Provider>
                 </Suspense>
             </Canvas>
