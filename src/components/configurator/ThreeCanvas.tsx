@@ -989,7 +989,7 @@ export function Furniture({
                     if (showDecorations) {
                         items.push(
                             <group key={`${zone.id}-shelf-deco`} position={[x, y + thickness/2, shelfZ]}>
-                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} />
+                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} furnitureColor={finalStructureColor} />
                             </group>
                         );
                     }
@@ -1189,7 +1189,7 @@ export function Furniture({
                         // Le bas de la case est déjà le dessus de l'étagère (les cases excluent les planches) :
                         // un décalage d'une demi-épaisseur faisait flotter les objets 9,5 mm au-dessus
                         <group key={`${zone.id}-cell-deco`} position={[x, y - height/2, z - innerRecess / 2]}>
-                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} />
+                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} furnitureColor={finalStructureColor} />
                         </group>
                     );
                 }
