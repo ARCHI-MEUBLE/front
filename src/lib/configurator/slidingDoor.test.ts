@@ -111,7 +111,7 @@ describe('limites de la porte coulissante', () => {
     const narrow: Zone = { id: 'root', type: 'leaf', content: 'sliding_door' };
     const fixed = fixConstraintIssues(narrow, { width: 538, height: 2000, depth: 600 });
     expect(fixed.root.content).toBe('door');
-    expect(fixed.changes).toContain('Porte coulissante de 54 cm remplacée par une porte simple.');
+    expect(fixed.changes).toContain('Porte coulissante de 50 cm remplacée par une porte simple.');
   });
 });
 

@@ -3,9 +3,9 @@ import { ChevronDown, Columns3, Rows3 } from 'lucide-react';
 import { CaissonsIcon, CompartmentsIcon, ShelvesIcon } from './DivisionIcons';
 import type { Zone } from '../ZoneEditor/types';
 import { DivisionStepper } from '../ZoneEditor/ZoneControls';
-import { partSize, splitAvailability } from '@/lib/configurator/constraints';
+import { PANEL_THICKNESS_MM, partSize, rootInteriorSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, setDivisionCount, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
-import { getZoneSize } from '@/lib/configurator/zoneStats';
+import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 import { useEffect } from 'react';
 
@@ -19,6 +19,8 @@ interface DivisionStepsProps {
   selectedZoneIds: string[];
   width: number;
   height: number;
+  // Le socle réduit la hauteur du caisson
+  hasSocle?: boolean;
   onRootZoneChange: (zone: Zone) => void;
   onSelectedZoneIdsChange: (ids: string[]) => void;
   // Volet ouvert (1 à 4) : il détermine le type d'élément sélectionnable sur le meuble
@@ -112,6 +114,7 @@ export default function DivisionSteps({
   selectedZoneIds,
   width,
   height,
+  hasSocle = false,
   onRootZoneChange,
   onSelectedZoneIdsChange,
   openStep,
@@ -120,7 +123,11 @@ export default function DivisionSteps({
   const { caisson, shelf, compartment } = resolveLevels(rootZone, selectedZoneIds[0] ?? 'root');
   useEffect(() => () => setActiveDimension(null), []);
 
-  const sizeOf = (zone: Zone) => getZoneSize(rootZone, zone.id, width, height) ?? { width, height };
+  // Toutes les limites se jugent sur la taille intérieure (planches déduites)
+  const rootInterior = rootInteriorSize(width, height, hasSocle);
+  const sizeOf = (zone: Zone) => getZoneInteriorSizeMm(rootZone, zone.id, width, height, hasSocle) ?? rootInterior;
+  // Caissons : double planche entre chacun
+  const caissonGap = PANEL_THICKNESS_MM * 2;
   const caissonSize = sizeOf(caisson);
   const shelfSize = sizeOf(shelf);
 
@@ -132,7 +139,7 @@ export default function DivisionSteps({
 
   // Niveau 1 : caissons dans le meuble
   const caissonCount = getDivisionCount(rootZone, 'vertical');
-  const caissonsSplit = splitAvailability('vertical', width, height);
+  const caissonsSplit = splitAvailability('vertical', rootInterior.width, rootInterior.height, caissonGap);
 
   // Niveau 2 : étagères dans le caisson (chaque colonne imbriquée reçoit le même nombre)
   const shelvesGrid = isShelfGrid(caisson);
@@ -169,7 +176,7 @@ export default function DivisionSteps({
             label="Caissons"
             value={caissonCount}
             max={Math.max(caissonsSplit.maxParts, caissonCount ?? 1)}
-            sizeLabel={caissonCount ? `Caissons de ${cm(partSize(width, caissonCount))} de large` : undefined}
+            sizeLabel={caissonCount ? `Caissons de ${cm(partSize(rootInterior.width, caissonCount, caissonGap))} de large` : undefined}
             reason={caissonsSplit.reason}
             onChange={(count) => apply(rootZone, 'vertical', count)}
           />

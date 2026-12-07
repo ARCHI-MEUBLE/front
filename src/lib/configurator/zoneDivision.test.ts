@@ -138,7 +138,7 @@ describe('shelf grids', () => {
   });
 
   it('measures the width of every column that would receive shelves', () => {
-    expect(shelfColumnWidths(nested.children![0], 1195)).toEqual([597.5, 298.75, 298.75]);
+    expect(shelfColumnWidths(nested.children![0], 1195)).toEqual([588, 284.5, 284.5]) // séparations de 19 mm déduites;
     expect(shelfColumnWidths(leaf('a'), 800)).toEqual([800]);
   });
 

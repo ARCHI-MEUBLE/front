@@ -130,8 +130,7 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain(
       '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
     );
-    // Trois colonnes à la racine = trois caissons : chaque cloison est double, 2 × 19 = 38 mm.
-    // (1662 - 2 × 38) / 3 = 529 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
+    // (1662 - 2 × 2 × 19) / 3 = 529 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
     expect(text).toContain('  - Colonne 1 : 529 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
     expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 296 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
