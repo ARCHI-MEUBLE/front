@@ -11,14 +11,15 @@ import {
   type HandleModel,
 } from './handles';
 
-type ZoneHandleFields = Pick<Zone, 'handleOrientation' | 'handleType'>;
+type ZoneHandleFields = Pick<Zone, 'handleOrientation' | 'handleType' | 'handleHidden'>;
 
-// Code de porte d'une zone (porte de groupe, ou porte d'une feuille) : vide pour la porte du meuble entier, que le
-// texte porte déjà dans ses options
-function doorCodeOf(zone: Zone, door: ZoneContent | null | undefined): string {
+// Code de porte d'une zone (porte de groupe, ou porte d'une feuille). Une porte posée sur tout le découpage (racine)
+// s'écrit aussi : elle n'est pas la porte du meuble entier des options (features.doorType), qui ne s'écrit que sans
+// porte dans le découpage (voir buildFurniturePromptText). Elle se perdait.
+function doorCodeOf(_zone: Zone, door: ZoneContent | null | undefined): string {
   switch (door) {
     case 'door':
-      return zone.id === 'root' ? '' : 'Pg';
+      return 'Pg';
     case 'door_right':
       return 'Pd';
     case 'door_double':

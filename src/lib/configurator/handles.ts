@@ -241,19 +241,21 @@ export function resolveZoneHandle(
 
 // Chiffre de poignée du texte de génération (« Pg1 », « T2 »…), lu par le générateur Python (qui ne dessine plus les
 // poignées) et par la relecture des anciens textes. Émis seulement quand la façade a son propre choix, comme avant.
-// 1 verticale, 2 horizontale, 3 bouton, 4 encastrée (ancien type).
+// 0 sans poignée (« Système sans poignée » posé sur cette seule façade), 1 verticale, 2 horizontale, 3 bouton,
+// 4 encastrée (ancien type). Le générateur garde le chiffre sans s'en servir : 0 ne change rien au plan.
 export function handlePromptCode(zone: Zone, kind: HandleFacadeKind, models: HandleModel[], defaults: HandleDefaults): string {
   const resolved = resolveZoneHandle(zone, kind, models, defaults);
-  // Pas de code pour « sans poignée » : aucun des quatre n'en représente l'absence, émettre une orientation
-  // par défaut tromperait la relecture (voir zoneHandleFromPromptCode)
-  if (!resolved.customized || resolved.hidden) return '';
+  if (!resolved.customized) return '';
+  // « Sans poignée » pour tout le meuble (config_data.handles) ne s'écrit pas : seule la façade qui l'a elle-même
+  if (resolved.hidden) return zone.handleHidden ? '0' : '';
   if (resolved.legacyType === 'knob' || resolved.model?.shape === 'knob') return '3';
   if (resolved.legacyType === 'recessed' || resolved.model?.shape === 'recessed') return '4';
   return resolved.orientation === 'vertical' ? '1' : '2';
 }
 
 // Relecture d'un chiffre de poignée : champs à poser sur la zone (sans modèle : celui du meuble s'applique)
-export function zoneHandleFromPromptCode(code: string): Pick<Zone, 'handleOrientation' | 'handleType'> {
+export function zoneHandleFromPromptCode(code: string): Pick<Zone, 'handleOrientation' | 'handleType' | 'handleHidden'> {
+  if (code === '0') return { handleHidden: true };
   if (code === '1') return { handleOrientation: 'vertical' };
   if (code === '2') return { handleOrientation: 'horizontal' };
   if (code === '3') return { handleType: 'knob' };
