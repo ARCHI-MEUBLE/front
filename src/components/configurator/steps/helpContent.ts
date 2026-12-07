@@ -67,7 +67,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     actions: [
       'Réglez la largeur, la profondeur et la hauteur avec les curseurs.',
       'Pour une mesure précise, tapez-la en millimètres dans la case à droite, puis Entrée (1 m = 1 000 mm).',
-      'La hauteur se compte pieds ou socle compris.',
+      'La hauteur se compte socle compris.',
     ],
     tips: [
       'Mesurez l’emplacement avant de commencer, en pensant aux plinthes, prises et portes voisines.',
@@ -77,7 +77,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
   [STEP.BASE_AND_EDGES]: {
     purpose: 'Choisissez comment le meuble repose au sol et la forme de ses coins avant.',
     actions: [
-      'Dans « Pieds & socle », choisissez « Posé au sol », « Caisson bois » (un socle assorti) ou « Pieds métal ».',
+      'Dans « Socle », choisissez « Posé au sol » ou « Caisson bois » (un socle assorti).',
       'Dans « Coins avant », arrondissez le bord gauche, le bord droit ou les deux.',
       'Pour chaque bord arrondi, choisissez la forme : petit arrondi, demi-arrondi ou arrondi élancé.',
     ],
@@ -137,7 +137,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     purpose: 'Ajoutez les derniers détails, vérifiez tout, puis demandez votre devis.',
     actions: [
       'Cliquez sur un compartiment pour y ajouter un éclairage LED, une penderie ou un passe-câble.',
-      'Choisissez « Pose + montage compris » si vous voulez recevoir le meuble monté et posé chez vous.',
+      'Choisissez « En kit » pour le monter vous-même, ou « Posé par un artisan » pour qu’un menuisier le monte et l’installe chez vous.',
       'Relisez le récapitulatif : mesures, matière, façades, poignées et prix.',
       'Tout est bon ? Demandez votre devis avec le bouton à côté du prix.',
     ],

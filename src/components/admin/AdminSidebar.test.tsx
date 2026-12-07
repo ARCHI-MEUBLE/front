@@ -53,6 +53,7 @@ describe('dashboardSections', () => {
     expect(resolveDashboardTarget('configs')).toEqual({ section: 'orders', ordersTab: 'configurations' });
     expect(resolveDashboardTarget('orders')).toEqual({ section: 'orders', ordersTab: 'orders' });
     expect(resolveDashboardTarget('leads')).toEqual({ section: 'leads' });
+    expect(resolveDashboardTarget('advice')).toEqual({ section: 'advice' });
     expect(resolveDashboardTarget('inconnue')).toBeNull();
   });
 
@@ -126,12 +127,12 @@ describe('AdminSidebar', () => {
     expect(onSelect).toHaveBeenCalledWith('leads');
   });
 
-  it('puts customer reviews and projects in a Site category, settings alone at the bottom', () => {
+  it('puts customer reviews, projects and advice articles in a Site category, settings alone at the bottom', () => {
     const { onSelect } = renderSidebar({ selectedSection: 'avis' });
     const site = screen.getByRole('button', { name: 'Site' });
     expect(site).toHaveAttribute('aria-expanded', 'true');
     const siteList = document.getElementById(site.getAttribute('aria-controls')!)!;
-    expect(within(siteList).getAllByRole('button').map((b) => b.textContent)).toEqual(['Avis clients', 'Réalisations']);
+    expect(within(siteList).getAllByRole('button').map((b) => b.textContent)).toEqual(['Avis clients', 'Réalisations', 'Conseils']);
     expect(screen.getAllByRole('button', { name: 'Avis clients' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Paramètres' }));
     expect(onSelect).toHaveBeenCalledWith('password');

@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
+import { adminShareViewUrl } from '@/lib/adminConfiguratorUrl';
 import { formatPrice } from '@/lib/format';
 import { formatDate, quoteAdminApi, type RequestAction, type RequestDetail } from '@/lib/quoteApi';
 import { QuoteEditorDialog } from './QuoteEditorDialog';
@@ -211,7 +212,7 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
             {request.estimated_price !== null && <p className="text-muted-foreground">Estimation du configurateur à l&apos;envoi : {formatPrice(request.estimated_price)}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" asChild>
-                <a href={furniture.path} target="_blank" rel="noreferrer">
+                <a href={adminShareViewUrl(furniture.path)} target="_blank" rel="noreferrer" title="Vue 3D en lecture seule, avec un bouton Modifier">
                   <IconExternalLink /> Ouvrir le meuble
                 </a>
               </Button>

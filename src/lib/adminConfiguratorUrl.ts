@@ -9,3 +9,13 @@ export function adminConfiguratorUrl(
   const templateKey = config.model_id ? String(config.model_id) : match ? match[1] : 'M1';
   return `/configurator/${templateKey}?mode=${mode}&configId=${config.id}&fromAdmin=true`;
 }
+
+// Meuble partagé (« /configurator/1?partage=XXXXXXXX ») ouvert depuis l'admin : en lecture seule, comme une
+// configuration enregistrée. « Modifier » y ramène au configurateur ordinaire.
+export function adminShareViewUrl(sharePath: string): string {
+  const [path, search = ''] = sharePath.split('?');
+  const params = new URLSearchParams(search);
+  params.set('mode', 'view');
+  params.set('fromAdmin', 'true');
+  return `${path}?${params.toString()}`;
+}

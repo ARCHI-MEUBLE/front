@@ -31,6 +31,7 @@ const navItems: NavItem[] = [
     ],
   },
   { href: "/realisations", label: "Réalisations" },
+  { href: "/conseils", label: "Conseils" },
   { href: "/contact-request", label: "Contact" },
 ];
 

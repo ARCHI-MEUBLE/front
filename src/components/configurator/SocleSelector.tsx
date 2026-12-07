@@ -51,10 +51,13 @@ const SOCLE_OPTIONS = [
       </svg>
     ),
   },
+  // Retiré du choix (réunion de décembre 2026) : il ne s'affiche plus que sur un meuble enregistré avec, pour
+  // qu'il voie ce qu'il a et puisse en changer. La 3D, le prix et le récapitulatif savent toujours le lire.
   {
     id: 'metal',
     label: 'Pieds métal',
     description: 'Métal noir',
+    retired: true,
     visual: (
       <svg viewBox="0 0 80 50" className="h-full w-full">
         <rect x="10" y="5" width="60" height="30" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.5" />
@@ -107,10 +110,11 @@ function MmField({ label, value, onChange, max }: { label: string; value: number
 }
 
 export default function SocleSelector({ value, onChange, defonceHeight, defonceWidth, onDefonceHeightChange, onDefonceWidthChange }: SocleSelectorProps) {
+  const options = SOCLE_OPTIONS.filter((option) => !('retired' in option && option.retired) || option.id === value);
   return (
     <div className="space-y-2.5">
-      <div className="grid grid-cols-3 gap-2.5">
-        {SOCLE_OPTIONS.map((option) => {
+      <div className={`grid gap-2.5 ${options.length > 2 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {options.map((option) => {
           const isActive = value === option.id;
           return (
             <button
