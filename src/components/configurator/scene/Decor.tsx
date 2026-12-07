@@ -170,14 +170,25 @@ export function MagazineStack({ position, scale = 1, seed = "1" }: any) {
             {magazines.map((m, i) => {
                 const y = currentY + m.thickness / 2;
                 currentY += m.thickness + 0.0005;
+                // Couverture = deux plats + dos à gauche, pages en retrait sur les trois autres tranches.
+                // Aucune face de couleur différente ne doit être confondue avec une autre : deux faces
+                // au même endroit se disputent le pixel et la tranche se zèbre (z-fighting)
+                const cover = 0.0006;
+                const pagesHeight = m.thickness - 2 * cover - 0.0002;
                 return (
                     <group key={i} position={[m.offsetX, y, m.offsetZ]} rotation={[0, m.rotation, 0]}>
-                        <mesh castShadow receiveShadow>
-                            <boxGeometry args={[m.width, m.thickness, m.depth]} />
+                        {[1, -1].map((side) => (
+                            <mesh key={side} position={[0, side * (m.thickness - cover) / 2, 0]} castShadow receiveShadow>
+                                <boxGeometry args={[m.width, cover, m.depth]} />
+                                <meshStandardMaterial color={m.color} roughness={0.6} />
+                            </mesh>
+                        ))}
+                        <mesh position={[-(m.width - cover) / 2, 0, 0]} castShadow>
+                            <boxGeometry args={[cover, m.thickness - 2 * cover, m.depth]} />
                             <meshStandardMaterial color={m.color} roughness={0.6} />
                         </mesh>
-                        <mesh position={[0.002, 0, 0]}>
-                            <boxGeometry args={[m.width - 0.004, m.thickness - 0.001, m.depth - 0.003]} />
+                        <mesh position={[0, 0, 0]}>
+                            <boxGeometry args={[m.width - 0.003, pagesHeight, m.depth - 0.002]} />
                             <meshStandardMaterial color="#F0EBE3" roughness={0.95} />
                         </mesh>
                     </group>
