@@ -9,7 +9,9 @@
 import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
 import { mixedRowRuns } from './generationRows';
 import type { HandleDefaults, HandleModel } from './handles';
+import { socleCode } from './plinth';
 import { zoneFacadeCodes } from './promptHandles';
+import { worktopPromptFlag } from './worktop';
 import { getChildRatios, hasDividerBetween, isDoorContent } from './zoneStats';
 
 export interface ZonePromptOptions {
@@ -99,6 +101,10 @@ export interface FurniturePromptInput extends ZonePromptOptions {
   roundedLeft?: { width: number; depth: number } | null;
   roundedRight?: { width: number; depth: number } | null;
   socle: string;
+  // Hauteur (mm) du caisson bois, config_data.styling.socleHeight : lue par parsePlinthHeight, 100 mm sans valeur
+  socleHeight?: unknown;
+  // Plateau de meuble posé sur le caisson
+  worktop?: boolean;
   doorType?: 'none' | 'single' | 'double' | string | null;
   doorSide?: 'left' | 'right' | string | null;
   root: Zone;
@@ -108,7 +114,8 @@ export interface FurniturePromptInput extends ZonePromptOptions {
 }
 
 // Texte complet d'un meuble. Mêmes options partout, dans l'ordre que le générateur attend : bords arrondis (avant les
-// côtés qu'ils remplacent), côtés et dessus (E), dessous (b), fond (F), socle (S, S2), porte du meuble entier, puis le
+// côtés qu'ils remplacent), plateau (W, posé en premier sur le dessus, le caisson se construit dessous), côtés et
+// dessus (E), dessous (b), fond (F), socle (S, S2(hauteur)), porte du meuble entier, puis le
 // découpage. Les côtés et le dessus sont toujours écrits : la vue 3D les montre toujours (un panneau retiré par le
 // client est enlevé du plan par la liste des panneaux retirés, à part), et sans « E » le générateur n'en posait aucun.
 export function buildFurniturePromptText(input: FurniturePromptInput): string {
@@ -118,9 +125,10 @@ export function buildFurniturePromptText(input: FurniturePromptInput): string {
 
   let text = `${type}(${Math.round(input.width)},${Math.round(input.depth)},${Math.round(input.height)})`;
   text += rounded('g', input.roundedLeft) + rounded('d', input.roundedRight);
+  text += worktopPromptFlag(input.worktop === true);
   text += 'EbF';
-  if (input.socle === 'metal') text += 'S';
-  else if (input.socle === 'wood') text += 'S2';
+  // Sans hauteur transmise : « S2 » nu, l'ancien caisson bois (voir plinth.ts) ; le configurateur la donne toujours
+  text += input.socle === 'wood' && input.socleHeight === undefined ? 'S2' : socleCode(input.socle, input.socleHeight);
 
   if (!hasZoneDoor(input.root)) {
     if (input.doorType === 'double') text += 'P2';

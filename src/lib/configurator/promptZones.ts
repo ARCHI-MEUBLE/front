@@ -196,9 +196,9 @@ function parseDivision(code: string, match: RegExpExecArray, id: string, issues?
   return { zone, drawerStack };
 }
 
-// Options du meuble, entre les dimensions et la structure : bords arrondis, enveloppe, fond, socle, retrait, couleurs
-// et nom (anciens textes)
-const FURNITURE_OPTION = /^(?:Z[gd]?(?:\([\d.]+,[\d.]+\))?|S2?|[EbFhgdaR]|[CN]\([^)]*\))/;
+// Options du meuble, entre les dimensions et la structure : bords arrondis, plateau (W), enveloppe, fond, socle (S, S2
+// ou S2(hauteur)), retrait, couleurs et nom (anciens textes)
+const FURNITURE_OPTION = /^(?:Z[gd]?(?:\([\d.]+,[\d.]+\))?|S(?:2(?:\(\d+\))?)?|[WEbFhgdaR]|[CN]\([^)]*\))/;
 // Porte battante du meuble entier (features.doorType) : « P2 », « Pg », « Pd » ou « P », sans chiffre de poignée ni
 // parenthèses. « Pc », « Pm » et « Po » n'en sont jamais : ce sont des portes de case (coulissante, vitrée, push).
 const WHOLE_DOOR = /^(?:P2|P[gd])(?![\d(])|^P(?![2gdcmo\d(])/;

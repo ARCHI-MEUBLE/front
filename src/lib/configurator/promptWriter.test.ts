@@ -86,6 +86,34 @@ describe('buildFurniturePromptText', () => {
     expect(text).toBe('M1(1800,600,2000)Zg(60,60)EbFS2');
   });
 
+  it('writes the worktop (W) after the rounded edges and the height of the wood box (S2(height))', () => {
+    const root: Zone = { id: 'root', type: 'leaf', content: 'empty' };
+    const text = buildFurniturePromptText(
+      furniture(root, { roundedLeft: { width: 60, depth: 60 }, worktop: true, socle: 'wood', socleHeight: 120 })
+    );
+    expect(text).toBe('M1(1800,600,2000)Zg(60,60)WEbFS2(120)');
+    expect(buildFurniturePromptText(furniture(root, { socle: 'wood', socleHeight: 100 }))).toBe('M1(1800,600,2000)EbFS2(100)');
+    // Pieds métal : toujours « S », sans hauteur
+    expect(buildFurniturePromptText(furniture(root, { socle: 'metal', socleHeight: 150 }))).toBe('M1(1800,600,2000)EbFS');
+    expect(buildFurniturePromptText(furniture(root, { socle: 'none', socleHeight: 150 }))).toBe('M1(1800,600,2000)EbF');
+  });
+
+  it('reads the structure back the same with a worktop and a wood box height in the options', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      children: [
+        { id: 'a', type: 'leaf', content: 'drawer' },
+        { id: 'b', type: 'leaf', content: 'empty' },
+      ],
+    };
+    const plain = buildFurniturePromptText(furniture(root));
+    const equipped = buildFurniturePromptText(furniture(root, { worktop: true, socle: 'wood', socleHeight: 150, doorType: 'double' }));
+    expect(equipped).toContain('WEbFS2(150)P2');
+    expect(portable(parsePromptRootZone(equipped))).toEqual(portable(parsePromptRootZone(plain)));
+    expect(parsePromptWholeDoor(equipped)).toEqual({ doorType: 'double', doorSide: 'left' });
+  });
+
   it('always writes the sides and the top (E), which the generator otherwise never builds', () => {
     expect(buildFurniturePromptText(furniture({ id: 'root', type: 'leaf' }))).toContain('EbF');
   });

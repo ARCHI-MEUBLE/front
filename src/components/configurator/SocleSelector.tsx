@@ -6,7 +6,7 @@
  * ******************************************/
 
 import { useEffect, useState } from 'react';
-import { PLINTH_HEIGHT_M } from '@/lib/configurator/zoneBounds';
+import { PLINTH_HEIGHTS_MM, parsePlinthHeight } from '@/lib/configurator/plinth';
 
 // Accès désactivé pour l'instant (aucune géométrie 3D derrière) : la fonction reste en place,
 // prête à être réactivée, mais le panneau ne s'affiche plus tant que c'est à false.
@@ -14,12 +14,13 @@ const DEFONCE_PLINTHE_ENABLED = false;
 
 // Largeur (profondeur) de la défonce : jamais plus que 50 mm
 const DEFONCE_MAX_WIDTH_MM = 50;
-// Hauteur de la défonce : jamais plus que la hauteur réelle du caisson bois (plinthe), sinon elle en sortirait
-const DEFONCE_MAX_HEIGHT_MM = PLINTH_HEIGHT_M * 1000;
 
 interface SocleSelectorProps {
   value: string;
   onChange: (value: string) => void;
+  // Hauteur (mm) du caisson bois : une des PLINTH_HEIGHTS_MM, choisie avec le slider qui apparaît sous « Caisson bois »
+  height: number;
+  onHeightChange: (value: number) => void;
   // Défonce pour plinthe (mm) : n'a de sens que pour un caisson bois ('wood')
   defonceHeight: number;
   defonceWidth: number;
@@ -109,7 +110,102 @@ function MmField({ label, value, onChange, max }: { label: string; value: number
   );
 }
 
-export default function SocleSelector({ value, onChange, defonceHeight, defonceWidth, onDefonceHeightChange, onDefonceWidthChange }: SocleSelectorProps) {
+// Slider à crans : une position par hauteur proposée (80, 100, 120, 150 mm), pas de valeur intermédiaire. Les hauteurs
+// sont aussi cliquables sous le curseur, alignées sur les crans.
+function PlinthHeightSlider({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+  const current = parsePlinthHeight(value);
+  const index = PLINTH_HEIGHTS_MM.indexOf(current);
+  const last = PLINTH_HEIGHTS_MM.length - 1;
+  // Le centre du curseur (20 px de large) ne va jamais jusqu'au bord de la piste : repères calés sur ses crans
+  const notch = (position: number) => `calc(10px + (100% - 20px) * ${position / last})`;
+
+  return (
+    <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '2px' }}>
+      <div className="mb-2 flex items-center justify-between">
+        <label htmlFor="plinth-height" className="text-[13px] font-semibold text-black">
+          Hauteur du caisson
+        </label>
+        <span className="font-mono text-[12px] text-black">{current} mm</span>
+      </div>
+
+      <div className="relative py-1">
+        <input
+          id="plinth-height"
+          type="range"
+          min={0}
+          max={last}
+          step={1}
+          value={index}
+          onChange={(e) => onChange(PLINTH_HEIGHTS_MM[parseInt(e.target.value, 10)] ?? current)}
+          aria-valuetext={`${current} mm`}
+          className="plinth-slider w-full"
+        />
+        <div
+          className="pointer-events-none absolute left-0 top-1/2 h-1 -translate-y-1/2 bg-am-navy"
+          style={{ width: notch(index), borderRadius: '2px' }}
+        />
+      </div>
+
+      <div className="relative mt-1 h-4">
+        {PLINTH_HEIGHTS_MM.map((height, position) => (
+          <button
+            key={height}
+            type="button"
+            onClick={() => onChange(height)}
+            aria-label={`Hauteur de ${height} mm`}
+            className={`absolute -translate-x-1/2 text-[11px] leading-none transition-colors ${
+              height === current ? 'font-semibold text-am-navy' : 'text-black/65 hover:text-am-navy'
+            }`}
+            style={{ left: notch(position) }}
+          >
+            {height}
+          </button>
+        ))}
+      </div>
+
+      <style jsx>{`
+        .plinth-slider {
+          -webkit-appearance: none;
+          appearance: none;
+          height: 4px;
+          background: rgba(0, 0, 0, 0.12);
+          border-radius: 2px;
+          cursor: pointer;
+        }
+        .plinth-slider::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 20px;
+          height: 20px;
+          background: var(--am-navy);
+          border: 2px solid #ffffff;
+          border-radius: 3px;
+          cursor: pointer;
+          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+          transition: transform 150ms ease;
+        }
+        .plinth-slider::-webkit-slider-thumb:hover {
+          transform: scale(1.1);
+        }
+        .plinth-slider::-moz-range-thumb {
+          width: 20px;
+          height: 20px;
+          background: var(--am-navy);
+          border: 2px solid #ffffff;
+          border-radius: 3px;
+          cursor: pointer;
+          box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+        }
+        .plinth-slider::-moz-range-track {
+          height: 6px;
+          background: transparent;
+        }
+      `}</style>
+    </div>
+  );
+}
+
+export default function SocleSelector({ value, onChange, height, onHeightChange, defonceHeight, defonceWidth, onDefonceHeightChange, onDefonceWidthChange }: SocleSelectorProps) {
   const options = SOCLE_OPTIONS.filter((option) => !('retired' in option && option.retired) || option.id === value);
   return (
     <div className="space-y-2.5">
@@ -141,11 +237,14 @@ export default function SocleSelector({ value, onChange, defonceHeight, defonceW
         })}
       </div>
 
+      {value === 'wood' && <PlinthHeightSlider value={height} onChange={onHeightChange} />}
+
       {DEFONCE_PLINTHE_ENABLED && value === 'wood' && (
         <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '2px' }}>
           <p className="mb-2 text-[13px] font-semibold text-black">Défonce pour plinthe</p>
           <div className="space-y-2">
-            <MmField label="Hauteur" value={defonceHeight} onChange={onDefonceHeightChange} max={DEFONCE_MAX_HEIGHT_MM} />
+            {/* Hauteur de la défonce : jamais plus que la hauteur choisie du caisson bois, sinon elle en sortirait */}
+            <MmField label="Hauteur" value={defonceHeight} onChange={onDefonceHeightChange} max={parsePlinthHeight(height)} />
             <MmField label="Largeur" value={defonceWidth} onChange={onDefonceWidthChange} max={DEFONCE_MAX_WIDTH_MM} />
           </div>
         </div>

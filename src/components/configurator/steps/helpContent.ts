@@ -78,6 +78,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     purpose: 'Choisissez comment le meuble repose au sol et la forme de ses coins avant.',
     actions: [
       'Dans « Socle », choisissez « Posé au sol » ou « Caisson bois » (un socle assorti).',
+      'Avec un caisson bois, réglez sa hauteur : 80, 100, 120 ou 150 mm. Elle est comprise dans la hauteur totale du meuble.',
       'Dans « Coins avant », arrondissez le bord gauche, le bord droit ou les deux.',
       'Pour chaque bord arrondi, choisissez la forme : petit arrondi, demi-arrondi ou arrondi élancé.',
     ],
@@ -100,6 +101,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     purpose: 'Fermez les compartiments qui doivent l’être : porte, tiroir, ou niche ouverte.',
     actions: [
       'Dans « Montage des façades », choisissez « En applique » (les façades recouvrent le cadre) ou « Encastré » (elles affleurent dedans).',
+      'Dans « Plateau », activez « Plateau de meuble » pour poser une planche sur le dessus, comme un plan de travail.',
       'Cliquez sur un compartiment du meuble, puis choisissez sa façade : porte, double porte, coulissante, tiroir ou niche.',
       'Pour une seule porte sur plusieurs compartiments, cliquez ensuite sur un voisin, entouré de pointillés dans la Vue 3D.',
       'Recommencez pour chaque compartiment. « Aucune » le laisse ouvert.',
@@ -108,6 +110,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
       'Le bouton « Groupe parent », dans le petit menu de la sélection, prend tout un caisson pour lui poser une seule porte.',
       'Les versions « Push » s’ouvrent d’une pression, sans poignée.',
       '« Ouvrir les portes », sur la vue, montre l’intérieur du meuble.',
+      'Le plateau compte dans la hauteur totale, comme le socle : les compartiments perdent son épaisseur (19 mm). En applique, choisissez s’il avance sur la face des portes et des tiroirs ou si ceux du haut montent couvrir son côté.',
     ],
   },
   [STEP.MATERIALS]: {

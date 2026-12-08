@@ -109,7 +109,10 @@ describe('cotes du plan 2D', () => {
     const chain = document.querySelector('[data-dimension-chain="vertical"]') as HTMLElement;
     fireEvent.doubleClick(within(chain).getByTitle(/Hauteur du socle : 100 mm/));
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(toast).toHaveBeenCalledWith('Le socle mesure toujours 100 mm de haut.', expect.anything());
+    expect(toast).toHaveBeenCalledWith(
+      "Le socle mesure 100 mm de haut. La hauteur d'un caisson bois se choisit à l'étape Base & bords.",
+      expect.anything()
+    );
   });
 
   it('cancels with Escape and refuses what is not a length', () => {
