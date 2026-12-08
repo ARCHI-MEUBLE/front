@@ -10,21 +10,10 @@ import { ModelsHero } from "@/components/models/ModelsHero";
 import { ModelsCollectionSection } from "@/components/models/ModelsCollectionSection";
 import { ModelsCta } from "@/components/models/ModelsCta";
 import { ModelCardData } from "@/components/models/ModelCard";
-
-function inferCategorySlug(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.includes("dressing")) return "dressing";
-  if (lower.includes("biblio")) return "bibliotheque";
-  if (lower.includes("buffet")) return "buffet";
-  if (lower.includes("bureau")) return "bureau";
-  if (lower.includes("tv")) return "meuble-tv";
-  if (lower.includes("escalier")) return "sous-escalier";
-  if (lower.includes("lit")) return "tete-de-lit";
-  return "all";
-}
+import { modelCategorySlug } from "@/lib/modelCategory";
 
 function toCardData(model: FurnitureModel): ModelCardData {
-  const categorySlug = model.category || inferCategorySlug(model.name);
+  const categorySlug = modelCategorySlug(model);
   return {
     id: model.id,
     name: model.name,
