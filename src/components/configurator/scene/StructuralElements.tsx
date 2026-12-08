@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import * as THREE from 'three';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 import { isRealClick } from './pointer';
 import type { HandleType } from '@/components/configurator/ZoneEditor/types';
 import { isFlushHandle, legacyOrientation, shapeHasOrientation, type HandleModel, type ResolvedHandle } from '@/lib/configurator/handles';
@@ -119,8 +120,8 @@ export function StructuralPanel({
                          }: StructuralPanelProps) {
     return (
         <mesh position={position} castShadow={castShadow} receiveShadow={receiveShadow}>
-            <boxGeometry args={size} />
-            <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+            <PanelGeometry args={size} />
+            <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
         </mesh>
     );
 }

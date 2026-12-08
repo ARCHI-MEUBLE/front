@@ -1,4 +1,5 @@
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 
 // Intérieur d'une niche : le fond et les quatre côtés du compartiment, habillés d'une couleur propre.
 // `position` est le centre du compartiment, `depth` la profondeur libre devant le panneau arrière,
@@ -24,23 +25,23 @@ export function NicheLining({
     const LINING = liningThickness;
     const sideDepth = depth - LINING;
     const sideZ = LINING / 2;
-    const material = <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />;
+    const material = <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />;
 
     return (
         <group position={position}>
             <mesh position={[0, 0, -depth / 2 + LINING / 2]} receiveShadow>
-                <boxGeometry args={[width, height, LINING]} />
+                <PanelGeometry args={[width, height, LINING]} />
                 {material}
             </mesh>
             {[1, -1].map((side) => (
                 <mesh key={`y${side}`} position={[0, side * (height / 2 - LINING / 2), sideZ]} receiveShadow>
-                    <boxGeometry args={[width, LINING, sideDepth]} />
+                    <PanelGeometry args={[width, LINING, sideDepth]} />
                     {material}
                 </mesh>
             ))}
             {[1, -1].map((side) => (
                 <mesh key={`x${side}`} position={[side * (width / 2 - LINING / 2), 0, sideZ]} receiveShadow>
-                    <boxGeometry args={[LINING, height - 2 * LINING, sideDepth]} />
+                    <PanelGeometry args={[LINING, height - 2 * LINING, sideDepth]} />
                     {material}
                 </mesh>
             ))}

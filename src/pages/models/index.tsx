@@ -1,5 +1,7 @@
+import type { GetServerSideProps } from "next";
 import { Seo } from "@/components/Seo";
 import { useRouter } from "next/router";
+import { PUBLIC_PAGE_CACHE, fetchBackend } from "@/lib/backendServer";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,11 +23,49 @@ function inferCategorySlug(name: string): string {
   return "all";
 }
 
-export default function ModelsPage() {
+function toCardData(model: FurnitureModel): ModelCardData {
+  const categorySlug = model.category || inferCategorySlug(model.name);
+  return {
+    id: model.id,
+    name: model.name,
+    description: model.description || "",
+    imagePath: model.image_url || null,
+    hoverImagePath: model.hover_image_url || null,
+    categorySlug,
+    categoryLabel: categorySlug,
+  };
+}
+
+interface ModelsPageProps {
+  // Lus par le serveur : les modèles (noms, descriptions, photos) arrivent dans la page, lisibles par Google, qui ne
+  // voyait avant qu'une page vide en attente de chargement. null si le backend n'a pas répondu à temps : chargement
+  // dans le navigateur, comme avant.
+  initialModels: ModelCardData[] | null;
+  initialCategories: Category[] | null;
+}
+
+export const getServerSideProps: GetServerSideProps<ModelsPageProps> = async ({ res }) => {
+  const [modelsResult, categoriesResult] = await Promise.all([
+    fetchBackend("/backend/api/models.php"),
+    fetchBackend("/backend/api/categories.php?active=true"),
+  ]);
+  const models = modelsResult.status === "ok" ? (modelsResult.data as { models?: unknown }).models : null;
+  const categories = categoriesResult.status === "ok" ? (categoriesResult.data as { categories?: unknown }).categories : null;
+  const initialModels = Array.isArray(models) ? (models as FurnitureModel[]).map(toCardData) : null;
+  if (initialModels) res.setHeader("Cache-Control", PUBLIC_PAGE_CACHE);
+  return {
+    props: {
+      initialModels,
+      initialCategories: Array.isArray(categories) ? (categories as Category[]) : null,
+    },
+  };
+};
+
+export default function ModelsPage({ initialModels = null, initialCategories = null }: Partial<ModelsPageProps>) {
   const router = useRouter();
-  const [models, setModels] = useState<ModelCardData[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [models, setModels] = useState<ModelCardData[]>(initialModels ?? []);
+  const [categories, setCategories] = useState<Category[]>(initialCategories ?? []);
+  const [isLoading, setIsLoading] = useState(!initialModels);
   const [error, setError] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState("all");
 
@@ -69,19 +109,7 @@ export default function ModelsPage() {
           // apparaître l'erreur, pourtant gérée, dans la fenêtre d'erreurs de Next en développement
           .catch((err) => console.warn("Catégories indisponibles :", err instanceof Error ? err.message : err)),
       ]);
-      const productModels: ModelCardData[] = data.map((model: FurnitureModel) => {
-        const categorySlug = model.category || inferCategorySlug(model.name);
-        return {
-          id: model.id,
-          name: model.name,
-          description: model.description || "",
-          imagePath: model.image_url || null,
-          hoverImagePath: model.hover_image_url || null,
-          categorySlug,
-          categoryLabel: categorySlug,
-        };
-      });
-      setModels(productModels);
+      setModels(data.map(toCardData));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Une erreur est survenue");
     } finally {
@@ -89,9 +117,11 @@ export default function ModelsPage() {
     }
   }, []);
 
+  // Déjà fournis par le serveur : rien à recharger
+  const hasInitialModels = !!initialModels;
   useEffect(() => {
-    void loadModels();
-  }, [loadModels]);
+    if (!hasInitialModels) void loadModels();
+  }, [loadModels, hasInitialModels]);
 
   // Mémorisé : recréé à chaque rendu (donc à chaque pas du carrousel), ce tableau faisait recalculer tous les groupes
   // de catégories et redessiner toutes les cartes

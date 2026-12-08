@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import * as THREE from 'three';
 import { getSafeColor } from './utils';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 import { Handle } from './StructuralElements';
 import { useSmoothedPositionZ } from './useSmoothed';
 import type { ResolvedHandle } from '@/lib/configurator/handles';
@@ -204,8 +205,8 @@ export function AnimatedPushDrawer({ position, width, height, boxWidth, boxCente
     return (
         <group ref={groupRef} position={[position[0], position[1], initialZ]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.005, height, 0.02]} />
-                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.005, height, 0.02]} grain="horizontal" />
+                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} realScale />
             </mesh>
             <DrawerBox width={boxWidth} centerX={boxCenterX} bottomY={boxBottomY} depth={boxDepth} sideHeight={sideHeight} topStyle={topStyle} />
         </group>
@@ -220,8 +221,8 @@ export function AnimatedDrawer({ position, width, height, boxWidth, boxCenterX, 
     return (
         <group ref={groupRef} position={[position[0], position[1], initialZ]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.005, height, 0.02]} />
-                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.005, height, 0.02]} grain="horizontal" />
+                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} realScale />
             </mesh>
             <Handle handle={handle} facade={{ kind: 'drawer', width, height }} origin={[0, 0, DRAWER_FACE_Z]} />
             <DrawerBox width={boxWidth} centerX={boxCenterX} bottomY={boxBottomY} depth={boxDepth} sideHeight={sideHeight} topStyle={topStyle} />

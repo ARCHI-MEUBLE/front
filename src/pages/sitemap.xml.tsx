@@ -43,12 +43,14 @@ async function fetchAdvice(): Promise<Entry[]> {
 
 const escapeXml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-// Plan du site lu par Google (déclaré dans robots.txt) : pages fixes, modèles à configurer et articles de la boutique
+// Plan du site lu par Google (déclaré dans robots.txt) : pages fixes, modèles à configurer, articles de la boutique,
+// conseils et réalisations
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  const [modelIds, productIds, adviceEntries] = await Promise.all([
+  const [modelIds, productIds, adviceEntries, realisationIds] = await Promise.all([
     fetchIds("/backend/api/models.php", (data) => (data as { models?: unknown })?.models),
     fetchIds("/backend/api/catalogue.php?action=list&limit=1000", (data) => (data as { data?: unknown })?.data),
     fetchAdvice(),
+    fetchIds("/backend/api/realisations.php", (data) => (data as { realisations?: unknown })?.realisations),
   ]);
 
   const entries: Entry[] = [
@@ -56,6 +58,7 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
     ...modelIds.map((id) => ({ path: `/configurator/${id}`, priority: 0.7, changefreq: "monthly" })),
     ...productIds.map((id) => ({ path: `/catalogue/${id}`, priority: 0.6, changefreq: "monthly" })),
     ...adviceEntries,
+    ...realisationIds.map((id) => ({ path: `/realisations/${id}`, priority: 0.6, changefreq: "yearly" })),
   ];
 
   const xml =

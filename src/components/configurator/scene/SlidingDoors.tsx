@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type * as THREE from 'three';
 import { getSafeColor } from './utils';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 import { Handle } from './StructuralElements';
 import { useSmoothedPositionX } from './useSmoothed';
 import { useSlidingDirection } from './useSlidingDirection';
@@ -68,8 +69,8 @@ function SlidingPanelMesh({
     return (
         <group ref={ref} position={[restX, 0, -mm(slidingTrackDepthMm(panel.track))]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.001, height, thickness]} />
-                <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.001, height, thickness]} grain="vertical" />
+                <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
             </mesh>
             {handle?.model && <Handle handle={handle} facade={facade} origin={[0, 0, thickness / 2]} />}
         </group>

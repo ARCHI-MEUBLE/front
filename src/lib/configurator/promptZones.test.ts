@@ -145,7 +145,12 @@ describe('checkModelPrompt', () => {
   it('applies the manufacturing limits of the configurator', () => {
     // Dix colonnes de 6 cm (intérieur) dans un meuble de 1 m
     expect(checkModelPrompt('M1(1000,400,2000)bFV10(,,,,,,,,,)')).toContain('Compartiment de 6 cm de large (min 20 cm).');
-    expect(checkModelPrompt('M1(3000,400,2000)bFV2(,)')).toContain('Largeur supérieure à 2,8 m.');
+    expect(checkModelPrompt('M1(5200,400,2000)bFV2(,)')).toContain('Largeur supérieure à 5 m.');
+    // Au-delà d'une plaque, chaque partie sans séparation tient dans une plaque : le dessus se raccorde au-dessus d'une séparation
+    expect(checkModelPrompt('M1(3200,400,2000)bFV2(,)')).toEqual([]);
+    expect(checkModelPrompt('M1(3200,400,2000)bF')).toEqual(
+      expect.arrayContaining([expect.stringContaining('sans séparation')])
+    );
   });
 });
 

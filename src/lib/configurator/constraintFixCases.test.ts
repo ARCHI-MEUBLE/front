@@ -32,8 +32,8 @@ describe('Corriger : mêmes dimensions que la vérification', () => {
   });
 
   it('keeps the width of the rounded sides when the overall width is brought back within limits', () => {
-    const fix = fixConstraintIssues(leaf('root'), { width: 3000, height: 1000, depth: 400, usableWidth: 2670 });
-    expect(fix.dims).toMatchObject({ width: 2800, usableWidth: 2470 });
+    const fix = fixConstraintIssues(leaf('root'), { width: 5200, height: 1000, depth: 400, usableWidth: 4870 });
+    expect(fix.dims).toMatchObject({ width: 5000, usableWidth: 4670 });
   });
 
   it('widens the furniture when its rounded sides leave no room for a compartment', () => {

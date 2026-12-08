@@ -1,25 +1,27 @@
 import Image from "next/image";
 import Link from "next/link";
+import { SurMesurePlan } from "@/components/home/SurMesurePlan";
 import { HOME_MONO_SM, HOME_PILL_OUTLINE, HOME_PILL_WINE, HOME_SECTION_NO_TOP } from "@/components/home/homeLayout";
 
 export function HeroSection() {
   return (
     <>
       <section aria-labelledby="hero-title" className="relative isolate overflow-hidden">
-        {/* Fond du bandeau : quadrillage et plan coté d'une bibliothèque, calé à droite. Sur grand écran (xl), l'image
-            entière tient dans la hauteur ; à gauche, le SVG s'efface lui-même vers le fond de page, sans raccord visible.
-            En dessous, le bandeau est trop étroit pour cela (bandes vides en haut et en bas) : l'image le couvre.
-            Atténuée sur téléphone, où le plan passe sous le texte. */}
-        {/* eslint-disable-next-line @next/next/no-img-element -- SVG décoratif, rien à optimiser */}
-        <img
-          src="/images/home/plan-fond.svg"
-          alt=""
+        {/* Fond du bandeau : quadrillage de plan. Le plan coté du meuble est à droite, animé (SurMesurePlan) : il montre
+            que les dimensions se choisissent. */}
+        <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 h-full w-full select-none object-cover object-right opacity-50 md:opacity-100 xl:object-contain"
+          className="pointer-events-none absolute inset-0 -z-10 opacity-60"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(0,0,0,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.06) 1px, transparent 1px)",
+            backgroundSize: "32px 32px",
+          }}
         />
         {/* Fondu du quadrillage vers le fond de page : le bandeau se termine sans arête nette */}
         <div aria-hidden="true" className="absolute inset-x-0 bottom-0 -z-10 h-20 bg-gradient-to-b from-transparent to-am-paper" />
-        <div className={`${HOME_SECTION_NO_TOP} flex min-h-[clamp(560px,77vh,830px)] flex-col justify-center py-[clamp(48px,6vw,96px)]`}>
+        <div className={`${HOME_SECTION_NO_TOP} grid min-h-[clamp(560px,77vh,830px)] grid-cols-1 items-center gap-10 py-[clamp(48px,6vw,96px)] lg:grid-cols-[1.05fr_1fr]`}>
+          <div>
           <div className="mb-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] text-black/70">
             <span>Menuisier à Lille</span>
             <span>Atelier, 30 rue Henri Regnault</span>
@@ -45,6 +47,8 @@ export function HeroSection() {
               Ou appelez l&apos;atelier : 06 01 06 28 67
             </a>
           </div>
+          </div>
+          <SurMesurePlan className="mx-auto w-full max-w-[520px] rounded-2xl border border-black/10 bg-am-paper/80 p-4 backdrop-blur-[2px]" />
         </div>
       </section>
       <div className={`${HOME_SECTION_NO_TOP} pt-6`}>

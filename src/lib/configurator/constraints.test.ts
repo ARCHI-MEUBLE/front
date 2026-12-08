@@ -17,11 +17,12 @@ function leaf(id: string, extra: Partial<Zone> = {}): Zone {
 }
 
 describe('dimensions', () => {
-  it('caps the height at 2.2 m and the width at one panel length', () => {
+  it('caps the height at 2.2 m and the width at 5 m', () => {
     expect(DIMENSION_LIMITS.height.max).toBe(2200);
     expect(clampDimension('height', 2200)).toBe(2200);
     expect(clampDimension('height', 2400)).toBe(2200);
-    expect(clampDimension('width', 6000)).toBe(2800);
+    expect(clampDimension('width', 6000)).toBe(5000);
+    expect(clampDimension('width', 3200)).toBe(3200);
     expect(clampDimension('depth', 50)).toBe(200);
   });
 });

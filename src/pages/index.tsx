@@ -4,7 +4,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { HeroSection } from "@/components/home/HeroSection";
 import { ProductsMarquee } from "@/components/home/ProductsMarquee";
-import { WhyChooseUs } from "@/components/home/WhyChooseUs";
+import { HowItWorks } from "@/components/home/HowItWorks";
 import { ServiceAreaSection } from "@/components/home/ServiceAreaSection";
 import { FaqSection } from "@/components/home/FaqSection";
 import { FinalCtaSection } from "@/components/home/FinalCtaSection";
@@ -23,12 +23,14 @@ export default function HomePage() {
       />
       <Header />
       <main className="flex flex-1 flex-col">
+        {/* Ordre : ce que nous faisons (sur mesure, prouvé par le plan animé), comment et où, la preuve (avis), puis le
+            reste. Les avis passent avant la zone desservie : on rassure avant d'entrer dans le détail. */}
         <HeroSection />
+        <HowItWorks />
         <ProductsMarquee />
-        <WhyChooseUs />
+        <TestimonialsSection />
         <ServiceAreaSection />
         <QuoteRequestCTA />
-        <TestimonialsSection />
         <ContactUniqueSection />
         <FaqSection />
         <FinalCtaSection />

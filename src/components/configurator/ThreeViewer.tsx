@@ -76,6 +76,8 @@ export interface ThreeViewerProps {
   deletedPanelIds?: Set<string>;
   // Fourni : les cloisons et étagères portent une poignée qu'on fait glisser, comme dans le plan 2D
   onResizeDivider?: (zoneId: string, ratios: number[]) => void;
+  // Fourni : la partie sélectionnée affiche ses cotes intérieures, qu'on peut saisir (mêmes règles que le plan 2D)
+  onResizeZoneInterior?: (zoneId: string, axis: 'width' | 'height', interiorMm: number) => void;
   // Modèles de poignées de l'admin et choix pour tout le meuble (config_data.handles) ; sans eux, barres par défaut
   handleModels?: HandleModel[];
   handleDefaults?: HandleDefaults;
