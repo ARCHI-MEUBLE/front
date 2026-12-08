@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { apiClient, type SampleColor, type SampleType, uploadImage } from '@/lib/apiClient';
+import { apiClient, isBackAllowed, type SampleColor, type SampleType, uploadImage } from '@/lib/apiClient';
 import { formatPrice } from '@/lib/format';
 import { pricingAdminApi, pricingErrorMessage, type MaterialPrice, type MaterialPrices } from '@/lib/pricingAdminApi';
 import { InlineNumberField } from '@/components/admin/pricing/InlineNumberField';
@@ -17,9 +17,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { AdminTabsList, AdminTabsTrigger } from '@/components/admin/AdminTabs';
-import { AlertTriangle, Plus, Trash2, ImageIcon, Hash, Loader2, X } from 'lucide-react';
+import { AlertTriangle, Check, Pencil, Plus, Trash2, ImageIcon, Hash, Loader2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
+import { Checkbox } from '@/components/ui/checkbox';
+
+const BACK_HELP = 'Panneau de 8 mm. Décochée, cette couleur n’est pas proposée pour le fond des meubles.';
 
 // Prix d'un échantillon envoyé au client (0 = offert)
 const SAMPLE_PRICE_MAX = 1000;
@@ -169,6 +172,7 @@ export function DashboardSamples() {
                 <TypeRow
                   key={material}
                   material={material}
+                  otherMaterials={Object.keys(byMaterial).filter((m) => m !== material)}
                   types={types}
                   price={priceFor(material)}
                   pricesLoaded={prices !== null}
@@ -356,6 +360,45 @@ function ColorInfoCard({
   const [colourError, setColourError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [backAllowed, setBackAllowed] = useState(isBackAllowed(color));
+  const [savingBack, setSavingBack] = useState(false);
+  const [backDefault, setBackDefault] = useState(color.back_default === true);
+
+  // Une seule couleur à la fois : en choisir une retire le choix de la précédente (fait par le backend)
+  const toggleDefault = async (isDefault: boolean) => {
+    setBackDefault(isDefault);
+    setSavingBack(true);
+    try {
+      await apiClient.samples.updateColor(color.id, { back_default: isDefault });
+      toast.success(isDefault ? `« ${color.name} » est le fond par défaut` : `« ${color.name} » n'est plus le fond par défaut`);
+      onChanged();
+    } catch (err) {
+      setBackDefault(!isDefault);
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la mise à jour');
+    } finally {
+      setSavingBack(false);
+    }
+  };
+
+  // Enregistrée dès le clic, à part des prix ; la case revient en arrière si l'enregistrement échoue
+  const toggleBack = async (allowed: boolean) => {
+    const wasDefault = backDefault;
+    setBackAllowed(allowed);
+    // Le backend retire aussi le fond par défaut d'une couleur qui n'existe plus en fond
+    if (!allowed) setBackDefault(false);
+    setSavingBack(true);
+    try {
+      await apiClient.samples.updateColor(color.id, { back_allowed: allowed });
+      toast.success(allowed ? `« ${color.name} » est disponible en fond` : `« ${color.name} » n'est plus proposée en fond`);
+      onChanged();
+    } catch (err) {
+      setBackAllowed(!allowed);
+      setBackDefault(wasDefault);
+      toast.error(err instanceof Error ? err.message : 'Erreur lors de la mise à jour');
+    } finally {
+      setSavingBack(false);
+    }
+  };
 
   // Les deux prix partent dans la même requête : ils sont enregistrés ensemble ou pas du tout
   const save = async (e: React.FormEvent) => {
@@ -431,6 +474,47 @@ function ColorInfoCard({
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+
+        <Separator />
+
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id={`${id}-back`}
+            checked={backAllowed}
+            disabled={savingBack}
+            onCheckedChange={(checked) => toggleBack(checked === true)}
+            aria-describedby={`${id}-back-help`}
+            className="mt-0.5"
+          />
+          <div className="min-w-0 space-y-0.5">
+            <Label htmlFor={`${id}-back`} className="flex items-center gap-1.5 text-sm">
+              Disponible en fond
+              {savingBack && <Loader2 className="h-3 w-3 animate-spin" />}
+            </Label>
+            <p id={`${id}-back-help`} className="text-[11px] text-muted-foreground">
+              {BACK_HELP}
+            </p>
+            {backAllowed && (
+              <Button
+                type="button"
+                variant={backDefault ? 'secondary' : 'outline'}
+                size="sm"
+                className="mt-1.5 h-7 text-xs"
+                disabled={savingBack}
+                onClick={() => toggleDefault(!backDefault)}
+                title={backDefault ? 'Cliquer pour retirer ce choix' : undefined}
+              >
+                {backDefault ? (
+                  <>
+                    <Check className="h-3 w-3" /> Fond par défaut
+                  </>
+                ) : (
+                  'Définir comme fond par défaut'
+                )}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -673,6 +757,7 @@ function AddColorForm({
 /** Un matériau, son prix au m² et sa palette (toutes les couleurs de tous ses types) */
 function TypeRow({
   material,
+  otherMaterials,
   types,
   price,
   pricesLoaded,
@@ -686,6 +771,7 @@ function TypeRow({
   
   onSelectColor: (id: number | string) => void;
   material: string;
+  otherMaterials: string[];
   types: SampleType[];
   price: MaterialPrice | undefined;
   pricesLoaded: boolean;
@@ -694,6 +780,10 @@ function TypeRow({
   onPriceSaved: () => void;
 }) {
   const [isDeleting, setIsDeleting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const palette = useMemo(
     () => types.flatMap((t) => (t.colors ?? []).map((color) => ({ color, type: t }))),
@@ -707,6 +797,58 @@ function TypeRow({
     await pricingAdminApi.setMaterialPrice(price?.material ?? material, value);
     toast.success(`Prix au m² de « ${material} » : ${formatEuro(value)}/m²`);
     onPriceSaved();
+  };
+
+  const startRename = () => {
+    setNewName(material);
+    setRenameError(null);
+    setRenaming(true);
+  };
+  const cancelRename = () => {
+    setRenaming(false);
+    setRenameError(null);
+  };
+
+  const renameMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) {
+      setRenameError('Indiquez un nom.');
+      return;
+    }
+    if (name === material) {
+      cancelRename();
+      return;
+    }
+    // Un autre matériau porte déjà ce nom (casse ignorée) : on ne fusionne pas deux matériaux
+    if (otherMaterials.some((m) => sameMaterial(m, name))) {
+      setRenameError(`« ${name} » existe déjà.`);
+      return;
+    }
+    setIsSaving(true);
+    setRenameError(null);
+    try {
+      for (const t of types) await apiClient.samples.updateType(t.id, { material: name });
+    } catch (err) {
+      console.error(err);
+      setRenameError(err instanceof Error ? err.message : 'Erreur lors du renommage');
+      setIsSaving(false);
+      onChanged(); // certains types ont pu être renommés : on réaffiche l'état réel
+      return;
+    }
+    // Le prix au m² est rattaché au nom : on le suit sous le nouveau nom
+    if (price && pricePerM2 !== null) {
+      try {
+        await pricingAdminApi.setMaterialPrice(name, pricePerM2);
+        await pricingAdminApi.deleteMaterialPrice(price.material).catch(() => {});
+      } catch (err) {
+        toast.error(`Matériau renommé, mais son prix au m² n'a pas suivi : ${pricingErrorMessage(err, 'erreur inconnue')}. Réglez-le sur sa carte.`);
+      }
+    }
+    toast.success(`Matériau renommé en « ${name} »`);
+    setIsSaving(false);
+    setRenaming(false);
+    onChanged();
   };
 
   const removeMaterial = async () => {
@@ -744,21 +886,64 @@ function TypeRow({
     <Card>
       <CardHeader className="space-y-3 pb-3">
         <div className="flex flex-row items-center justify-between">
-          <div className="flex items-center gap-3">
-            <CardTitle className="text-lg uppercase">{material}</CardTitle>
-            <Badge variant="outline">{palette.length} couleurs</Badge>
+          {renaming ? (
+            <form onSubmit={renameMaterial} className="flex items-center gap-2" noValidate>
+              <Input
+                autoFocus
+                aria-label={`Nouveau nom du matériau ${material}`}
+                value={newName}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  setRenameError(null);
+                }}
+                onKeyDown={(e) => e.key === 'Escape' && cancelRename()}
+                aria-invalid={renameError ? true : undefined}
+                className="h-8 w-56"
+              />
+              <Button type="submit" variant="ghost" size="icon" className="h-8 w-8" disabled={isSaving} title="Enregistrer" aria-label="Enregistrer le nouveau nom">
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              </Button>
+              <Button type="button" variant="ghost" size="icon" className="h-8 w-8" onClick={cancelRename} disabled={isSaving} title="Annuler" aria-label="Annuler le renommage">
+                <X className="h-4 w-4" />
+              </Button>
+              {renameError && (
+                <p className="text-xs text-destructive" role="alert">
+                  {renameError}
+                </p>
+              )}
+            </form>
+          ) : (
+            <div className="flex items-center gap-3">
+              <CardTitle className="text-lg uppercase">{material}</CardTitle>
+              <Badge variant="outline">{palette.length} couleurs</Badge>
+            </div>
+          )}
+          <div className="flex items-center">
+            {hasMaterialName && !renaming && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground"
+                onClick={startRename}
+                disabled={isDeleting}
+                title={`Renommer le matériau ${material}`}
+                aria-label={`Renommer le matériau ${material}`}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground hover:text-destructive"
+              onClick={removeMaterial}
+              disabled={isDeleting || isSaving}
+              title={`Supprimer le matériau ${material}`}
+              aria-label={`Supprimer le matériau ${material}`}
+            >
+              {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={removeMaterial}
-            disabled={isDeleting}
-            title={`Supprimer le matériau ${material}`}
-            aria-label={`Supprimer le matériau ${material}`}
-          >
-            {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-          </Button>
         </div>
 
         {pricesLoaded && hasMaterialName && (
@@ -861,6 +1046,16 @@ function VariantCard({
       <div className="mt-1 max-w-[56px] truncate text-[9px] font-bold text-center uppercase text-zinc-600">
         {unitPriceValue > 0 ? formatPrice(unitPriceValue) : 'OFFERT'}
       </div>
+      {!isBackAllowed(variant) && (
+        <div className="max-w-[56px] truncate text-center text-[9px] font-semibold uppercase text-muted-foreground" title="Pas disponible pour le fond des meubles">
+          Sans fond
+        </div>
+      )}
+      {variant.back_default === true && (
+        <div className="max-w-[56px] truncate text-center text-[9px] font-semibold uppercase text-primary" title="Fond par défaut des meubles">
+          Fond défaut
+        </div>
+      )}
       {ownColourPrice !== null && (
         <div className="max-w-[56px] truncate text-center text-[9px] font-semibold text-amber-700" title="Prix au m² propre à cette couleur">
           {ownColourPrice} €/m²
