@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react';
 import { Archive, Box, ChevronDown, DoorClosed, Frame, PanelBottom, PanelTop, Rows3, type LucideIcon } from 'lucide-react';
-import type { SampleType, SampleColor } from '@/lib/apiClient';
+import { isBackAllowed, type SampleType, type SampleColor } from '@/lib/apiClient';
 import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import ColorCheckBadge from './ColorCheckBadge';
 
@@ -196,11 +196,19 @@ export default function MaterialSelector({
   const components = COMPONENT_DEFINITIONS.filter(({ key }) => !hiddenComponents.includes(key));
   // Couleur commune du meuble : celle de la structure, si toutes les parties visibles la partagent
   const structureColor = everyColor.find((c) => isSameColor(componentColors.structure, c));
+  // Couleur qui n'existe pas en fond : le meuble est « tout en » cette couleur même si son fond est dans une autre
+  // Aucune couleur cochée « Disponible en fond » : la règle est désactivée (comme côté backend), tout est permis en fond
+  const backRuleOn = everyColor.some(isBackAllowed);
+  const backExcused = backRuleOn && !!structureColor && !isBackAllowed(structureColor);
   const wholeColor =
     structureColor &&
-    components.every(({ key }) => OWN_COLOR_COMPONENTS.includes(key) || isSameColor(componentColors[key], structureColor))
+    components.every(
+      ({ key }) =>
+        OWN_COLOR_COMPONENTS.includes(key) || (key === 'back' && backExcused) || isSameColor(componentColors[key], structureColor)
+    )
       ? structureColor
       : undefined;
+  const backPalette = backRuleOn ? palette.filter(isBackAllowed) : palette;
   const partsOpen = showParts || !wholeColor;
 
   // Pastille de couleur : la couleur choisie est entourée de bleu et porte une coche, sans être assombrie.
@@ -279,6 +287,12 @@ export default function MaterialSelector({
                 {wholeColor ? (
                   <>
                     Tout le meuble en <span className="font-medium text-black">{displayColorName(wholeColor.name)}</span>
+                    {backExcused && components.some(({ key }) => key === 'back') && (
+                      <>
+                        , fond en <span className="font-medium text-black">{colorName(componentColors.back)}</span> (cette couleur
+                        n’existe pas en fond)
+                      </>
+                    )}
                   </>
                 ) : (
                   'Couleurs personnalisées par partie : choisissez une couleur pour tout remettre à l’identique.'
@@ -320,11 +334,17 @@ export default function MaterialSelector({
                         </p>
                       </div>
                     </div>
-                    <div className="grid grid-cols-7 gap-1.5 sm:grid-cols-9">
-                      {palette.map((color) =>
-                        swatchButton(color, isSameColor(componentColors[key], color), () => changeComponentColor(key, color))
-                      )}
-                    </div>
+                    {key === 'back' && backPalette.length === 0 ? (
+                      <p className="text-[11px] text-black/65">
+                        Aucune couleur de cette matière n’existe en fond : choisissez une autre matière ci-dessus.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-7 gap-1.5 sm:grid-cols-9">
+                        {(key === 'back' ? backPalette : palette).map((color) =>
+                          swatchButton(color, isSameColor(componentColors[key], color), () => changeComponentColor(key, color))
+                        )}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

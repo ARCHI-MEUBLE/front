@@ -56,7 +56,7 @@ import {
   createConfigurationShare,
   fetchConfigurationShare,
 } from '@/lib/configurator/share';
-import { apiClient, type FurnitureModel, type SampleType, type SampleColor, type FurnitureColors } from '@/lib/apiClient';
+import { apiClient, isBackAllowed, type FurnitureModel, type SampleType, type SampleColor, type FurnitureColors } from '@/lib/apiClient';
 import { useCustomer } from '@/context/CustomerContext';
 import { ArrowLeft, ArrowRight, ChevronLeft, Box, DoorClosed, DoorOpen, EyeOff, RotateCcw, Sparkles, Undo2, Redo2, Sofa, BedDouble, Square, Lightbulb, LightbulbOff } from 'lucide-react';
 import { ROOM_SCENES, type RoomScene } from '@/components/configurator/scene/Room';
@@ -1264,6 +1264,35 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         worktop: worktopColor ?? singleColorEntry,
       };
 
+  // Le fond (panneau de 8 mm) n'existe pas dans toutes les couleurs : case « Disponible en fond » de l'admin. Choisir
+  // pour tout le meuble une couleur interdite laisse le fond dans sa couleur (handleApplyColorToAll). Si le fond tombe
+  // malgré tout sur une couleur interdite (configuration rouverte, couleur décochée depuis, fond déjà interdit), il
+  // passe dans une couleur permise, de la même matière si possible ; le reste du meuble garde sa couleur.
+  // Le backend refuse d'estimer ou d'enregistrer un fond dans une couleur interdite.
+  // Sans couleur propre, le fond suit la couleur principale du meuble (même règle que le backend)
+  const backColorId = displayedComponentColors.back.colorId ?? selectedColorId;
+  useEffect(() => {
+    if (!initialConfigApplied || backColorId == null) return;
+    const current = allColorOptions.find((option) => option.id === backColorId);
+    if (!current || isBackAllowed(current) || !allColorOptions.some(isBackAllowed)) return;
+    const sameMaterial = Object.values(materialsMap).find((types) => types.some((type) => type.colors?.some((c) => c.id === current.id)));
+    // Le fond par défaut choisi dans l'admin, sinon la première couleur permise de la même matière, sinon de toutes
+    const fallback =
+      allColorOptions.find((option) => option.back_default === true && isBackAllowed(option)) ??
+      sameMaterial?.flatMap((type) => type.colors || []).find(isBackAllowed) ??
+      allColorOptions.find(isBackAllowed);
+    if (!fallback) return;
+    setComponentColors({
+      ...displayedComponentColors,
+      worktop: componentColors.worktop,
+      back: { colorId: fallback.id, hex: fallback.hex || DEFAULT_COLOR_HEX, imageUrl: fallback.image_url || null },
+    });
+    setUseMultiColor(true);
+    toast(`Le fond n'existe pas en ${displayColorName(current.name)} : il passe en ${displayColorName(fallback.name)}.`, { id: 'back-colour' });
+    // Ne se relance que si la couleur du fond change : le reste est lu au moment du changement
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialConfigApplied, backColorId, allColorOptions, materialsMap]);
+
   // Couleur « par défaut » de la façade sélectionnée : celle de la partie du meuble (portes ou tiroirs),
   // qui peut différer de la structure
   const selectedFacadeDefault =
@@ -2019,6 +2048,28 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Une seule couleur pour tout le meuble
   const handleApplyColorToAll = (option: SampleColor) => {
     applySingleColor(option);
+    // Couleur qui n'existe pas en fond : tout le meuble la prend, sauf le fond qui garde sa couleur actuelle
+    // (règle désactivée tant qu'aucune couleur n'est cochée « Disponible en fond », comme côté backend)
+    if (!isBackAllowed(option) && allColorOptions.some(isBackAllowed)) {
+      const entry = { colorId: option.id, hex: option.hex || DEFAULT_COLOR_HEX, imageUrl: option.image_url || null };
+      const currentBack = displayedComponentColors.back.colorId != null ? displayedComponentColors.back : singleColorEntry;
+      setComponentColors({
+        structure: entry,
+        doors: entry,
+        drawers: entry,
+        shelves: entry,
+        base: entry,
+        back: currentBack,
+        worktop: componentColors.worktop,
+      });
+      setUseMultiColor(true);
+      const backName = allColorOptions.find((o) => o.id === currentBack.colorId)?.name;
+      toast(
+        `${displayColorName(option.name)} n'existe pas en fond${backName ? ` : le fond reste en ${displayColorName(backName)}` : ''}.`,
+        { id: 'back-colour' }
+      );
+      return;
+    }
     setUseMultiColor(false);
   };
 
