@@ -1,5 +1,5 @@
 import { ZONE_CONTENT_META, type Zone } from '@/components/configurator/ZoneEditor/types';
-import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, horizontalGapAt, listLeafZones, totalHorizontalGap } from './zoneStats';
+import { findZoneById, getChildRatios, getZoneFacade, horizontalGapAt, listLeafZones, totalHorizontalGap, verticalGapAt } from './zoneStats';
 
 // Position des zones dans la scène 3D (mètres). Reproduit le découpage fait par la scène : l'intérieur du
 // meuble se partage entre les compartiments selon leurs proportions.
@@ -87,19 +87,23 @@ export function getZoneBox(root: Zone, zoneId: string, layout: FurnitureLayout):
     const children = zone.children;
     if (!children?.length) return null;
 
+    // Séparateurs déduits comme dans la scène : la boîte d'une zone est son intérieur, sans les planches autour
     const ratios = getChildRatios(zone);
+    const sep = verticalGapAt(zone, layout.thickness);
+    const availableWidth = width - (children.length - 1) * sep;
+    const availableHeight = height - totalHorizontalGap(zone, layout.thickness);
     let position = 0;
     for (let i = 0; i < children.length; i++) {
       const share = ratios[i] / 100;
       let found: Box | null;
       if (zone.type === 'horizontal') {
-        const childHeight = height * share;
+        const childHeight = availableHeight * share;
         found = visit(children[i], cx, cy + height / 2 - position - childHeight / 2, width, childHeight);
-        position += childHeight;
+        position += childHeight + (i < children.length - 1 ? horizontalGapAt(zone, i, layout.thickness) : 0);
       } else {
-        const childWidth = width * share;
+        const childWidth = availableWidth * share;
         found = visit(children[i], cx - width / 2 + position + childWidth / 2, cy, childWidth, height);
-        position += childWidth;
+        position += childWidth + sep;
       }
       if (found) return found;
     }
@@ -159,7 +163,7 @@ export function getZoneInteriorSizeMm(
 
     const ratios = getChildRatios(zone);
     const isVertical = zone.type === 'vertical';
-    const gap = isVertical ? (children.length - 1) * verticalSeparatorMm(zone) : totalHorizontalGap(zone, thicknessMm);
+    const gap = isVertical ? (children.length - 1) * verticalGapAt(zone, thicknessMm) : totalHorizontalGap(zone, thicknessMm);
     const available = (isVertical ? width : height) - gap;
 
     for (let i = 0; i < children.length; i++) {
@@ -240,7 +244,8 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
 
     const ratios = getChildRatios(zone);
     if (zone.type === 'vertical') {
-      const available = width - (children.length - 1) * t;
+      const sep = verticalGapAt(zone, t);
+      const available = width - (children.length - 1) * sep;
       const left = cx - width / 2;
       let x = left;
       children.forEach((child, i) => {
@@ -248,13 +253,13 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
         if (i < children.length - 1) {
           dividers.push({
             zoneId: zone.id, index: i, axis: 'x',
-            center: [x + childWidth + t / 2, cy, layout.depth / 2],
-            length: height, start: left, available, thickness: t, before: i * t,
+            center: [x + childWidth + sep / 2, cy, layout.depth / 2],
+            length: height, start: left, available, thickness: sep, before: i * sep,
             panelId: `separator-v-${path}v${i}-0`, behindDoor,
           });
         }
         visit(child, x + childWidth / 2, cy, childWidth, height, `${path}c${i}-`, behindDoor);
-        x += childWidth + t;
+        x += childWidth + sep;
       });
     } else if (zone.type === 'horizontal') {
       // Deux tiroirs voisins : pas de planche, la limite n'a pas d'épaisseur (la poignée de glissement reste utilisable)
@@ -301,7 +306,9 @@ export interface ZoneDescription {
 }
 
 // Texte affiché dans l'infobulle d'une zone survolée dans la vue 3D
-export function describeZone(root: Zone, zoneId: string, widthMm: number, heightMm: number): ZoneDescription | null {
+// `widthMm` : largeur utile (bords arrondis déduits), `heightMm` : hauteur totale (socle compris). La taille affichée est
+// la taille intérieure, la même que sur le plan 2D.
+export function describeZone(root: Zone, zoneId: string, widthMm: number, heightMm: number, hasSocle = false): ZoneDescription | null {
   const zone = findZoneById(root, zoneId);
   if (!zone) return null;
 
@@ -318,7 +325,7 @@ export function describeZone(root: Zone, zoneId: string, widthMm: number, height
     if (zone.doorContent && zone.doorContent !== 'empty') content = ZONE_CONTENT_META[zone.doorContent]?.label ?? null;
   }
 
-  const size = getZoneSize(root, zoneId, widthMm, heightMm);
+  const size = getZoneInteriorSizeMm(root, zoneId, widthMm, heightMm, hasSocle);
   const dimensions = size ? `${Math.round(size.width)} × ${Math.round(size.height)} mm` : null;
 
   return {

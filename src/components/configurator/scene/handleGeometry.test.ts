@@ -4,6 +4,8 @@ import {
     DEFAULT_HANDLE_LENGTH,
     DOOR_HANDLE_EDGE_OFFSET,
     FALLBACK_FINISH_HEX,
+    FLUSH_TOP_INSET,
+    flushTopMargin,
     HANDLE_MIN_LENGTH,
     layoutHandle,
     legacyHandleLength,
@@ -137,6 +139,55 @@ describe('layoutHandle', () => {
         const layout = layoutHandle(door('left'), null, 0);
         expect(layout).toEqual({ x: 0.25 - DOOR_HANDLE_EDGE_OFFSET, y: 0, length: 0, vertical: false });
         expect(layoutHandle(drawer, null, 0)).toEqual({ x: 0, y: 0, length: 0, vertical: false });
+    });
+});
+
+describe('layoutHandle, poignée encastrée', () => {
+    const door: HandleFacade = { kind: 'door', hingeSide: 'left', width: 0.5, height: 0.8 };
+    const drawer: HandleFacade = { kind: 'drawer', width: 1, height: 0.6 };
+    // HEXXA : profilé de 16 mm, pris dans le chant du haut
+    const hexxa = { margin: flushTopMargin('profile'), thickness: 0.016 };
+    // Cuvette LIVING : 27 mm de large, creusée juste sous le bord
+    const cup = { margin: flushTopMargin('cup'), thickness: 0.027 };
+
+    it('sets a recessed profile into the top edge of a drawer, centred across its width', () => {
+        const layout = layoutHandle(drawer, 'horizontal', 0.2, hexxa);
+        expect(layout.x).toBe(0);
+        expect(layout.y).toBeCloseTo(0.3 - 0.008);
+        expect(layout.y + hexxa.thickness / 2).toBeCloseTo(drawer.height / 2);
+    });
+
+    it('digs a cup just under the top edge', () => {
+        const layout = layoutHandle(drawer, 'horizontal', 0.092, cup);
+        expect(layout.y + cup.thickness / 2).toBeCloseTo(drawer.height / 2 - FLUSH_TOP_INSET);
+    });
+
+    it('puts a recessed door handle at the top, still beside the opening edge', () => {
+        const horizontal = layoutHandle(door, 'horizontal', 0.2, hexxa);
+        expect(horizontal.x + horizontal.length / 2).toBeCloseTo(0.25 - DOOR_HANDLE_EDGE_OFFSET);
+        expect(horizontal.y + hexxa.thickness / 2).toBeCloseTo(0.4);
+        // Verticale : elle descend depuis le haut, le long du bord d'ouverture
+        const vertical = layoutHandle(door, 'vertical', 0.3, cup);
+        expect(vertical.x).toBeCloseTo(0.25 - DOOR_HANDLE_EDGE_OFFSET);
+        expect(vertical.y + vertical.length / 2).toBeCloseTo(0.4 - FLUSH_TOP_INSET);
+        // Ronde (sans sens de pose) : en haut aussi
+        const round = layoutHandle(door, null, 0, { margin: FLUSH_TOP_INSET, thickness: 0.052 });
+        expect(round.y + 0.052 / 2).toBeCloseTo(0.4 - FLUSH_TOP_INSET);
+    });
+
+    it('keeps the handle of a sliding door leaf at mid-height, within reach', () => {
+        expect(layoutHandle({ ...door, sliding: true }, 'vertical', 0.3, cup).y).toBe(0);
+        expect(layoutHandle({ ...drawer, sliding: true }, 'horizontal', 0.2, cup).y).toBe(0);
+    });
+
+    it('never goes below the middle of a very low front', () => {
+        const low: HandleFacade = { kind: 'drawer', width: 0.6, height: 0.05 };
+        expect(layoutHandle(low, 'horizontal', 0.2, { margin: FLUSH_TOP_INSET, thickness: 0.052 }).y).toBe(0);
+    });
+
+    it('leaves the other handles where they were', () => {
+        expect(layoutHandle(drawer, 'horizontal', 0.16).y).toBe(0);
+        expect(layoutHandle(door, 'vertical', 0.16).y).toBe(0);
     });
 });
 

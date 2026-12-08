@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { mixedRowRuns } from './generationRows';
-import { checkModelPrompt, parsePromptRootZone, weightsToPercentages } from './promptZones';
+import { checkModelPrompt, parsePromptRootZone, parsePromptWholeDoor, weightsToPercentages } from './promptZones';
 import { getChildRatios } from './zoneStats';
 
 // Prompts des modèles du catalogue (serveur de dev, décembre 2026)
@@ -143,8 +143,72 @@ describe('checkModelPrompt', () => {
   });
 
   it('applies the manufacturing limits of the configurator', () => {
-    // Dix colonnes de 10 cm dans un meuble de 1 m
-    expect(checkModelPrompt('M1(1000,400,2000)bFV10(,,,,,,,,,)')).toContain('Compartiment de 10 cm de large (min 20 cm).');
+    // Dix colonnes de 6 cm (intérieur) dans un meuble de 1 m
+    expect(checkModelPrompt('M1(1000,400,2000)bFV10(,,,,,,,,,)')).toContain('Compartiment de 6 cm de large (min 20 cm).');
     expect(checkModelPrompt('M1(3000,400,2000)bFV2(,)')).toContain('Largeur supérieure à 2,8 m.');
+  });
+});
+
+describe('parsePromptRootZone : portes de case', () => {
+  const leaf = (prompt: string) => parsePromptRootZone(prompt);
+
+  it('reads a sliding door in front of a hanging rail without losing the door', () => {
+    const root = leaf('M1(1800,600,2000)Zd(60,60)EbFV[28,28,45](H[26,26,48](T2,,Pg1),H[26,26,48](T2,,Pd1),PcD)');
+    const [left, middle, right] = root.children!;
+    expect(right).toEqual({ id: 'root-2', type: 'leaf', content: 'sliding_door', hasDressing: true });
+    // Les autres colonnes restent lues comme avant : de haut en bas, porte en haut, tiroir en bas
+    expect(left.children!.map((zone) => zone.content)).toEqual(['door', 'empty', 'drawer']);
+    expect(middle.children!.map((zone) => zone.content)).toEqual(['door_right', 'empty', 'drawer']);
+    expect(left.children![0].handleOrientation).toBe('vertical');
+  });
+
+  it('reads a door in front of a rail, a drawer or a niche', () => {
+    const [double, door, niche] = leaf('M1(1500,600,2000)EbFV3(P2D,PgT,Pdn(-20)c)').children!;
+    expect(double).toMatchObject({ content: 'door_double', hasDressing: true });
+    expect(door).toMatchObject({ content: 'drawer', doorContent: 'door' });
+    expect(niche).toMatchObject({ content: 'niche', doorContent: 'door_right', nicheOffset: -20, hasCableHole: true });
+  });
+
+  it('keeps a rail alone as a wardrobe, and reads niches and cable holes', () => {
+    const [rail, niche, hole] = leaf('M1(1500,600,2000)EbFV3(D,n,c)').children!;
+    expect(rail.content).toBe('dressing');
+    expect(niche).toEqual({ id: 'root-1', type: 'leaf', content: 'niche' });
+    expect(hole).toMatchObject({ content: 'empty', hasCableHole: true });
+  });
+
+  it('reads a sliding, glass or push door on the whole furniture as a compartment, not as a hinged door', () => {
+    expect(leaf('M1(1800,600,2000)EbFPcD')).toMatchObject({ type: 'leaf', content: 'sliding_door', hasDressing: true });
+    expect(leaf('M1(1800,600,2000)Zd(60,60)EbFS2Pc')).toMatchObject({ type: 'leaf', content: 'sliding_door' });
+    expect(leaf('M1(1800,600,2000)EbFPm')).toMatchObject({ type: 'leaf', content: 'mirror_door' });
+    const group = leaf('M1(1800,600,2000)EbFPc(V2(,))');
+    expect(group).toMatchObject({ type: 'vertical', doorContent: 'sliding_door' });
+    expect(group.children).toHaveLength(2);
+  });
+
+  it('still reads a hinged door on the whole furniture as one empty compartment', () => {
+    expect(leaf('M1(1000,400,2000)bFSP2')).toEqual({ id: 'root', type: 'leaf', content: 'empty' });
+    expect(leaf('M1(1000,400,2000)EbFPdV2(,)')).toMatchObject({ type: 'vertical' });
+  });
+});
+
+describe('parsePromptWholeDoor', () => {
+  it('reads the hinged door written in the options, even after rounded edges', () => {
+    expect(parsePromptWholeDoor('M1(1000,400,2000)bFSP2')).toEqual({ doorType: 'double', doorSide: 'left' });
+    expect(parsePromptWholeDoor('M1(1000,400,2000)Zd(60,60)EbFPdV2(,)')).toEqual({ doorType: 'single', doorSide: 'right' });
+    expect(parsePromptWholeDoor('M1(1000,400,2000)EbFPg')).toEqual({ doorType: 'single', doorSide: 'left' });
+  });
+
+  it('never takes a sliding, glass, push or compartment door for a door on the whole furniture', () => {
+    for (const prompt of [
+      'M1(1800,600,2000)EbFPcD',
+      'M1(1800,600,2000)EbFPm',
+      'M1(1800,600,2000)EbFPo',
+      'M1(1800,600,2000)EbFPc(V2(,))',
+      'M1(1800,600,2000)EbFPd(V2(,))',
+      'M1(1800,600,2000)EbFPg1',
+      'M1(1800,600,2000)Zd(60,60)EbFV[28,28,45](H[26,26,48](T2,,Pg1),H[26,26,48](T2,,Pd1),PcD)',
+    ]) {
+      expect(parsePromptWholeDoor(prompt).doorType, prompt).toBe('none');
+    }
   });
 });

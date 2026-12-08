@@ -111,6 +111,13 @@ export function hasDividerBetween(zone: Zone, index: number): boolean {
   return zone.keepDividers === true || !drawerPairs(zone)[index];
 }
 
+// Épaisseur (mm ou m, comme `thickness`) retirée entre deux colonnes d'une division verticale. Une division
+// verticale à la racine sépare des caissons : chacun a sa propre paroi, donc double planche (même règle que
+// separatorThickness dans ThreeCanvas). Entre deux colonnes d'un compartiment, c'est une seule cloison.
+export function verticalGapAt(zone: Zone, thickness: number): number {
+  return zone.id === 'root' && zone.type === 'vertical' ? thickness * 2 : thickness;
+}
+
 // Épaisseur (mm ou m, comme `thickness`) retirée à la limite `index` d'une division horizontale
 export function horizontalGapAt(zone: Zone, index: number, thickness: number): number {
   return hasDividerBetween(zone, index) ? thickness : 0;

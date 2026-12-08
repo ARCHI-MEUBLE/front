@@ -61,18 +61,48 @@ function ratioFields(shares: number[] | undefined): Pick<Zone, 'splitRatio' | 's
   return shares.length === 2 ? { splitRatio: shares[0] } : { splitRatios: shares };
 }
 
-function leafContent(code: string): ZoneContent {
-  if (code.includes('To')) return 'push_drawer';
-  if (code.includes('T')) return 'drawer';
-  if (code.includes('D')) return 'dressing';
-  if (code.includes('P2')) return 'door_double';
-  if (code.includes('Pc')) return 'sliding_door';
-  if (code.includes('Pm')) return 'mirror_door';
-  if (code.includes('Po')) return 'push_door';
-  if (code.includes('Pd')) return 'door_right';
-  if (code.includes('P')) return 'door';
-  // « p » (ancien panneau perforé) n'a pas d'équivalent dans les contenus actuels : case vide
-  return 'empty';
+// Porte d'une case, en tête de son code (« Pc », « Pg1 », « P21 »). Les codes longs passent avant « P », comme
+// matchGroupDoor : « P2 » est une double porte, jamais une porte « P » à poignée horizontale.
+const LEAF_DOOR = /^(P2|Pc|Pm|Po|Pd|Pg|P)\d?/;
+
+const LEAF_DOOR_CONTENT: Record<string, ZoneContent> = {
+  P2: 'door_double',
+  Pc: 'sliding_door',
+  Pm: 'mirror_door',
+  Po: 'push_door',
+  Pd: 'door_right',
+  Pg: 'door',
+  P: 'door',
+};
+
+// Case : sa porte (en tête), puis ce qu'il y a derrière, comme l'écrit le configurateur (buildPromptFromZoneTree,
+// zoneFacadeCodes) : tiroir (T, To), niche (n, n(-20)), tringle de penderie (D), passe-câble (c). « PcD » est une
+// porte coulissante devant une tringle (la porte ne se perd plus derrière la penderie), « PgT » une porte devant un
+// tiroir. « p » (ancien panneau perforé) et « v » (étagère en verre) n'ont pas d'équivalent : ignorés.
+function parseLeaf(code: string, id: string): Zone {
+  const door = LEAF_DOOR.exec(code);
+  const doorContent = door ? LEAF_DOOR_CONTENT[door[1]] : undefined;
+  const rest = door ? code.slice(door[0].length) : code;
+  const niche = /n(?:\((-?\d+)\))?/.exec(rest);
+  const inner: ZoneContent | undefined = rest.includes('To') ? 'push_drawer' : rest.includes('T') ? 'drawer' : niche ? 'niche' : undefined;
+  const rail = rest.includes('D');
+
+  // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
+  const zone: Zone = { id, type: 'leaf', content: 'empty', ...leafHandleFromPrompt(code) };
+  if (inner) {
+    zone.content = inner;
+    if (doorContent) zone.doorContent = doorContent;
+    if (rail) zone.hasDressing = true;
+  } else if (doorContent) {
+    zone.content = doorContent;
+    if (rail) zone.hasDressing = true;
+  } else if (rail) {
+    zone.content = 'dressing';
+  }
+  const offset = niche?.[1] ? Number(niche[1]) : 0;
+  if (inner === 'niche' && offset !== 0) zone.nicheOffset = offset;
+  if (rest.includes('c')) zone.hasCableHole = true;
+  return zone;
 }
 
 interface Parsed {
@@ -88,6 +118,14 @@ function parseCode(code: string, id: string, issues?: string[]): Parsed {
   const group = matchGroupDoor(code);
   if (group) {
     const parts = splitTopLevel(group.inner);
+    // Porte sur une division, comme l'écrit le configurateur (« Pc(V2(,)) ») : la porte se pose sur la division
+    // elle-même. L'emballer dans un groupe d'un seul enfant ajoutait un niveau à chaque relecture (« Pc(V1(V2(,))) »).
+    if (parts.length === 1 && group.ratios === undefined) {
+      const zone: Zone = { ...parseCode(parts[0], id, issues).zone, ...group.handle };
+      if (group.doorContent) zone.doorContent = group.doorContent;
+      // Une pile de tiroirs sous une porte garde sa porte : elle ne se remet pas à plat dans la division parente
+      return { zone, drawerStack: false };
+    }
     const shares = readWeights(code.slice(0, code.indexOf('(')), group.ratios, parts.length, issues);
     return {
       zone: {
@@ -104,8 +142,7 @@ function parseCode(code: string, id: string, issues?: string[]): Parsed {
 
   // Une parenthèse ou un crochet dans une case : division mal écrite (le décalage de niche « n(-20) » est permis)
   if (/[([]/.test(code.replace(/n\(-?\d+\)/g, ''))) issues?.push(`Code « ${code} » illisible.`);
-  // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
-  return { zone: { id, type: 'leaf', content: leafContent(code), ...leafHandleFromPrompt(code) }, drawerStack: false };
+  return { zone: parseLeaf(code, id), drawerStack: false };
 }
 
 function parseDivision(code: string, match: RegExpExecArray, id: string, issues?: string[]): Parsed {
@@ -147,17 +184,54 @@ function parseDivision(code: string, match: RegExpExecArray, id: string, issues?
   }
 
   const zone: Zone = { id, type: horizontal ? 'horizontal' : 'vertical', children: zones, ...ratioFields(shares) };
+  // Deux tiroirs voisins écrits directement dans une division à planches (« H2(T,T) ») : le configurateur ne l'écrit
+  // ainsi que si le client garde la planche entre eux, sinon il les regroupe sans planche (« HI[…](T,T) »). Le
+  // générateur pose bien une planche entre eux : la relecture la garde aussi.
+  const isDrawer = (child: Parsed) => child.zone.type === 'leaf' && isDrawerContent(child.zone.content) && !child.drawerStack;
+  if (horizontal && !invisible && children.some((child, index) => index > 0 && isDrawer(child) && isDrawer(children[index - 1]))) {
+    zone.keepDividers = true;
+  }
   const drawerStack =
     horizontal && invisible === 'I' && zones.length >= 2 && zones.every((child) => child.type === 'leaf' && isDrawerContent(child.content));
   return { zone, drawerStack };
 }
 
+// Options du meuble, entre les dimensions et la structure : bords arrondis, plateau (W), enveloppe, fond, socle (S, S2
+// ou S2(hauteur)), retrait, couleurs et nom (anciens textes)
+const FURNITURE_OPTION = /^(?:Z[gd]?(?:\([\d.]+,[\d.]+\))?|S(?:2(?:\(\d+\))?)?|[WEbFhgdaR]|[CN]\([^)]*\))/;
+// Porte battante du meuble entier (features.doorType) : « P2 », « Pg », « Pd » ou « P », sans chiffre de poignée ni
+// parenthèses. « Pc », « Pm » et « Po » n'en sont jamais : ce sont des portes de case (coulissante, vitrée, push).
+const WHOLE_DOOR = /^(?:P2|P[gd])(?![\d(])|^P(?![2gdcmo\d(])/;
+
+// Texte de génération coupé en deux : la porte du meuble entier lue dans ses options, et sa structure (ce qui suit)
+function splitPrompt(prompt: string): { wholeDoor: string | null; structure: string } {
+  let rest = prompt.replace(/\s+/g, '').replace(/^M\d+\([^)]+\)/, '');
+  let wholeDoor: string | null = null;
+  for (;;) {
+    const option = FURNITURE_OPTION.exec(rest);
+    const door = option ? null : WHOLE_DOOR.exec(rest);
+    const token = option ?? door;
+    if (!token) break;
+    if (door) wholeDoor = door[0];
+    rest = rest.slice(token[0].length);
+  }
+  return { wholeDoor, structure: rest };
+}
+
+// Porte battante du meuble entier écrite dans les options du texte (anciens modèles). Une porte coulissante, vitrée ou
+// push n'en est pas une : c'est une case (parsePromptRootZone).
+export function parsePromptWholeDoor(prompt: string): { doorType: 'none' | 'single' | 'double'; doorSide: 'left' | 'right' } {
+  const { wholeDoor } = splitPrompt(prompt);
+  if (wholeDoor === 'P2') return { doorType: 'double', doorSide: 'left' };
+  if (wholeDoor) return { doorType: 'single', doorSide: wholeDoor === 'Pd' ? 'right' : 'left' };
+  return { doorType: 'none', doorSide: 'left' };
+}
+
 // Arbre de zones d'un texte de génération complet (les options du meuble, avant la structure, sont ignorées)
 export function parsePromptRootZone(prompt: string, issues?: string[]): Zone {
-  const compact = prompt.replace(/\s+/g, '');
-  const structure = compact.replace(/M\d+\([^)]+\)[^HVD]*/, '');
-  // Porte du meuble entier sans division : une seule case
-  if (!structure || ['P', 'P2', 'Pg', 'Pd'].includes(structure)) return { id: 'root', type: 'leaf', content: 'empty' };
+  const { structure } = splitPrompt(prompt);
+  // Sans structure (ou seulement la porte du meuble entier) : une seule case
+  if (!structure) return { id: 'root', type: 'leaf', content: 'empty' };
   return parseCode(structure, 'root', issues).zone;
 }
 

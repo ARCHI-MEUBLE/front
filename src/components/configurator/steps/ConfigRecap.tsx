@@ -105,12 +105,12 @@ export default function ConfigRecap({
         <Row label="Compartiments">{stats.compartments}</Row>
         <Row label="Montage">{mountingStyle === 'encastre' ? 'Encastré' : 'En applique'}</Row>
         {handles && <Row label="Poignées">{handles}</Row>}
-        <Row label="Pieds">
+        <Row label="Socle">
           {socle === 'wood' ? `${SOCLE_LABELS.wood}, ${parsePlinthHeight(socleHeight)} mm` : SOCLE_LABELS[socle] ?? socle}
         </Row>
         <Row label="Plateau">{worktop ? 'Oui, sur le dessus' : 'Sans'}</Row>
         <Row label="Équipements">{equipment.length > 0 ? equipment.join(' · ') : 'Aucun'}</Row>
-        <Row label="Pose et montage">{installationLabel(installation, estimate?.installation ?? null)}</Row>
+        <Row label="Kit ou pose">{installationLabel(installation, estimate?.installation ?? null)}</Row>
         {priceError ? (
           <Row label="Prix du meuble">
             <span className="text-am-wine">Prix indisponible</span>

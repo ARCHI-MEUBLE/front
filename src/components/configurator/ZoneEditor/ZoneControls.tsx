@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, BoxSelect, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
 import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
-import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
+import { PANEL_THICKNESS_MM, facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
@@ -539,7 +539,9 @@ export default function ZoneControls({
   // Colonnes : chaque rangée garde la largeur de la zone. Étagères : elles se posent dans chaque colonne,
   // c'est donc la colonne la plus contraignante qui fixe le maximum. Impossible quand des groupes sont
   // imbriqués dans l'autre sens : il faut alors choisir la colonne à régler.
-  const columnsSplit = knownSize ? splitAvailability('vertical', zoneWidth, zoneHeight) : { maxParts: 1, reason: '' };
+  // Colonnes à la racine = caissons : double planche entre chacun
+  const columnGap = selectedZone.id === 'root' ? PANEL_THICKNESS_MM * 2 : PANEL_THICKNESS_MM;
+  const columnsSplit = knownSize ? splitAvailability('vertical', zoneWidth, zoneHeight, columnGap) : { maxParts: 1, reason: '' };
   const shelvesGrid = isShelfGrid(selectedZone);
   const shelvesSplit = (() => {
     if (!knownSize || !shelvesGrid) return { maxParts: 1, reason: '' };
@@ -888,7 +890,7 @@ export default function ZoneControls({
               label="Colonnes"
               value={columnCount}
               max={Math.max(columnsSplit.maxParts, columnCount ?? 1)}
-              sizeLabel={columnCount && knownSize ? `Colonnes de ${cmLabel(partSize(zoneWidth, columnCount))}` : undefined}
+              sizeLabel={columnCount && knownSize ? `Colonnes de ${cmLabel(partSize(zoneWidth, columnCount, columnGap))}` : undefined}
               reason={columnsSplit.reason}
               onChange={(count) => onSetDivisionCount?.(selectedZone.id, 'vertical', count)}
             />

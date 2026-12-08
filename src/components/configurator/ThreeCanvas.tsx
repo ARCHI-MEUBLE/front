@@ -1,7 +1,8 @@
 import React, { Suspense, useMemo, useRef, useState, useEffect, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { Canvas, useThree, RootState, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, ContactShadows, Environment, Float, useTexture } from '@react-three/drei';
+import { OrbitControls, ContactShadows, Float, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
+import { SceneEnvironment } from '@/components/three/SceneEnvironment';
 
 import { Zone, PanelId, panelIdToString } from './ZoneEditor/types';
 import { ComponentColors } from './MaterialSelector';
@@ -1012,7 +1013,7 @@ export function Furniture({
                     if (showDecorations) {
                         items.push(
                             <group key={`${zone.id}-shelf-deco`} position={[x, y + thickness/2, shelfZ]}>
-                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} />
+                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} furnitureColor={finalStructureColor} />
                             </group>
                         );
                     }
@@ -1212,7 +1213,7 @@ export function Furniture({
                         // Le bas de la case est déjà le dessus de l'étagère (les cases excluent les planches) :
                         // un décalage d'une demi-épaisseur faisait flotter les objets 9,5 mm au-dessus
                         <group key={`${zone.id}-cell-deco`} position={[x, y - height/2, z - innerRecess / 2]}>
-                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} />
+                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} furnitureColor={finalStructureColor} />
                         </group>
                     );
                 }
@@ -2034,7 +2035,7 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
                             dividerEvents={dividerEvents}
                         />
                         <ContactShadows position={[0, 0, 0]} opacity={0.4} scale={15} blur={2.5} far={1.5} />
-                        <Environment preset="city" background={false} environmentIntensity={evening ? 0.3 : 1} />
+                        <SceneEnvironment background={false} environmentIntensity={evening ? 0.3 : 1} />
                     </RoomLightsContext.Provider>
                 </Suspense>
             </Canvas>

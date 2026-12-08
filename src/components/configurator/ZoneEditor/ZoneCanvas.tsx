@@ -35,7 +35,7 @@ export interface LeafDimsEdit {
     onWidth: (valueMm: number) => void;
 }
 
-// Cote d'une case « hauteur × largeur » ; highlight éclaire le nombre que l'utilisateur règle, edit rend chaque
+// Cote d'une case « largeur × hauteur » ; highlight éclaire le nombre que l'utilisateur règle, edit rend chaque
 // nombre modifiable au double-clic
 export function LeafDims({
     text,
@@ -81,9 +81,9 @@ export function LeafDims({
         >
             {parts ? (
                 <>
-                    {number('height', parts.height)}
-                    {parts.separator}
                     {number('width', parts.width)}
+                    {parts.separator}
+                    {number('height', parts.height)}
                     {parts.suffix}
                 </>
             ) : (
@@ -300,7 +300,7 @@ function ZoneNode({
         const interior = leafInteriorSizes?.[zone.id];
         const widthMm = Math.round(interior?.width ?? realWidth);
         const heightMm = Math.round(interior?.height ?? realHeight);
-        const description = isOpenSpace ? `Espace ouvert, ${heightMm} × ${widthMm} mm` : `${meta.label}, ${heightMm} × ${widthMm} mm`;
+        const description = isOpenSpace ? `Espace ouvert, ${widthMm} × ${heightMm} mm` : `${meta.label}, ${widthMm} × ${heightMm} mm`;
 
         // Ce que la case peut afficher selon sa taille réelle à l'écran : le contenu reste toujours
         // reconnaissable (couleur et icône), même dans une case minuscule d'un très grand meuble
@@ -713,13 +713,13 @@ export default function ZoneCanvas({
                 Arrondis
             </span>
             <span className="whitespace-nowrap font-mono text-[10px] text-black/65">
+                {bandValue(widthMm, `Largeur de l'arrondi ${side === 'left' ? 'gauche' : 'droit'}`, undefined, locked.rounded)}
+                {' × '}
                 {bandValue(
                     sideHeightMm + worktopMm,
                     hasWorktop ? 'Hauteur du caisson, plateau compris' : 'Hauteur du caisson',
                     editing ? (valueMm) => editing.onFurnitureDimensionChange('height', valueMm + plinthMm) : undefined
                 )}
-                {' × '}
-                {bandValue(widthMm, `Largeur de l'arrondi ${side === 'left' ? 'gauche' : 'droit'}`, undefined, locked.rounded)}
                 {' mm'}
             </span>
         </div>
@@ -862,9 +862,9 @@ export default function ZoneCanvas({
                                         Socle
                                     </span>
                                     <span className="whitespace-nowrap font-mono text-[10px] text-black/65">
-                                        {bandValue(plinthHeightMm, 'Hauteur du socle', undefined, locked.socle)}
-                                        {' × '}
                                         {bandValue(declaredWidthMm, 'Largeur du meuble', changeFurniture('width'))}
+                                        {' × '}
+                                        {bandValue(plinthHeightMm, 'Hauteur du socle', undefined, locked.socle)}
                                         {' mm'}
                                     </span>
                                 </div>

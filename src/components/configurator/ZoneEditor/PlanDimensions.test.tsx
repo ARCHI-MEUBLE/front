@@ -89,7 +89,7 @@ describe('cotes du plan 2D', () => {
   it('sets the inside width of a compartment from the number in its cell', () => {
     const { onRootZoneChange } = renderPlan();
     // (1510 - 2 × 19 - 2 × 19) / 2 = 717 : les deux colonnes sont des caissons, séparés par une cloison double
-    const [cell] = screen.getAllByRole('button', { name: /, 922 × 717 mm$/ });
+    const [cell] = screen.getAllByRole('button', { name: /, 717 × 922 mm$/ });
     fireEvent.doubleClick(within(cell).getByRole('button', { name: /^Largeur intérieure de la case : 717 mm/ }));
     typeAndPress('800', 'Enter');
 

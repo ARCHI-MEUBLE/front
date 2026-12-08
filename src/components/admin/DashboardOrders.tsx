@@ -826,7 +826,7 @@ export function DashboardOrders() {
                             </p>
                           </div>
                           <Badge variant={item.config_data?.features?.installation === true ? 'default' : 'outline'}>
-                            {item.config_data?.features?.installation === true ? 'Pose et montage compris' : 'Livraison seule'}
+                            {item.config_data?.features?.installation === true ? 'Posé par un artisan' : 'En kit (livraison seule)'}
                           </Badge>
                         </div>
 

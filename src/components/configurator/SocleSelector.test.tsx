@@ -89,14 +89,14 @@ describe('ConfigRecap base row', () => {
 
   it('gives the height of the wood box', () => {
     recap('wood', 150);
-    expect(screen.getByText('Pieds').nextSibling?.textContent).toBe('Caisson bois, 150 mm');
+    expect(screen.getByText('Socle').nextSibling?.textContent).toBe('Caisson bois, 150 mm');
   });
 
   it('does not give one for metal feet or no base', () => {
     const { unmount } = recap('metal', 150);
-    expect(screen.getByText('Pieds').nextSibling?.textContent).toBe('Pieds métal');
+    expect(screen.getByText('Socle').nextSibling?.textContent).toBe('Pieds métal');
     unmount();
     recap('none');
-    expect(screen.getByText('Pieds').nextSibling?.textContent).toBe('Posé au sol');
+    expect(screen.getByText('Socle').nextSibling?.textContent).toBe('Posé au sol');
   });
 });

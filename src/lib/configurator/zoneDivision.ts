@@ -1,5 +1,6 @@
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
-import { getChildRatios } from './zoneStats';
+import { getChildRatios, verticalGapAt } from './zoneStats';
+import { PANEL_THICKNESS_MM } from './constraints';
 
 // Compteurs « Colonnes » et « Étagères » (comme sur Pickawood) : ils règlent directement le nombre de
 // parties d'une zone. Changer le nombre repart sur des parties égales ; les parties conservées gardent
@@ -36,7 +37,9 @@ export function isShelfGrid(zone: Zone): boolean {
 export function shelfColumnWidths(zone: Zone, width: number): number[] {
   if (zone.type !== 'vertical' || !zone.children?.length) return [width];
   const ratios = getChildRatios(zone);
-  return zone.children.flatMap((child, i) => shelfColumnWidths(child, (width * ratios[i]) / 100));
+  // Largeur intérieure : séparations déduites
+  const available = width - (zone.children.length - 1) * verticalGapAt(zone, PANEL_THICKNESS_MM);
+  return zone.children.flatMap((child, i) => shelfColumnWidths(child, (available * ratios[i]) / 100));
 }
 
 // Nombre de parties dans une direction : 1 pour une zone non divisée dans ce sens, null si les

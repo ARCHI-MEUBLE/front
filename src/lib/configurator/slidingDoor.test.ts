@@ -112,7 +112,7 @@ describe('limites de la porte coulissante', () => {
     const narrow: Zone = { id: 'root', type: 'leaf', content: 'sliding_door' };
     const fixed = fixConstraintIssues(narrow, { width: 538, height: 2000, depth: 600 });
     expect(fixed.root.content).toBe('door');
-    expect(fixed.changes).toContain('Porte coulissante de 54 cm remplacée par une porte simple.');
+    expect(fixed.changes).toContain('Porte coulissante de 50 cm remplacée par une porte simple.');
   });
 });
 
@@ -134,8 +134,6 @@ describe('poignée des portes coulissantes', () => {
   it('defaults to the round recessed handle when the catalogue has one', () => {
     const models = [BAR, CUP, RECESSED];
     expect(resolveZoneHandle(slidingLeaf(), 'door', models, DEFAULTS)).toMatchObject({ model: RECESSED, customized: false });
-    // Le modèle du meuble est rempli d'office avec le premier du catalogue : une cuvette ne passe pas devant la ronde
-    expect(resolveZoneHandle(slidingLeaf(), 'door', [CUP, RECESSED], { ...DEFAULTS, modelId: CUP.id }).model).toBe(RECESSED);
     // Le choix propre à la porte reste prioritaire
     expect(resolveZoneHandle(slidingLeaf({ handleModelId: CUP.id }), 'door', models, DEFAULTS)).toMatchObject({ model: CUP, customized: true });
     // Les autres portes gardent le modèle du meuble

@@ -5,7 +5,8 @@ import ZoneControls, { SelectedZoneDimensions, type ZoneControlSection } from '.
 import { Zone, ZoneContent } from './types';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { selectionSizeMm } from '@/lib/configurator/zoneSelection';
-import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM } from '@/lib/configurator/constraints';
+import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM, rootInteriorSize } from '@/lib/configurator/constraints';
+import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
 import { setDivisionCount, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
@@ -262,12 +263,20 @@ export default function ZoneEditor({
     [calculateZoneWidth, selectedZone.id]
   );
 
+  // Taille intérieure utile (planches déduites) de la zone sélectionnée : c'est elle, et non la taille nominale,
+  // qui sert à juger des limites physiques (façade, penderie, divisions possibles)
+  const selectedInteriorMm = useMemo(
+    () => getZoneInteriorSizeMm(rootZone, selectedZone.id, width, height, !!hasSocle),
+    [rootZone, selectedZone.id, width, height, hasSocle]
+  );
+
   // Largeur couverte par plusieurs compartiments voisins (porte commune)
   const multiSelectionWidthMm = useMemo(() => {
     if (selectedZoneIds.length < 2) return undefined;
-    const size = selectionSizeMm(rootZone, selectedZoneIds, width, height);
+    const interior = rootInteriorSize(width, height, !!hasSocle);
+    const size = selectionSizeMm(rootZone, selectedZoneIds, interior.width, interior.height);
     return size ? Math.round(size.width) : undefined;
-  }, [selectedZoneIds, rootZone, width, height]);
+  }, [selectedZoneIds, rootZone, width, height, hasSocle]);
 
   // Diviser une zone
   const splitZone = useCallback(
@@ -816,8 +825,8 @@ export default function ZoneEditor({
             onGroupZones={groupZones}
             onSetNicheOffset={setNicheOffset}
             onSetDrawerModel={setDrawerModel}
-            zoneHeightMm={selectedZoneHeightMm}
-            zoneWidthMm={selectedZoneWidthMm}
+            zoneHeightMm={selectedInteriorMm ? Math.round(selectedInteriorMm.height) : selectedZoneHeightMm}
+            zoneWidthMm={selectedInteriorMm ? Math.round(selectedInteriorMm.width) : selectedZoneWidthMm}
             depthMm={depth}
             selectionWidthMm={multiSelectionWidthMm}
             onSelectParent={parentZone ? () => onSelectedZoneIdsChange([parentZone.id]) : undefined}

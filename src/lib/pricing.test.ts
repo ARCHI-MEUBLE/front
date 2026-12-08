@@ -64,9 +64,9 @@ describe('parsePriceEstimate', () => {
 
 describe('installationLabel', () => {
   it('says whether the installation is in the furniture price', () => {
-    expect(plain(installationLabel(true, 90))).toBe('Comprise dans le prix (90 €)');
-    expect(installationLabel(true, null)).toBe('Comprise dans le prix');
-    expect(installationLabel(false, 90)).toBe('Non comprise : livraison seule');
+    expect(plain(installationLabel(true, 90))).toBe('Posé par un artisan, compris dans le prix (90 €)');
+    expect(installationLabel(true, null)).toBe('Posé par un artisan, compris dans le prix');
+    expect(installationLabel(false, 90)).toBe('En kit, à monter vous-même');
   });
 });
 

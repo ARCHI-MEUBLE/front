@@ -12,10 +12,6 @@ import { PLINTH_HEIGHTS_MM, parsePlinthHeight } from '@/lib/configurator/plinth'
 // prête à être réactivée, mais le panneau ne s'affiche plus tant que c'est à false.
 const DEFONCE_PLINTHE_ENABLED = false;
 
-// Pieds métal désactivés : la tuile n'est plus proposée, mais le rendu 3D, le récap et le texte de génération
-// restent en place pour les configurations déjà enregistrées. À true, la tuile redevient choisissable.
-const METAL_FEET_ENABLED = false;
-
 // Largeur (profondeur) de la défonce : jamais plus que 50 mm
 const DEFONCE_MAX_WIDTH_MM = 50;
 
@@ -56,10 +52,13 @@ const SOCLE_OPTIONS = [
       </svg>
     ),
   },
+  // Retiré du choix (réunion de décembre 2026) : il ne s'affiche plus que sur un meuble enregistré avec, pour
+  // qu'il voie ce qu'il a et puisse en changer. La 3D, le prix et le récapitulatif savent toujours le lire.
   {
     id: 'metal',
     label: 'Pieds métal',
     description: 'Métal noir',
+    retired: true,
     visual: (
       <svg viewBox="0 0 80 50" className="h-full w-full">
         <rect x="10" y="5" width="60" height="30" fill="currentColor" opacity="0.1" stroke="currentColor" strokeWidth="1.5" />
@@ -207,9 +206,7 @@ function PlinthHeightSlider({ value, onChange }: { value: number; onChange: (val
 }
 
 export default function SocleSelector({ value, onChange, height, onHeightChange, defonceHeight, defonceWidth, onDefonceHeightChange, onDefonceWidthChange }: SocleSelectorProps) {
-  // Une configuration déjà posée sur des pieds métal garde sa tuile (active), sinon rien ne dirait ce qui est appliqué
-  const options = SOCLE_OPTIONS.filter((option) => option.id !== 'metal' || METAL_FEET_ENABLED || value === 'metal');
-
+  const options = SOCLE_OPTIONS.filter((option) => !('retired' in option && option.retired) || option.id === value);
   return (
     <div className="space-y-2.5">
       <div className={`grid gap-2.5 ${options.length > 2 ? 'grid-cols-3' : 'grid-cols-2'}`}>

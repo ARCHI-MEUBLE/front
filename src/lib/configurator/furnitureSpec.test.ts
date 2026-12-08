@@ -84,7 +84,7 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('- Couleur principale : Chêne naturel (#D8C7A1)');
     expect(text).toContain('- Façades de tiroirs : Bleu nuit (#1F2A44)');
     expect(text).toContain('- Portes : couleur principale');
-    expect(text).toContain('- Panneaux extérieurs retirés : Panneau arrière');
+    expect(text).toContain('- Panneaux retirés par le client (à ne pas fabriquer) :\n  - Fond du compartiment 4');
     expect(text).toContain('- Pose et montage chez le client : compris');
     expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
   });
@@ -150,7 +150,9 @@ describe('buildFurnitureSpec', () => {
         [3, 'MDF + revetement (melamine)'],
       ]),
     });
-    expect(text).toContain('- Matière : Aggloméré');
+    // Le meuble mélange deux matières : la fiche les nomme toutes, pas seulement la principale
+    expect(text).toContain('- Matières (2 dans ce meuble) : Aggloméré (matière principale), MDF + revêtement (mélaminé)');
+    expect(text).not.toContain('- Matière : ');
     expect(text).toContain('- Façades de tiroirs : Bleu nuit (#1F2A44), en MDF + revêtement (mélaminé)');
     expect(text).toContain('couleur propre : Bleu nuit (#1F2A44), en MDF + revêtement (mélaminé)');
     // Même matière que le meuble : rien à préciser
@@ -180,8 +182,7 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain(
       '- Meuble entier : 1662 mm de large × 592 mm de haut (intérieur) ; 3 colonnes côte à côte, de gauche à droite ; proportions 33,3 % / 33,3 % / 33,3 %'
     );
-    // Trois colonnes à la racine = trois caissons : chaque cloison est double, 2 × 19 = 38 mm.
-    // (1662 - 2 × 38) / 3 = 529 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
+    // (1662 - 2 × 2 × 19) / 3 = 529 ; 592 / 2 = 296 (pas de planche entre deux tiroirs empilés)
     expect(text).toContain('  - Colonne 1 : 529 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
     expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 296 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
@@ -240,7 +241,7 @@ describe('buildFurnitureSpec : matières et planches entre tiroirs', () => {
 
   it('dit quelle matière va où quand le meuble en mélange plusieurs', () => {
     const text = buildFurnitureSpec({ configData: CONFIG, colorNames: COLORS, colorMaterials: MATERIALS });
-    expect(text).toContain('- Répartition des matières (2 matières dans ce meuble) :');
+    expect(text).toContain('- Répartition des matières :');
     expect(text).toContain('  - Aggloméré : structure et cloisons verticales, étagères, fond');
     expect(text).toContain('  - MDF + revêtement (mélaminé) : façades de tiroirs, compartiment 3 (porte gauche, couleur propre)');
   });
@@ -248,7 +249,26 @@ describe('buildFurnitureSpec : matières et planches entre tiroirs', () => {
   it('ne fait pas de répartition pour une seule matière, ni sans connaître la matière des teintes', () => {
     const single = buildFurnitureSpec({ configData: CONFIG, colorNames: COLORS, colorMaterials: new Map([[1, 'Agglomere'], [3, 'Agglomere']]) });
     expect(single).not.toContain('Répartition des matières');
+    expect(single).toContain('- Matière : Aggloméré');
     expect(spec()).not.toContain('Répartition des matières');
+  });
+
+  it('nomme la vraie matière quand toutes les pièces sont dans une autre que celle enregistrée', () => {
+    const text = buildFurnitureSpec({
+      configData: { ...CONFIG, styling: { ...CONFIG.styling, colorId: 3 } },
+      colorNames: COLORS,
+      colorMaterials: new Map([[3, 'MDF + revetement (melamine)']]),
+    });
+    expect(text).toContain('- Matière : MDF + revêtement (mélaminé)');
+  });
+
+  it('met la matière principale en tête même si une autre pièce vient d’abord', () => {
+    const text = buildFurnitureSpec({
+      configData: { ...CONFIG, componentColors: { ...CONFIG.componentColors, structure: { colorId: 3, hex: '#1F2A44' } } },
+      colorNames: COLORS,
+      colorMaterials: MATERIALS,
+    });
+    expect(text).toContain('- Matières (2 dans ce meuble) : Aggloméré (matière principale), MDF + revêtement (mélaminé)');
   });
 
   it('range les cloisons verticales avec la structure, les séparations horizontales avec les étagères', () => {
@@ -267,5 +287,56 @@ describe('buildFurnitureSpec : matières et planches entre tiroirs', () => {
     expect(text).toContain('planche de 19 mm gardée entre les tiroirs voisins (choix du client)');
     expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 287 mm de haut (intérieur)');
     expect(text).not.toContain('pas de planche entre les tiroirs voisins');
+  });
+});
+
+describe('buildFurnitureSpec : tout ce que le code de fabrication ne dit pas', () => {
+  it('dit combien de caissons composent le meuble', () => {
+    expect(spec()).toContain('- Construction : 3 caissons indépendants côte à côte (les colonnes du meuble entier), deux planches accolées (38 mm) entre deux caissons');
+    const single = spec({ ...CONFIG, advancedZones: { id: 'root', type: 'horizontal', children: [{ id: 'a', type: 'leaf' }, { id: 'b', type: 'leaf' }] } });
+    expect(single).toContain('- Construction : un seul caisson');
+  });
+
+  it('situe chaque panneau retiré dans le découpage', () => {
+    const text = spec({
+      ...CONFIG,
+      deletedPanelIds: ['panel-left-0', 'panel-back-c0-r1', 'separator-v-v1-0', 'separator-h-c0-h0-0', 'panel-back-c9-r0'],
+    });
+    expect(text).toContain(
+      [
+        '- Panneaux retirés par le client (à ne pas fabriquer) :',
+        '  - Côté gauche entier',
+        '  - Fond du compartiment 2',
+        '  - Cloison verticale entre les colonnes 2 et 3 du meuble entier',
+        '  - Séparation horizontale (étagère fixe) entre les niveaux 1 et 2 de la zone Colonne 1',
+        '  - Fond, morceau non retrouvé dans le découpage (panel-back-c9-r0)',
+      ].join('\n')
+    );
+  });
+
+  it('donne la référence de caisson de chaque tiroir, Merivox M par défaut', () => {
+    const [stack, ...others] = ROOT.children!;
+    const withModel = { ...stack, children: [{ ...stack.children![0], drawerModelId: 'K' }, stack.children![1]] };
+    const text = spec({ ...CONFIG, advancedZones: { ...ROOT, children: [withModel, ...others] } });
+    expect(text).toContain('- Merivox K (parois de 129 mm de haut, glissières de 300, 350, 400, 450, 500, 550, 600 mm) : compartiment 1');
+    expect(text).toContain('- Merivox M (parois de 91 mm de haut, glissières de 270, 300, 350, 400, 450, 500, 550, 600 mm) : compartiment 2');
+    expect(text).toContain('Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 296 mm de haut (intérieur) ; caisson de tiroir Merivox K');
+  });
+
+  it('donne le nombre et la largeur des vantaux d’une porte coulissante', () => {
+    const root: Zone = { id: 'root', type: 'vertical', children: [{ id: 'a', type: 'leaf', content: 'empty' }, { id: 'b', type: 'leaf', content: 'sliding_door' }] };
+    // (1700 - 2 × 19 - 2 × 19) / 2 = 812 ; 2 vantaux qui se chevauchent de 30 mm : (812 + 30) / 2 = 421
+    expect(spec({ ...CONFIG, advancedZones: root })).toContain('2 vantaux de 421 mm (19 mm d\'épaisseur, chevauchement 30 mm)');
+  });
+
+  it('décrit la porte du meuble entier, sauf si un compartiment a sa propre porte', () => {
+    const plain: Zone = { id: 'root', type: 'horizontal', children: [{ id: 'a', type: 'leaf' }, { id: 'b', type: 'leaf' }] };
+    expect(spec({ ...CONFIG, advancedZones: plain, features: { ...CONFIG.features, doorType: 'single', doorSide: 'right' } })).toContain(
+      '- Porte du meuble entier : porte simple sur toute la façade du meuble, ouverture à droite'
+    );
+    expect(spec({ ...CONFIG, advancedZones: plain, features: { ...CONFIG.features, doorType: 'double' } })).toContain(
+      '- Porte du meuble entier : double porte (deux vantaux) sur toute la façade du meuble'
+    );
+    expect(spec({ ...CONFIG, features: { ...CONFIG.features, doorType: 'double' } })).not.toContain('Porte du meuble entier');
   });
 });

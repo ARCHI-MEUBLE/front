@@ -110,11 +110,15 @@ export function shapeHasOrientation(shape: HandleShape | null | undefined): bool
 }
 
 // Poignées qui ne dépassent pas de la façade : les seules possibles sur une porte coulissante, dont les vantaux
-// passent l'un devant l'autre
+// passent l'un devant l'autre. La 3D les dessine dans l'épaisseur de la façade.
 const FLUSH_SHAPES: HandleShape[] = ['cup', 'recessed'];
 
-export function isFlushHandle(model: HandleModel | null | undefined): boolean {
-  return !!model && FLUSH_SHAPES.includes(model.shape);
+// HEXXA est un profilé encastré (affleurant), saisi en admin avec la forme « profile » comme les profilés qui
+// dépassent : son nom le reclasse avec les encastrées
+export const FLUSH_PROFILE_NAME = /hexxa/i;
+
+export function isFlushHandle(model: Pick<HandleModel, 'shape' | 'name'> | null | undefined): boolean {
+  return !!model && (FLUSH_SHAPES.includes(model.shape) || (model.shape === 'profile' && FLUSH_PROFILE_NAME.test(model.name)));
 }
 
 // Modèles proposés pour une façade : tous, sauf sur une porte coulissante (encastrés seulement)
@@ -127,17 +131,10 @@ export function hasSlidingDoor(zone: Zone): boolean {
   return isSlidingDoor(facadeOf(zone));
 }
 
-// Première poignée encastrée de l'admin (cuvette ou ronde), dernier recours d'une porte coulissante
+// Poignée de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée : la ronde
+// encastrée de base (demandée en réunion), sinon la première encastrée de l'admin (cuvette, HEXXA)
 export function firstFlushModel(models: HandleModel[]): HandleModel | null {
-  return models.find(isFlushHandle) ?? null;
-}
-
-// Poignée de base d'une porte coulissante sans choix propre : l'encastrée ronde (forme 'recessed'). Celle du meuble
-// si c'en est une, sinon la première de l'admin. Le modèle du meuble est rempli d'office avec le premier modèle du
-// catalogue (voir [id].tsx), il ne prouve donc pas un choix : une cuvette ne passe devant qu'à défaut de ronde.
-export function defaultSlidingModel(models: HandleModel[], furnitureModel: HandleModel | null): HandleModel | null {
-  if (furnitureModel?.shape === 'recessed') return furnitureModel;
-  return models.find((model) => model.shape === 'recessed') ?? (isFlushHandle(furnitureModel) ? furnitureModel : null) ?? firstFlushModel(models);
+  return models.find((model) => model.shape === 'recessed') ?? models.find(isFlushHandle) ?? null;
 }
 
 // Façade de la zone, comme la dessine la vue 3D (contenu d'une feuille, ou porte posée sur un groupe)
@@ -201,14 +198,15 @@ export function resolveZoneHandle(
     return { model: null, legacyType: null, orientation: furnitureOrientation, customized: true, hidden: true };
   }
 
-  // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon l'encastrée ronde de base
-  // (voir defaultSlidingModel ; aucune encastrée dans l'admin : pas de poignée, plutôt qu'une barre qui bloquerait
-  // le vantail)
+  // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon celui du meuble s'il l'est,
+  // sinon la ronde encastrée de base (voir firstFlushModel ; aucune encastrée : pas de poignée, plutôt qu'une barre
+  // qui bloquerait le vantail)
   if (hasSlidingDoor(zone)) {
     if (!customized && defaults.noHandles) {
       return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
     }
-    const model = isFlushHandle(ownModel) ? ownModel : defaultSlidingModel(models, defaultHandleModel(models, defaults));
+    const furnitureModel = defaultHandleModel(models, defaults);
+    const model = [ownModel, furnitureModel].find(isFlushHandle) ?? firstFlushModel(models);
     return {
       model,
       legacyType: null,
@@ -243,19 +241,21 @@ export function resolveZoneHandle(
 
 // Chiffre de poignée du texte de génération (« Pg1 », « T2 »…), lu par le générateur Python (qui ne dessine plus les
 // poignées) et par la relecture des anciens textes. Émis seulement quand la façade a son propre choix, comme avant.
-// 1 verticale, 2 horizontale, 3 bouton, 4 encastrée (ancien type).
+// 0 sans poignée (« Système sans poignée » posé sur cette seule façade), 1 verticale, 2 horizontale, 3 bouton,
+// 4 encastrée (ancien type). Le générateur garde le chiffre sans s'en servir : 0 ne change rien au plan.
 export function handlePromptCode(zone: Zone, kind: HandleFacadeKind, models: HandleModel[], defaults: HandleDefaults): string {
   const resolved = resolveZoneHandle(zone, kind, models, defaults);
-  // Pas de code pour « sans poignée » : aucun des quatre n'en représente l'absence, émettre une orientation
-  // par défaut tromperait la relecture (voir zoneHandleFromPromptCode)
-  if (!resolved.customized || resolved.hidden) return '';
+  if (!resolved.customized) return '';
+  // « Sans poignée » pour tout le meuble (config_data.handles) ne s'écrit pas : seule la façade qui l'a elle-même
+  if (resolved.hidden) return zone.handleHidden ? '0' : '';
   if (resolved.legacyType === 'knob' || resolved.model?.shape === 'knob') return '3';
   if (resolved.legacyType === 'recessed' || resolved.model?.shape === 'recessed') return '4';
   return resolved.orientation === 'vertical' ? '1' : '2';
 }
 
 // Relecture d'un chiffre de poignée : champs à poser sur la zone (sans modèle : celui du meuble s'applique)
-export function zoneHandleFromPromptCode(code: string): Pick<Zone, 'handleOrientation' | 'handleType'> {
+export function zoneHandleFromPromptCode(code: string): Pick<Zone, 'handleOrientation' | 'handleType' | 'handleHidden'> {
+  if (code === '0') return { handleHidden: true };
   if (code === '1') return { handleOrientation: 'vertical' };
   if (code === '2') return { handleOrientation: 'horizontal' };
   if (code === '3') return { handleType: 'knob' };
@@ -278,6 +278,15 @@ export function parseHandleDefaults(value: unknown): HandleDefaults {
     // enregistrées avant ce champ
     ...(raw.noHandles === true ? { noHandles: true } : {}),
   };
+}
+
+// Choisir un modèle ou un sens de pose pour tout le meuble remet ses poignées : sans ça, après « Retirer toutes les
+// poignées », le choix était enregistré mais le meuble restait sans poignée
+export function withFurnitureHandles(defaults: HandleDefaults): HandleDefaults {
+  if (!defaults.noHandles) return defaults;
+  const next = { ...defaults };
+  delete next.noHandles;
+  return next;
 }
 
 // Retire le choix propre aux zones visées (et l'ancien type) : elles suivent de nouveau le choix du meuble

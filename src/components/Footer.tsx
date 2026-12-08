@@ -11,6 +11,7 @@ const PRODUITS = [
 const SERVICES = [
   { label: "Échantillons", href: "/samples" },
   { label: "Réalisations", href: "/realisations" },
+  { label: "Conseils", href: "/conseils" },
   { label: "Avis clients", href: "/avis" },
   { label: "Contact", href: "/contact-request" },
 ];
