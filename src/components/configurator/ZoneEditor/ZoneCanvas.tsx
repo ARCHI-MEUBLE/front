@@ -1,12 +1,15 @@
 import { useState, useRef, useCallback, useEffect, SyntheticEvent, KeyboardEvent } from 'react';
-import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Pencil, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Layers, Pencil, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
 import { Zone, ZoneContent, ZONE_CONTENT_META } from './types';
+import { DoubleDoorIcon } from './DoubleDoorIcon';
 import { moveDivider } from '@/lib/configurator/zoneResize';
-import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M } from '@/lib/configurator/zoneBounds';
+import { getCarcassHeightMm, getZoneInteriorSizeMm, PLINTH_HEIGHT_M, WORKTOP_THICKNESS_M } from '@/lib/configurator/zoneBounds';
 import { planChain, type ChainSegment, type PlanFrame } from '@/lib/configurator/planDimensions';
 import type { DimensionKey } from '@/lib/configurator/constraints';
 import { layoutLeafText } from './leafLayout';
 import { CHAIN_GUTTER_PX, DIMENSION_GUTTER_PX, DimensionChain, DimensionLine, PlanValue, type ChainItem } from './PlanDimensions';
+import { PerimeterPlanks, PlankMark } from './PlankMarks';
+import { PLANK_THICKNESS_MM, removedPerimeterSides, separatorPlankCount } from '@/lib/configurator/planPlanks';
 import {
     activeAxis,
     dimensionForDivider,
@@ -32,7 +35,7 @@ export interface LeafDimsEdit {
     onWidth: (valueMm: number) => void;
 }
 
-// Cote d'une case « hauteur × largeur » ; highlight éclaire le nombre que l'utilisateur règle, edit rend chaque
+// Cote d'une case « largeur × hauteur » ; highlight éclaire le nombre que l'utilisateur règle, edit rend chaque
 // nombre modifiable au double-clic
 export function LeafDims({
     text,
@@ -78,9 +81,9 @@ export function LeafDims({
         >
             {parts ? (
                 <>
-                    {number('height', parts.height)}
-                    {parts.separator}
                     {number('width', parts.width)}
+                    {parts.separator}
+                    {number('height', parts.height)}
                     {parts.suffix}
                 </>
             ) : (
@@ -90,14 +93,18 @@ export function LeafDims({
     );
 }
 
-// Hauteur (mm) du socle quand il est actif
+// Hauteur (mm) d'origine du socle quand il est actif : celle des pieds métal, et du caisson bois tant qu'on n'en a pas choisi une autre
 const PLINTH_HEIGHT_MM = PLINTH_HEIGHT_M * 1000;
+// Épaisseur (mm) du plateau posé sur le caisson
+const WORKTOP_THICKNESS_MM = WORKTOP_THICKNESS_M * 1000;
 
-// Parties que le plan affiche sans les régler : la raison s'affiche au double-clic
-const LOCKED_REASONS: Record<NonNullable<ChainSegment['locked']>, string> = {
+// Parties que le plan affiche sans les régler : la raison s'affiche au double-clic. La hauteur du socle est celle choisie
+// à l'étape Base & bords (un caisson bois : 80, 100, 120 ou 150 mm ; les pieds métal font toujours 100 mm).
+const lockedReasons = (plinthHeightMm: number): Record<NonNullable<ChainSegment['locked']>, string> => ({
     rounded: "La largeur d'un arrondi se choisit à l'étape Base & bords.",
-    socle: `Le socle mesure toujours ${PLINTH_HEIGHT_MM} mm de haut.`,
-};
+    socle: `Le socle mesure ${plinthHeightMm} mm de haut. La hauteur d'un caisson bois se choisit à l'étape Base & bords.`,
+    worktop: `Le plateau fait toujours ${WORKTOP_THICKNESS_MM} mm d'épaisseur. Il s'ajoute ou se retire à l'étape Portes & tiroirs.`,
+});
 
 // Cotes saisies dans le plan. Absent : le plan se lit seulement (consultation, récapitulatif)
 export interface PlanDimensionEditing {
@@ -124,8 +131,8 @@ function getLeafVisual(content: ZoneContent | undefined): LeafVisual {
         case 'drawer': return DRAWER_VISUAL(Archive);
         case 'push_drawer': return DRAWER_VISUAL(BoxSelect);
         case 'door':
-        case 'door_right':
-        case 'door_double': return DOOR_VISUAL(DoorClosed);
+        case 'door_right': return DOOR_VISUAL(DoorClosed);
+        case 'door_double': return DOOR_VISUAL(DoubleDoorIcon);
         case 'sliding_door': return DOOR_VISUAL(ArrowLeftRight);
         case 'push_door':
         case 'push_door_right': return DOOR_VISUAL(Hand);
@@ -162,6 +169,8 @@ interface ZoneNodeProps {
     insideSelection?: boolean;
     // Cotes des cases modifiables au double-clic
     editing?: PlanDimensionEditing;
+    // Épaisseur des cloisons et des étagères : bande hachurée à l'échelle et pastille sur chacune
+    showThickness?: boolean;
 }
 
 function ZoneNode({
@@ -180,6 +189,7 @@ function ZoneNode({
                       panelPath = '',
                       insideSelection = false,
                       editing,
+                      showThickness = false,
                   }: ZoneNodeProps) {
     const isSelected = selectedZoneIds.includes(zone.id);
     const activeDimension = useActiveDimension();
@@ -290,7 +300,7 @@ function ZoneNode({
         const interior = leafInteriorSizes?.[zone.id];
         const widthMm = Math.round(interior?.width ?? realWidth);
         const heightMm = Math.round(interior?.height ?? realHeight);
-        const description = isOpenSpace ? `Espace ouvert, ${heightMm} × ${widthMm} mm` : `${meta.label}, ${heightMm} × ${widthMm} mm`;
+        const description = isOpenSpace ? `Espace ouvert, ${widthMm} × ${heightMm} mm` : `${meta.label}, ${widthMm} × ${heightMm} mm`;
 
         // Ce que la case peut afficher selon sa taille réelle à l'écran : le contenu reste toujours
         // reconnaissable (couleur et icône), même dans une case minuscule d'un très grand meuble
@@ -457,7 +467,18 @@ function ZoneNode({
                             panelPath={childPath}
                             insideSelection={insideSelection || isSelected}
                             editing={editing}
+                            showThickness={showThickness}
                         />
+
+                        {showThickness && showDivider && !dividerRemoved && pxPerMm && separatorPlankCount(zone, index) > 0 && (
+                            // Planche(s) à l'épaisseur réelle, entre cet enfant et le suivant : deux entre des caissons
+                            <PlankMark
+                                orientation={isHorizontal ? 'horizontal' : 'vertical'}
+                                count={separatorPlankCount(zone, index) === 2 ? 2 : 1}
+                                pxPerMm={pxPerMm}
+                                lengthPx={(isHorizontal ? realWidth : realHeight) * pxPerMm}
+                            />
+                        )}
 
                         {dividerRemoved && (
                             // Planche retirée dans la vue 3D : le plan la montre en pointillés au lieu d'un séparateur plein
@@ -526,6 +547,11 @@ interface ZoneCanvasProps {
     // Le meuble a des pieds/un socle : réduit la hauteur intérieure utile affichée dans chaque compartiment,
     // et ajoute une bande sous le plan représentant le socle
     hasSocle?: boolean;
+    // Hauteur (mm) du socle quand il y en a un : celle de la bande et de la hauteur intérieure (100 mm sans valeur)
+    plinthHeightMm?: number;
+    // Plateau de meuble posé sur le caisson : réduit la hauteur intérieure utile de chaque compartiment, et ajoute une
+    // bande au-dessus du caisson représentant le plateau
+    hasWorktop?: boolean;
     // Bords avant arrondis actifs : ajoute un repère schématique sur le bord gauche/droit du plan
     roundedLeft?: boolean;
     roundedLeftWidthMm?: number;
@@ -548,6 +574,8 @@ export default function ZoneCanvas({
                                        maxCanvasHeight = 400,
                                        deletedPanelIds,
                                        hasSocle = false,
+                                       plinthHeightMm = PLINTH_HEIGHT_MM,
+                                       hasWorktop = false,
                                        roundedLeft = false,
                                        roundedLeftWidthMm = 0,
                                        roundedRight = false,
@@ -557,6 +585,8 @@ export default function ZoneCanvas({
                                    }: ZoneCanvasProps) {
                                        const canvasContainerRef = useRef<HTMLDivElement>(null);
                                        const [availableWidth, setAvailableWidth] = useState<number | null>(null);
+    // Épaisseur des planches (côtés, dessus, dessous, cloisons, étagères) : visible par défaut, masquable
+    const [showThickness, setShowThickness] = useState(true);
     // Largeur ou hauteur du meuble en cours de réglage (étape Dimensions) : sa ligne de cote s'éclaire
     const furnitureAxis = activeAxis(useActiveDimension(), 'furniture');
     // Largeur déclarée d'origine (bords arrondis compris) : `width` reçu ici est déjà réduit des
@@ -568,7 +598,8 @@ export default function ZoneCanvas({
 
     // Chaînes de cotes entre la cote générale et le plan : colonnes en haut, niveaux sur le côté, avec les
     // arrondis et le socle. Seulement quand elles apportent plus qu'une seule mesure.
-    const frame: PlanFrame = { usableWidthMm: width, heightMm: height, hasSocle, roundedWidthMm: leftMm + rightMm };
+    const locked = lockedReasons(plinthHeightMm);
+    const frame: PlanFrame = { usableWidthMm: width, heightMm: height, hasSocle, plinthHeightMm, hasWorktop, roundedWidthMm: leftMm + rightMm };
     const widthChain = planChain(zone, 'width', frame, { leftMm, rightMm });
     const heightChain = planChain(zone, 'height', frame);
     const showWidthChain = widthChain.length >= 2;
@@ -598,12 +629,15 @@ export default function ZoneCanvas({
     canvasWidth = Math.max(1, canvasWidth);
     canvasHeight = Math.max(1, canvasHeight);
 
-    // Le caisson occupe la hauteur totale moins le socle (comme la scène 3D) ; le socle est redessiné
-    // en-dessous sous forme de bande, à la même échelle, pour que les deux se recollent à la hauteur totale
+    // Le caisson occupe la hauteur totale moins le socle et le plateau (comme la scène 3D) ; le socle est redessiné
+    // en-dessous et le plateau au-dessus sous forme de bandes, à la même échelle, pour que l'ensemble se recolle à la
+    // hauteur totale
     const mmToPx = canvasHeight / height;
-    const sideHeightMm = hasSocle ? Math.max(1, height - PLINTH_HEIGHT_MM) : height;
-    const socleCanvasHeight = hasSocle ? PLINTH_HEIGHT_MM * mmToPx : 0;
-    const carcassCanvasHeight = canvasHeight - socleCanvasHeight;
+    const sideHeightMm = Math.max(1, getCarcassHeightMm(height, hasSocle, hasWorktop, plinthHeightMm));
+    const socleCanvasHeight = hasSocle ? plinthHeightMm * mmToPx : 0;
+    const worktopMm = hasWorktop ? WORKTOP_THICKNESS_MM : 0;
+    const worktopCanvasHeight = worktopMm * mmToPx;
+    const carcassCanvasHeight = canvasHeight - socleCanvasHeight - worktopCanvasHeight;
 
     // Même principe sur la largeur : le caisson occupe la largeur utile, les bords arrondis actifs sont
     // redessinés en bandes de part et d'autre, à la même échelle, pour recoller à la largeur totale
@@ -631,7 +665,7 @@ export default function ZoneCanvas({
         if (z.type === 'leaf') {
             count++;
             leafNumbers[z.id] = count;
-            const interior = getZoneInteriorSizeMm(zone, z.id, width, height, hasSocle);
+            const interior = getZoneInteriorSizeMm(zone, z.id, width, height, hasSocle, hasWorktop, plinthHeightMm);
             if (interior) leafInteriorSizes[z.id] = interior;
         }
         if (z.children) {
@@ -650,7 +684,7 @@ export default function ZoneCanvas({
                 valueMm: segment.valueMm,
                 name: segment.name,
                 onCommit: editing && zoneId ? (valueMm: number) => editing.onResizeZone(zoneId, axis, valueMm) : undefined,
-                lockedReason: editing && segment.locked ? LOCKED_REASONS[segment.locked] : undefined,
+                lockedReason: editing && segment.locked ? locked[segment.locked] : undefined,
             };
         });
 
@@ -667,24 +701,25 @@ export default function ZoneCanvas({
             className="px-px"
         />
     );
-    const plinthMm = hasSocle ? PLINTH_HEIGHT_MM : 0;
+    const plinthMm = hasSocle ? plinthHeightMm : 0;
+    // Les bords arrondis montent jusqu'en haut du meuble : le plateau se pose entre eux, sur le caisson
     const roundedBand = (side: 'left' | 'right', widthMm: number, canvasWidthPx: number) => (
         <div
             className="flex flex-col items-center justify-center gap-0.5 overflow-hidden border border-black/15 bg-am-mist/50"
-            style={{ width: canvasWidthPx, height: carcassCanvasHeight }}
+            style={{ width: canvasWidthPx, height: carcassCanvasHeight + worktopCanvasHeight }}
             title={`Bord ${side === 'left' ? 'gauche' : 'droit'} arrondi : ${Math.round(widthMm)} mm`}
         >
             <span className="whitespace-nowrap font-semibold leading-tight text-black/65" style={{ fontSize: 18 }}>
                 Arrondis
             </span>
             <span className="whitespace-nowrap font-mono text-[10px] text-black/65">
+                {bandValue(widthMm, `Largeur de l'arrondi ${side === 'left' ? 'gauche' : 'droit'}`, undefined, locked.rounded)}
+                {' × '}
                 {bandValue(
-                    sideHeightMm,
-                    'Hauteur du caisson',
+                    sideHeightMm + worktopMm,
+                    hasWorktop ? 'Hauteur du caisson, plateau compris' : 'Hauteur du caisson',
                     editing ? (valueMm) => editing.onFurnitureDimensionChange('height', valueMm + plinthMm) : undefined
                 )}
-                {' × '}
-                {bandValue(widthMm, `Largeur de l'arrondi ${side === 'left' ? 'gauche' : 'droit'}`, undefined, LOCKED_REASONS.rounded)}
                 {' mm'}
             </span>
         </div>
@@ -695,19 +730,35 @@ export default function ZoneCanvas({
             {/* En-tête : la profondeur, seule mesure que le plan vu de face ne peut pas coter */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-lg font-semibold text-black">Plan du meuble</h3>
-                {depth !== undefined && (
-                    <span className="flex items-center gap-1 text-xs text-black/65">
-                        Profondeur
-                        <PlanValue
-                            valueMm={Math.round(depth)}
-                            name="Profondeur du meuble"
-                            onCommit={changeFurniture('depth')}
-                            className="px-1 py-px font-mono font-semibold text-black"
-                        >
-                            {Math.round(depth)} mm
-                        </PlanValue>
-                    </span>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        aria-pressed={showThickness}
+                        title={`${showThickness ? 'Masquer' : 'Afficher'} l'épaisseur des planches (${PLANK_THICKNESS_MM} mm)`}
+                        onClick={() => setShowThickness((value) => !value)}
+                        className={`flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors ${
+                            showThickness
+                                ? 'border-am-navy bg-am-navy text-white'
+                                : 'border-black/20 bg-white text-black/65 hover:border-am-navy/50 hover:text-black'
+                        }`}
+                    >
+                        <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                        Épaisseurs
+                    </button>
+                    {depth !== undefined && (
+                        <span className="flex items-center gap-1 text-xs text-black/65">
+                            Profondeur
+                            <PlanValue
+                                valueMm={Math.round(depth)}
+                                name="Profondeur du meuble"
+                                onCommit={changeFurniture('depth')}
+                                className="px-1 py-px font-mono font-semibold text-black"
+                            >
+                                {Math.round(depth)} mm
+                            </PlanValue>
+                        </span>
+                    )}
+                </div>
             </div>
 
             {/* Canvas GRAND - Conteneur qui s'adapte au canvas */}
@@ -752,8 +803,19 @@ export default function ZoneCanvas({
                         <div className="flex flex-col">
                             {/* Caisson, flanqué des bandes de bord arrondi actives : même principe que le socle,
                                 juste des rectangles à l'échelle, de part et d'autre plutôt qu'en dessous */}
-                            <div className="flex" style={{ height: carcassCanvasHeight }}>
+                            <div className="flex" style={{ height: carcassCanvasHeight + worktopCanvasHeight }}>
                                 {roundedLeft && roundedBand('left', roundedLeftWidthMm, roundedLeftCanvasWidth)}
+                                <div className="flex flex-col">
+                                {/* Plateau : bande pleine largeur du caisson, posée dessus, à l'échelle du plan */}
+                                {hasWorktop && (
+                                    <div
+                                        role="img"
+                                        aria-label={`Plateau de ${WORKTOP_THICKNESS_MM} mm`}
+                                        className="bg-am-navy/70"
+                                        style={{ width: carcassCanvasWidth, height: worktopCanvasHeight }}
+                                        title={`Plateau : ${WORKTOP_THICKNESS_MM} mm`}
+                                    />
+                                )}
                                 <div
                                     className="relative"
                                     style={{
@@ -774,7 +836,17 @@ export default function ZoneCanvas({
                                         pxPerMm={mmToPx}
                                         deletedPanelIds={deletedPanelIds}
                                         editing={editing}
+                                        showThickness={showThickness}
                                     />
+                                    {showThickness && (
+                                        <PerimeterPlanks
+                                            widthPx={carcassCanvasWidth}
+                                            heightPx={carcassCanvasHeight}
+                                            pxPerMm={mmToPx}
+                                            hiddenSides={removedPerimeterSides(deletedPanelIds)}
+                                        />
+                                    )}
+                                </div>
                                 </div>
                                 {roundedRight && roundedBand('right', roundedRightWidthMm, roundedRightCanvasWidth)}
                             </div>
@@ -784,15 +856,15 @@ export default function ZoneCanvas({
                                 <div
                                     className="flex items-center justify-center gap-2 overflow-hidden border border-black/15 bg-am-mist/50"
                                     style={{ width: canvasWidth, height: socleCanvasHeight }}
-                                    title={`Socle : ${Math.round(PLINTH_HEIGHT_MM)} mm`}
+                                    title={`Socle : ${Math.round(plinthHeightMm)} mm`}
                                 >
                                     <span className="whitespace-nowrap font-semibold leading-tight text-black/65" style={{ fontSize: 18 }}>
                                         Socle
                                     </span>
                                     <span className="whitespace-nowrap font-mono text-[10px] text-black/65">
-                                        {bandValue(PLINTH_HEIGHT_MM, 'Hauteur du socle', undefined, LOCKED_REASONS.socle)}
-                                        {' × '}
                                         {bandValue(declaredWidthMm, 'Largeur du meuble', changeFurniture('width'))}
+                                        {' × '}
+                                        {bandValue(plinthHeightMm, 'Hauteur du socle', undefined, locked.socle)}
                                         {' mm'}
                                     </span>
                                 </div>
@@ -806,6 +878,11 @@ export default function ZoneCanvas({
             <p className="mt-4 text-center text-base text-black/65">
                 {showNumbers ? "Les numéros correspondent à l'inventaire détaillé" : "Cliquez sur une zone pour la modifier"}
             </p>
+            {showThickness && (
+                <p className="mt-1 text-center text-sm text-black/65">
+                    {`Les bandes hachurées sont les planches : ${PLANK_THICKNESS_MM} mm d'épaisseur.`}
+                </p>
+            )}
             {editing && !showNumbers && (
                 <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-sm text-black/65">
                     <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

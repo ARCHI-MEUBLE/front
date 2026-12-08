@@ -92,6 +92,45 @@ export function listLeafZones(root: Zone): Zone[] {
   return (root.children ?? []).flatMap(listLeafZones);
 }
 
+// Deux tiroirs l'un sur l'autre n'ont pas besoin de planche entre eux : chacun coulisse sur ses glissières, fixées aux
+// montants. La planche reste quand le client la demande (`keepDividers` sur la division) ou quand l'un des deux niveaux
+// n'est pas un tiroir (elle sert alors d'étagère ou de plafond à l'autre). Même règle que FurnitureCostLines côté back.
+export function drawerPairs(zone: Zone): boolean[] {
+  const children = zone.children ?? [];
+  if (zone.type !== 'horizontal') return [];
+  return children.slice(1).map((child, index) => isDrawerContent(children[index].content) && isDrawerContent(child.content));
+}
+
+// Au moins deux tiroirs voisins : c'est là que l'option « garder les planches » a un sens
+export function canKeepDividers(zone: Zone): boolean {
+  return drawerPairs(zone).some(Boolean);
+}
+
+// Une planche sépare le niveau `index` du suivant (index 0 = limite entre les deux premiers niveaux)
+export function hasDividerBetween(zone: Zone, index: number): boolean {
+  return zone.keepDividers === true || !drawerPairs(zone)[index];
+}
+
+// Épaisseur (mm ou m, comme `thickness`) retirée entre deux colonnes d'une division verticale. Une division
+// verticale à la racine sépare des caissons : chacun a sa propre paroi, donc double planche (même règle que
+// separatorThickness dans ThreeCanvas). Entre deux colonnes d'un compartiment, c'est une seule cloison.
+export function verticalGapAt(zone: Zone, thickness: number): number {
+  return zone.id === 'root' && zone.type === 'vertical' ? thickness * 2 : thickness;
+}
+
+// Épaisseur (mm ou m, comme `thickness`) retirée à la limite `index` d'une division horizontale
+export function horizontalGapAt(zone: Zone, index: number, thickness: number): number {
+  return hasDividerBetween(zone, index) ? thickness : 0;
+}
+
+// Épaisseur totale retirée entre tous les niveaux d'une division horizontale
+export function totalHorizontalGap(zone: Zone, thickness: number): number {
+  const limits = Math.max(0, (zone.children?.length ?? 0) - 1);
+  let total = 0;
+  for (let index = 0; index < limits; index++) total += horizontalGapAt(zone, index, thickness);
+  return total;
+}
+
 // Part (en %) de chaque enfant d'une zone divisée
 export function getChildRatios(zone: Zone): number[] {
   const children = zone.children ?? [];

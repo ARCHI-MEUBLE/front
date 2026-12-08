@@ -8,16 +8,12 @@ import { Header } from '@/components/Header';
 import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import { formatPrice } from '@/lib/format';
 import { Footer } from '@/components/Footer';
-import { MapPin, CreditCard, Package, Truck, Shield, Check, ChevronLeft } from 'lucide-react';
+import { MapPin, CreditCard, Package, Truck, Shield, Check } from 'lucide-react';
 import { fetchCartShipping, shippingLines, type CartShipping, type ShippingLine } from '@/lib/shippingApi';
 import { cartTotals, isTrueFlag, orderPayment, sumItems, toAmount, type OrderPayment } from '@/lib/orderTotals';
 import FacadeDetailsModal from '@/components/facades/FacadeDetailsModal';
-
-// Import dynamique pour éviter les problèmes SSR avec Stripe
-const StripeCheckoutWrapper = dynamic(
-  () => import('@/components/checkout/StripeCheckoutWrapper'),
-  { ssr: false }
-);
+import { facadeColorLabel } from '@/components/facades/facadeColors';
+import StripeCheckoutButton from '@/components/checkout/StripeCheckoutButton';
 
 const FacadeCartPreview = dynamic(
   () => import('@/components/facades/FacadeCartPreview'),
@@ -95,8 +91,10 @@ interface FacadeCartItem {
     height: number;
     depth: number;
     material: {
-      id: number;
+      id: number | null;
+      sample_color_id?: number | null;
       name: string;
+      material?: string;
       color_hex: string;
       texture_url?: string | null;
     } | string;
@@ -445,7 +443,7 @@ export default function CheckoutStripe() {
           })
         });
 
-        router.push(`/order-confirmation?order_id=${result.order.id}`);
+        router.push(`/order-confirmation/${result.order.id}`);
       } else if (result.order.needs_validation) {
         // Commande avec configurations 3D → nécessite validation admin avant paiement
         router.push(`/order-confirmation/${result.order.id}`);
@@ -526,12 +524,6 @@ export default function CheckoutStripe() {
   const itemsTotal = orderAmounts ? orderAmounts.items : totals.items;
   const grandTotal = orderAmounts ? orderAmounts.total : totals.total;
   const shippingKnown = orderAmounts !== null || shipping !== null;
-
-  // Stripe Public Key Check
-  const stripeKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-  if (!stripeKey && process.env.NODE_ENV === 'development') {
-    console.warn('Stripe Public Key is missing (NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY)');
-  }
 
   return (
     <>
@@ -797,22 +789,17 @@ export default function CheckoutStripe() {
                           )}
                         </div>
                       )}
-                      <StripeCheckoutWrapper
+                      <StripeCheckoutButton
                         orderId={orderId}
                         paymentType={paymentType}
-                        onAmount={setDueAmount}
-                        onError={(error) => setError(error)}
+                        amount={dueAmount}
+                        cancelled={router.query.annule !== undefined}
                       />
                     </div>
                   )}
 
-                  <button
-                    onClick={() => setStep('shipping')}
-                    className="inline-flex items-center gap-2 text-sm text-black/65 transition-colors hover:text-black"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    Retour aux informations de livraison
-                  </button>
+                  {/* Pas de retour au formulaire de livraison : la commande est créée et le panier vidé, le
+                      formulaire en recréerait une depuis un panier vide. L'annulation chez Stripe ramène ici. */}
                 </div>
               )}
             </div>
@@ -933,7 +920,7 @@ export default function CheckoutStripe() {
                       </p>
                       {facadeCart.items.map((item) => {
                         const materialObj = typeof item.config.material === 'object' ? item.config.material : null;
-                        const materialName = displayColorName(materialObj?.name || item.config.materialName || (typeof item.config.material === 'string' ? item.config.material : '')) || 'Matériau';
+                        const materialName = (materialObj?.name ? facadeColorLabel(materialObj) : displayColorName(item.config.materialName || (typeof item.config.material === 'string' ? item.config.material : ''))) || 'Matériau';
                         return (
                           <button
                             key={item.id}

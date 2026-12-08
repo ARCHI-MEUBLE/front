@@ -7,14 +7,19 @@ interface HandleModelPreviewProps {
   model: PreviewModel;
   orientation?: HandleOrientation;
   className?: string;
+  // Vignette en 3:2 (celle du configurateur) : les poignées sont bien plus larges que hautes, un carré les noie dans le
+  // vide. Le fond est alors le sable des dessins plutôt que du blanc ; la boîte qui l'accueille fixe le format.
+  wide?: boolean;
 }
 
 const HEX = /^#[0-9A-Fa-f]{6}$/;
+// Fond des vignettes larges, photo comme dessin : la teinte du panneau sous les poignées dessinées
+const WIDE_BACKGROUND = '#EDE7DA';
 
 // Vignette d'un modèle de poignée : sa photo (celle du fabricant, ou envoyée dans l'admin), entière sur fond blanc ;
 // sinon, ou si la photo ne se charge pas, un dessin de la forme dans sa finition, posée sur une façade claire. Le dessin
 // suit l'orientation choisie (un bouton n'en a pas).
-export function HandleModelPreview({ model, orientation = 'horizontal', className = '' }: HandleModelPreviewProps) {
+export function HandleModelPreview({ model, orientation = 'horizontal', className = '', wide = false }: HandleModelPreviewProps) {
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   if (model.image_url && brokenUrl !== model.image_url) {
     const url = model.image_url;
@@ -23,7 +28,8 @@ export function HandleModelPreview({ model, orientation = 'horizontal', classNam
       <img
         src={url}
         alt={model.name}
-        className={`h-full w-full bg-white object-contain ${className}`}
+        className={`h-full w-full object-contain ${wide ? '' : 'bg-white'} ${className}`}
+        style={wide ? { backgroundColor: WIDE_BACKGROUND } : undefined}
         loading="lazy"
         referrerPolicy="no-referrer"
         onError={() => setBrokenUrl(url)}
@@ -77,10 +83,17 @@ export function HandleModelPreview({ model, orientation = 'horizontal', classNam
     );
   }
 
+  // Large : 150 × 100, la forme reste centrée (x = 50) et le fond couvre toute la vignette
   return (
-    <svg viewBox="0 0 100 100" className={`h-full w-full ${className}`} role="img" aria-label={model.name}>
-      <rect x="0" y="0" width="100" height="100" fill="#F4F0E8" />
-      <rect x="8" y="8" width="84" height="84" fill="#EAE3D6" stroke="black" strokeOpacity="0.08" />
+    <svg viewBox={wide ? '-25 0 150 100' : '0 0 100 100'} className={`h-full w-full ${className}`} role="img" aria-label={model.name}>
+      {wide ? (
+        <rect x="-25" y="0" width="150" height="100" fill={WIDE_BACKGROUND} />
+      ) : (
+        <>
+          <rect x="0" y="0" width="100" height="100" fill="#F4F0E8" />
+          <rect x="8" y="8" width="84" height="84" fill="#EAE3D6" stroke="black" strokeOpacity="0.08" />
+        </>
+      )}
       {shape}
     </svg>
   );

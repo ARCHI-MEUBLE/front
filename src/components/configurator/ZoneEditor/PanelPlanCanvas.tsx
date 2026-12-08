@@ -1,5 +1,6 @@
 import { useMemo, useCallback } from 'react';
 import { Zone, PANEL_META, PanelType } from './types';
+import { hasDividerBetween } from '@/lib/configurator/zoneStats';
 
 interface PanelPlanCanvasProps {
     zone: Zone;
@@ -212,9 +213,9 @@ export default function PanelPlanCanvas({
                 
                 const rowHeight = height * ratio;
                 
-                // Ajouter séparateur horizontal après chaque ligne sauf la dernière
+                // Ajouter séparateur horizontal après chaque ligne sauf la dernière (aucun entre deux tiroirs voisins)
                 // Path: h${i} pour correspondre à ThreeCanvas
-                if (i < z.children!.length - 1) {
+                if (i < z.children!.length - 1 && hasDividerBetween(z, i)) {
                     separators.push({
                         x: x,
                         y: currentY + rowHeight,

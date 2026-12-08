@@ -1,5 +1,6 @@
 import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
-import { getChildRatios, isDoorContent, isDrawerContent } from './zoneStats';
+import { getChildRatios, isDoorContent, isDrawerContent, totalHorizontalGap, verticalGapAt } from './zoneStats';
+import { PLINTH_HEIGHT_M } from './zoneBounds';
 import { SLIDING_DOOR, SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 
 /**
@@ -57,26 +58,51 @@ export const minPartSize = (direction: 'horizontal' | 'vertical') =>
   direction === 'horizontal' ? MIN_COMPARTMENT_HEIGHT_MM : MIN_COMPARTMENT_WIDTH_MM;
 
 // Nombre de parties possible sur `sizeMm`, en comptant l'épaisseur des séparations
-export function maxPartsFor(sizeMm: number, minPartMm: number): number {
-  return Math.max(1, Math.floor((sizeMm + PANEL_THICKNESS_MM) / (minPartMm + PANEL_THICKNESS_MM)));
+// `gapMm` : épaisseur d'une séparation (double planche entre deux caissons)
+export function maxPartsFor(sizeMm: number, minPartMm: number, gapMm = PANEL_THICKNESS_MM): number {
+  return Math.max(1, Math.floor((sizeMm + gapMm) / (minPartMm + gapMm)));
 }
 
 // Taille utile de chaque partie quand `sizeMm` est partagé en `parts` parts égales
-export function partSize(sizeMm: number, parts: number): number {
-  return (sizeMm - (parts - 1) * PANEL_THICKNESS_MM) / parts;
+export function partSize(sizeMm: number, parts: number, gapMm = PANEL_THICKNESS_MM): number {
+  return (sizeMm - (parts - 1) * gapMm) / parts;
+}
+
+// Toutes les limites physiques se jugent sur la taille intérieure utile (planches déduites), jamais sur la taille
+// nominale : c'est la place réellement disponible pour la façade, le tiroir ou la penderie.
+
+// Taille intérieure du meuble entier : largeur utile et hauteur totale (socle compris), moins les planches extérieures
+export function rootInteriorSize(usableWidthMm: number, heightMm: number, hasSocle = false): { width: number; height: number } {
+  const sideHeight = hasSocle ? heightMm - PLINTH_HEIGHT_M * 1000 : heightMm;
+  return { width: usableWidthMm - 2 * PANEL_THICKNESS_MM, height: sideHeight - 2 * PANEL_THICKNESS_MM };
+}
+
+// Taille intérieure de chaque enfant d'une zone divisée, séparateurs déduits (même calcul que la scène 3D)
+export function childInteriorSizes(zone: Zone, width: number, height: number): { width: number; height: number }[] {
+  const children = zone.children ?? [];
+  const ratios = getChildRatios(zone);
+  const vertical = zone.type === 'vertical';
+  const available = vertical
+    ? width - (children.length - 1) * verticalGapAt(zone, PANEL_THICKNESS_MM)
+    : height - totalHorizontalGap(zone, PANEL_THICKNESS_MM);
+  return children.map((_, i) => {
+    const part = (available * ratios[i]) / 100;
+    return vertical ? { width: part, height } : { width, height: part };
+  });
 }
 
 // Combien de colonnes (vertical) ou de casiers (horizontal) une zone peut recevoir, et pourquoi pas plus
 export function splitAvailability(
   direction: 'horizontal' | 'vertical',
   zoneWidthMm: number,
-  zoneHeightMm: number
+  zoneHeightMm: number,
+  gapMm = PANEL_THICKNESS_MM
 ): { maxParts: number; reason: string } {
   if (direction === 'horizontal' && zoneWidthMm > MAX_SHELF_SPAN_MM + 0.5) {
     return { maxParts: 1, reason: `Étagères de plus de ${length(MAX_SHELF_SPAN_MM)} : divisez d'abord en colonnes.` };
   }
   const min = minPartSize(direction);
-  const maxParts = maxPartsFor(direction === 'horizontal' ? zoneHeightMm : zoneWidthMm, min);
+  const maxParts = maxPartsFor(direction === 'horizontal' ? zoneHeightMm : zoneWidthMm, min, gapMm);
   const unit = direction === 'horizontal' ? `un casier d'au moins ${cm(min)} de haut` : `une colonne d'au moins ${cm(min)} de large`;
   return { maxParts, reason: maxParts < 2 ? `Trop petit pour ${unit}.` : `Au plus ${maxParts} : ${unit}.` };
 }
@@ -151,6 +177,8 @@ export function findConstraintIssues(
     // cas échéant) : `width` reste la taille déclarée du meuble, utilisée pour les limites de
     // fabrication globales (largeur mini/maxi), distinctes de l'espace intérieur dispo.
     usableWidth?: number;
+    // Le socle réduit la hauteur du caisson
+    hasSocle?: boolean;
   }
 ): ConstraintIssue[] {
   const issues: ConstraintIssue[] = [];
@@ -192,13 +220,11 @@ export function findConstraintIssues(
     }
     checkFacade(zone, zone.doorContent, w);
 
-    const ratios = getChildRatios(zone);
-    zone.children.forEach((child, i) => {
-      const share = ratios[i] / 100;
-      visit(child, zone, zone.type === 'vertical' ? w * share : w, zone.type === 'horizontal' ? h * share : h);
-    });
+    const sizes = childInteriorSizes(zone, w, h);
+    zone.children.forEach((child, i) => visit(child, zone, sizes[i].width, sizes[i].height));
   };
 
-  visit(root, null, dims.usableWidth ?? dims.width, dims.height);
+  const interior = rootInteriorSize(dims.usableWidth ?? dims.width, dims.height, dims.hasSocle);
+  visit(root, null, interior.width, interior.height);
   return issues;
 }

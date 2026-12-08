@@ -64,10 +64,10 @@ export function dimensionFieldHandlers(dimension: ActiveDimension) {
   };
 }
 
-// Cote « hauteur × largeur » découpée pour éclairer l'un des deux nombres. Les formats viennent de layoutLeafText :
+// Cote « largeur × hauteur » découpée pour éclairer l'un des deux nombres. Les formats viennent de layoutLeafText :
 // « 313 × 513 mm » ou, dans une petite case, « 313×513 ».
 export function splitDimsText(text: string): { height: string; separator: string; width: string; suffix: string } | null {
   const match = /^(\d+)(\s?×\s?)(\d+)(\s*mm)?$/.exec(text);
   if (!match) return null;
-  return { height: match[1], separator: match[2], width: match[3], suffix: match[4] ?? '' };
+  return { width: match[1], separator: match[2], height: match[3], suffix: match[4] ?? '' };
 }

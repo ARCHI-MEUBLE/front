@@ -3,6 +3,7 @@ import { X } from 'lucide-react';
 import { displayColorName } from '@/lib/displayNames';
 import { formatPrice } from '@/lib/format';
 import { NO_HINGE, useFacadeSettings } from '@/components/facades/facadePricing';
+import { facadeColorLabel } from '@/components/facades/facadeColors';
 
 const FacadeCartPreview = dynamic(() => import('@/components/facades/FacadeCartPreview'), {
   ssr: false,
@@ -25,7 +26,7 @@ export interface FacadeDetailsItem {
     width: number;
     height: number;
     depth?: number;
-    material?: { name?: string; color_hex?: string; texture_url?: string | null } | string;
+    material?: { name?: string; material?: string; color_hex?: string; texture_url?: string | null } | string;
     // Anciennes façades : matière et charnières à plat
     materialName?: string;
     hingeType?: string;
@@ -110,7 +111,8 @@ export default function FacadeDetailsModal({ facade, onClose }: { facade: Facade
   const { config } = facade;
   const materialObj = typeof config.material === 'object' ? config.material : null;
   const materialName =
-    displayColorName(materialObj?.name || config.materialName || (typeof config.material === 'string' ? config.material : '')) || 'Matériau';
+    (materialObj?.name ? facadeColorLabel(materialObj) : displayColorName(config.materialName || (typeof config.material === 'string' ? config.material : ''))) ||
+    'Matériau';
   const hingeType = config.hinges?.type || config.hingeType || NO_HINGE;
   const hingeCount = config.hinges?.count || config.hingeCount || 0;
   const hingeSide = config.hinges?.direction || config.hingeSide || '';

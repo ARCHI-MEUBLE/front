@@ -7,8 +7,10 @@ export type GridTabKey =
   | 'workshop'
   | 'materials'
   | 'fronts'
+  | 'drawer_models'
   | 'options'
   | 'bases'
+  | 'worktop'
   | 'shipping'
   | 'payment'
   | 'range'
@@ -35,14 +37,21 @@ export const GRID_TABS: GridTab[] = [
     label: 'Matières',
     categories: ['materials'],
     intro:
-      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut.',
+      'Chaque partie du meuble est comptée au prix au m² de SA matière : structure, fond, étagères et montants, portes, tiroirs, façade d’une case. Une matière sans prix propre est comptée au prix par défaut. Les façades sur mesure vendues seules reprennent ces prix, avec la majoration façade.',
   },
   {
     key: 'fronts',
     label: 'Portes & tiroirs',
     categories: ['fronts'],
     intro:
-      'Chaque porte ou tiroir coûte un forfait (charnières ou coulisses, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Une double porte compte deux forfaits. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m². Une porte coulissante compte un forfait et une cuvette par vantail (2 jusqu’à 1,60 m d’ouverture, 3 au-delà), plus le rail et sa défonce au mètre, en haut et en bas.',
+      'Chaque porte coûte un forfait (charnières, pose) plus sa façade : surface × prix au m² de sa matière × majoration façade (chants, finition). Une double porte compte deux forfaits. Un tiroir coûte le prix de sa référence Merivox (onglet « Tiroirs (références) ») plus sa façade, calculée de la même façon. Le mécanisme push remplace la poignée. Une porte vitrée ajoute son supplément au m².',
+  },
+  {
+    key: 'drawer_models',
+    label: 'Tiroirs (références)',
+    categories: ['drawers'],
+    intro:
+      'Prix du caisson (coulisses) de chaque tiroir, par référence Merivox posée (N, M, K, E Tube, E Boxcap, E Boxcover) et par profondeur de glissière : le configurateur retient la plus grande profondeur de la référence qui tient dans le meuble. Ce prix remplace l’ancien forfait unique (onglet Portes & tiroirs) pour tous les tiroirs.',
   },
   {
     key: 'options',
@@ -56,7 +65,14 @@ export const GRID_TABS: GridTab[] = [
     label: 'Socles',
     categories: ['bases'],
     intro:
-      'Pieds métal : une paire de pieds par écart maximal de largeur, avec un nombre minimal de paires. Socle bois : au mètre de largeur du meuble.',
+      'Pieds métal : une paire de pieds par écart maximal de largeur, avec un nombre minimal de paires. Socle bois : au mètre de largeur du meuble, pour un caisson de 100 mm de haut ; le prix suit la hauteur choisie par le client (80, 100, 120 ou 150 mm).',
+  },
+  {
+    key: 'worktop',
+    label: 'Plateau',
+    categories: ['worktop'],
+    intro:
+      'Le client peut poser un plateau sur le dessus du meuble (étape Portes & tiroirs du configurateur), comme un plan de travail. La planche est comptée comme les autres panneaux : largeur × profondeur au prix au m² de sa matière. Le supplément s’y ajoute une fois par meuble. Le plateau prend la couleur de base choisie ici, que le client peut changer dans « Personnaliser une partie ».',
   },
   {
     key: 'shipping',
@@ -107,6 +123,7 @@ export const PARAM_HELP: Record<string, string> = {
   'options.flush_mounting.supplement': 'Ajouté une fois par meuble monté en encastré (0 = sans supplément).',
   'bases.metal.foot_spacing_mm': 'Exemple : 1 000 mm pose une paire de pieds de plus par mètre de largeur.',
   'bases.metal.min_pairs': 'Nombre de paires de pieds facturées au minimum, même pour un petit meuble.',
+  'worktop.fixed.supplement': 'Ajouté une fois par meuble qui a un plateau (0 = sans supplément), en plus de la planche.',
   'shipping.furniture.price_per_m2': 'Exemple : un meuble de 1,70 m × 0,60 m fait 1,02 m² de façade.',
   'shipping.furniture.minimum': 'Montant minimal de livraison par meuble (0 = pas de minimum).',
   'shipping.parcel.flat': 'Par commande contenant façades, articles du catalogue ou échantillons (0 = offert).',

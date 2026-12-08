@@ -30,9 +30,10 @@ type PartColor = { colorId: number | null; hex?: string | null; imageUrl?: strin
 // est ainsi celui que le backend recalcule en enregistrant
 export interface PricedConfiguration {
   dimensions: { width: number; height: number; depth: number };
-  styling: { materialKey: string; finish: string; socle: string; colorId?: number | null };
-  // installation : pose et montage chez le client, ajoutés au prix du meuble
-  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean };
+  // socleHeight : hauteur (mm) du caisson bois, 80 à 150 ; le prix du socle bois suit sa hauteur
+  styling: { materialKey: string; finish: string; socle: string; socleHeight?: number; colorId?: number | null };
+  // installation : pose et montage chez le client, ajoutés au prix du meuble ; worktop : plateau posé sur le dessus
+  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean; worktop?: boolean };
   advancedZones: Zone;
   // Poignée du meuble : prix des façades qui n'ont pas leur propre modèle
   handles: HandleDefaults;
@@ -66,8 +67,10 @@ export function parsePriceEstimate(data: any): PriceEstimate {
 
 // Ligne « Pose et montage » des récapitulatifs
 export function installationLabel(chosen: boolean, amount: number | null): string {
-  if (!chosen) return 'Non comprise : livraison seule';
-  return amount !== null && amount > 0 ? `Comprise dans le prix (${formatPrice(amount)})` : 'Comprise dans le prix';
+  if (!chosen) return 'En kit, à monter vous-même';
+  return amount !== null && amount > 0
+    ? `Posé par un artisan, compris dans le prix (${formatPrice(amount)})`
+    : 'Posé par un artisan, compris dans le prix';
 }
 
 export async function fetchPriceEstimate(config: PricedConfiguration, signal?: AbortSignal): Promise<PriceEstimate> {

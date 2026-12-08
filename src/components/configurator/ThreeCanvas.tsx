@@ -1,7 +1,8 @@
 import React, { Suspense, useMemo, useRef, useState, useEffect, useImperativeHandle, forwardRef, useCallback } from 'react';
 import { Canvas, useThree, RootState, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, ContactShadows, Environment, Float, useTexture } from '@react-three/drei';
+import { OrbitControls, ContactShadows, Float, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
+import { SceneEnvironment } from '@/components/three/SceneEnvironment';
 
 import { Zone, PanelId, panelIdToString } from './ZoneEditor/types';
 import { ComponentColors } from './MaterialSelector';
@@ -9,10 +10,11 @@ import type { ThreeCanvasHandle } from './types';
 import { getSafeColor, getHingeYPositions } from './scene/utils';
 import { TexturedMaterial } from './scene/TexturedMaterial';
 import { PanelSegmentHitbox, StructuralPanel, DoorHinge } from './scene/StructuralElements';
-import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor } from './scene/AnimatedDoors';
+import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor, DOOR_BACK_Z, DOOR_FACE_Z } from './scene/AnimatedDoors';
+import { topFacadeExtraHeightM, topRowFacadeFrontM, worktopOverhangM, type WorktopJoint } from '@/lib/configurator/worktop';
 import { SlidingDoor } from './scene/SlidingDoors';
 import { SLIDING_DOOR } from '@/lib/configurator/slidingDoor';
-import { AnimatedPushDrawer, AnimatedDrawer } from './scene/AnimatedDrawers';
+import { AnimatedPushDrawer, AnimatedDrawer, DRAWER_FACE_Z } from './scene/AnimatedDrawers';
 import { BackPanelWithOpenings } from './scene/BackPanel';
 import { NicheLining } from './scene/Niche';
 import { JapaneseMinimalist, ScandinavianLandscape, BauhausGeometric, WallClock } from './scene/wall-art';
@@ -22,12 +24,14 @@ import { Books, Plant, Vase, Lamp, CompartmentLight, CableHole, ShelfDecoration 
 import { ScreenshotCapture } from './scene/ScreenshotCapture';
 import { ZoneHighlights } from './scene/ZoneHighlights';
 import { ZoneHoverTag } from './scene/ZoneHoverTag';
+import { SelectionButtons } from './scene/SelectionButtons';
 import { CameraRig, type CameraApi } from './scene/CameraRig';
 import { CameraToolbar } from './scene/CameraToolbar';
 import { createDoubleClickDetector, isRealClick } from './scene/pointer';
 import { DividerHandles, type DividerChange } from './scene/DividerHandles';
 import { getFurnitureBox, getFurnitureLayout, getZoneBox, unionBoxes, type Box, type Vec3 } from '@/lib/configurator/zoneBounds';
-import { getZoneFacade } from '@/lib/configurator/zoneStats';
+import { plinthHeightMm } from '@/lib/configurator/plinth';
+import { getZoneFacade, horizontalGapAt, isDrawerContent, totalHorizontalGap } from '@/lib/configurator/zoneStats';
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import { RoundedCorner } from './scene/RoundedCorner';
@@ -40,6 +44,7 @@ import {
     type HandleModel,
     type ResolvedHandle,
 } from '@/lib/configurator/handles';
+import { resolveZoneDrawerModel, resolveDrawerDepthMm } from '@/lib/configurator/drawerModels';
 
 export type { ThreeCanvasHandle };
 
@@ -49,6 +54,10 @@ const NO_HANDLE_MODELS: HandleModel[] = [];
 // Derrière une porte coulissante, l'avant du meuble est pris par ses vantaux et son rail : ce qui est dedans recule
 const SLIDING_DOOR_RECESS = SLIDING_DOOR.depthMm / 1000;
 const slidingRecessOf = (door: string | null | undefined) => (door === 'sliding_door' ? SLIDING_DOOR_RECESS : 0);
+
+// Face avant d'une façade de tiroir en applique, devant le caisson : la façade (épaisse de 0,02) est centrée 0,009 devant
+// lui, 4 mm derrière celle d'une porte (DOOR_FACE_Z)
+const DRAWER_FRONT_M = 0.009 + DRAWER_FACE_Z;
 
 // Façades d'une feuille dessinées comme une porte
 const LEAF_DOORS = ['door', 'door_right', 'door_double', 'sliding_door', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right'];
@@ -62,12 +71,22 @@ interface ThreeViewerProps {
     imageUrl?: string | null;
     hasSocle: boolean;
     socle?: string;
+    // Hauteur (mm) du caisson bois, 80 à 150 (voir lib/configurator/plinth.ts) ; absente : 100 mm, comme les pieds métal
+    socleHeightMm?: number;
+    // Plateau de meuble (plan de travail) posé sur le caisson, compris dans la hauteur totale (voir char=="W" côté back)
+    hasWorktop?: boolean;
+    // Jonction du plateau avec les portes, en applique seulement (voir lib/configurator/worktop.ts)
+    worktopJoint?: WorktopJoint;
     rootZone: Zone | null;
     selectedZoneIds?: string[];
     // false : la zone sélectionnée n'est soulignée que par un contour, sans voile orangé (choix des couleurs)
     selectionTint?: boolean;
-    // Compartiments voisins de la sélection que l'on peut lui ajouter d'un clic (étape Portes)
+    // Compartiments voisins de la sélection que l'on peut lui ajouter via leur bouton « + » (étape Portes)
     neighborZoneIds?: string[];
+    onAddNeighbor?: (id: string) => void;
+    // Compartiments de la sélection que l'on peut en retirer via leur bouton « − » (étape Portes)
+    removableZoneIds?: string[];
+    onRemoveFromSelection?: (id: string) => void;
     onSelectZone?: (id: string | null) => void;
     selectedPanelIds?: Set<string>;
     onSelectPanel?: (panelId: string | null) => void;
@@ -112,7 +131,7 @@ interface DividerEvents {
 
 // Exporté pour la réalité augmentée : components/ar/FurnitureSnapshot.tsx le rend hors écran, portes fermées
 export function Furniture({
-                       width, height, depth, color, imageUrl, hasSocle, socle, rootZone, isBuffet,
+                       width, height, depth, color, imageUrl, hasSocle, socle, socleHeightMm, hasWorktop = false, worktopJoint = 'overhang', rootZone, isBuffet,
                        doorsOpen, showDecorations, hideFacades = false, onToggleDoors, componentColors,
                        doorType = 'none',
                        doorSide = 'left',
@@ -127,6 +146,9 @@ export function Furniture({
                        selectedZoneIds = [],
                        selectionTint = true,
                        neighborZoneIds = [],
+                       onAddNeighbor,
+                       removableZoneIds = [],
+                       onRemoveFromSelection,
                        onSelectZone,
                        selectedPanelIds = new Set(),
                        onSelectPanel,
@@ -163,8 +185,9 @@ export function Furniture({
     }, []);
     const leftExtensionMm = roundedLeft ? roundedLeftWidth : 0;
     const rightExtensionMm = roundedRight ? roundedRightWidth : 0;
-    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm]);
-    const { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess } = useMemo(() => {
+    const plinthMm = plinthHeightMm(socle, socleHeightMm);
+    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm, hasWorktop, plinthMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm, hasWorktop, plinthMm]);
+    const { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, worktop, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess } = useMemo(() => {
         // "w" (utilisée partout ensuite pour poser portes/cloisons/planches latérales) est déjà
         // réduite des bords arrondis par getFurnitureLayout ; "declaredW" reste la taille totale du
         // meuble, pour poser les caissons arrondis à l'extérieur d'elle — même logique que le
@@ -172,7 +195,7 @@ export function Furniture({
         // centré dans l'enveloppe déclarée : "offsetX" recentre tout le reste du meuble (posé de
         // façon symétrique autour de x=0 par le code existant) pour que le côté NON arrondi reste
         // flush avec son bord déclaré, et que seul le côté arrondi recule de sa largeur voulue.
-        const { width: w, declaredWidth: declaredW, depth: d, sideHeight, yOffset, thickness } = layout;
+        const { width: w, declaredWidth: declaredW, depth: d, sideHeight, yOffset, worktop, thickness } = layout;
         const radiusLeft = leftExtensionMm / 1000;
         const radiusRight = rightExtensionMm / 1000;
         const offsetX = (radiusLeft - radiusRight) / 2;
@@ -193,8 +216,12 @@ export function Furniture({
         // faut le compenser pour que ce retrait soit le retrait réel, pas juste décaler le groupe.
         const mountingOffset = mountingStyle === 'encastre' ? -0.004 - 0.023 : 0;
         const doorOverlap = mountingStyle === 'encastre' ? 0 : thickness;
-        const doorRecess = 0;
-        return { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess };
+        // En encastré, la porte est dans l'ouverture (4 à 22 mm derrière le bord avant) : les étagères, cloisons et
+        // niches qu'elle couvre s'arrêtent 1 mm derrière elle, comme dans procedure_real.py où la porte prend son
+        // épaisseur à l'avant de la case. À 0, elles allaient jusqu'au bord avant et traversaient la porte.
+        // En applique, la porte est devant le meuble : rien à reculer.
+        const doorRecess = mountingStyle === 'encastre' ? -(mountingOffset + DOOR_BACK_Z) + 0.001 : 0;
+        return { w, declaredW, offsetX, radiusLeft, radiusRight, h, d, sideHeight, yOffset, worktop, thickness, backPanelThickness, backPanelZ, compartmentGap, mountingOffset, doorOverlap, doorRecess };
     }, [layout, leftExtensionMm, rightExtensionMm, height, mountingStyle]);
 
     // Une division verticale à la racine est un caisson (double planche : chaque caisson a sa
@@ -251,6 +278,11 @@ export function Furniture({
         const hex = componentColors?.structure?.hex;
         return (hex && hex !== '') ? hex : baseStructureColor;
     }, [useMultiColor, componentColors?.structure?.hex, baseStructureColor]);
+    
+    // Une partie qui a sa propre couleur (hex) n'hérite pas de la texture de la structure :
+    // son imageUrl nul signifie « aucune image », pas « hériter ».
+    const resolvePartImageUrl = (part: { hex: string | null; imageUrl?: string | null } | undefined, inherited: string | null) =>
+        part?.hex ? (part.imageUrl ?? null) : (part?.imageUrl ?? inherited);
 
     const finalStructureImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
@@ -265,7 +297,7 @@ export function Furniture({
 
     const finalShelfImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.shelves?.imageUrl ?? finalStructureImageUrl;
+        return resolvePartImageUrl(componentColors?.shelves, finalStructureImageUrl);
     }, [useMultiColor, componentColors?.shelves?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDoorColor = useMemo(() => {
@@ -276,8 +308,8 @@ export function Furniture({
 
     const finalDoorImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.doors?.imageUrl ?? finalStructureImageUrl;
-    }, [useMultiColor, componentColors?.doors?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
+        return resolvePartImageUrl(componentColors?.doors, finalStructureImageUrl);
+    }, [useMultiColor, componentColors?.doors, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalBackColor = useMemo(() => {
         if (!useMultiColor) return baseStructureColor;
@@ -287,8 +319,8 @@ export function Furniture({
 
     const finalBackImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.back?.imageUrl ?? finalStructureImageUrl;
-    }, [useMultiColor, componentColors?.back?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
+        return resolvePartImageUrl(componentColors?.back, finalStructureImageUrl);
+    }, [useMultiColor, componentColors?.back, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalDrawerColor = useMemo(() => {
         if (!useMultiColor) return baseStructureColor;
@@ -298,8 +330,8 @@ export function Furniture({
 
     const finalDrawerImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.drawers?.imageUrl ?? finalStructureImageUrl;
-    }, [useMultiColor, componentColors?.drawers?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
+        return resolvePartImageUrl(componentColors?.drawers, finalStructureImageUrl);
+    }, [useMultiColor, componentColors?.drawers, baseStructureImageUrl, finalStructureImageUrl]);
 
     const finalBaseColor = useMemo(() => {
         if (!useMultiColor) return baseStructureColor;
@@ -309,8 +341,15 @@ export function Furniture({
 
     const finalBaseImageUrl = useMemo(() => {
         if (!useMultiColor) return baseStructureImageUrl;
-        return componentColors?.base?.imageUrl ?? finalStructureImageUrl;
-    }, [useMultiColor, componentColors?.base?.imageUrl, baseStructureImageUrl, finalStructureImageUrl]);
+        return resolvePartImageUrl(componentColors?.base, finalStructureImageUrl);
+    }, [useMultiColor, componentColors?.base, baseStructureImageUrl, finalStructureImageUrl]);
+
+    // Plateau : sa propre couleur même quand tout le meuble est d'une seule couleur (choix du client ou couleur de base
+    // de l'admin, résolus par le configurateur), sinon celle de la structure
+    const finalWorktopColor = componentColors?.worktop?.hex || finalStructureColor;
+    // En applique, le plateau peut avancer jusqu'à la face avant des façades du haut, qu'il recouvre (voir worktopOverhangM)
+    const worktopOverhang = worktopOverhangM(mountingStyle, worktopJoint, topRowFacadeFrontM(rootZone, DOOR_FACE_Z, DRAWER_FRONT_M));
+    const finalWorktopImageUrl = resolvePartImageUrl(componentColors?.worktop, finalStructureImageUrl);
 
     const separatorColor = finalStructureColor;
     const separatorImageUrl = finalStructureImageUrl;
@@ -320,18 +359,28 @@ export function Furniture({
     const furnitureHandleModelId = handleDefaults?.modelId ?? null;
     const doorHandleOrientation = handleDefaults?.doorOrientation ?? DEFAULT_HANDLE_DEFAULTS.doorOrientation;
     const drawerHandleOrientation = handleDefaults?.drawerOrientation ?? DEFAULT_HANDLE_DEFAULTS.drawerOrientation;
+    const furnitureNoHandles = handleDefaults?.noHandles ?? false;
     const furnitureHandles = useMemo<HandleDefaults>(
-        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation }),
-        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation]
+        () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation, noHandles: furnitureNoHandles }),
+        [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation, furnitureNoHandles]
+    );
+    // Poignée d'une porte ou d'un tiroir : « Système sans poignée » (étape Ouvertures) et le retrait d'une seule
+    // façade s'appliquent déjà dans resolveZoneHandle (defaults.noHandles / zone.handleHidden)
+    const resolveHandle = useCallback(
+        (zone: Zone, kind: 'door' | 'drawer'): ResolvedHandle => resolveZoneHandle(zone, kind, handleModels, furnitureHandles),
+        [handleModels, furnitureHandles]
     );
     // Porte globale (ancien format) : pas de zone à elle, elle suit le choix du meuble
     const rootDoorHandle = useMemo<ResolvedHandle>(
-        () => ({
-            model: defaultHandleModel(handleModels, furnitureHandles),
-            legacyType: null,
-            orientation: furnitureHandles.doorOrientation,
-            customized: false,
-        }),
+        () =>
+            furnitureHandles.noHandles
+                ? { model: null, legacyType: null, orientation: furnitureHandles.doorOrientation, customized: false, hidden: true }
+                : {
+                      model: defaultHandleModel(handleModels, furnitureHandles),
+                      legacyType: null,
+                      orientation: furnitureHandles.doorOrientation,
+                      customized: false,
+                  },
         [handleModels, furnitureHandles]
     );
 
@@ -377,11 +426,11 @@ export function Furniture({
                     const numSeparators = zone.children!.length - 1;
 
                     if (zone.type === 'horizontal') {
-                        const availableHeight = height - numSeparators * thickness;
+                        const availableHeight = height - totalHorizontalGap(zone, thickness);
                         const childHeight = availableHeight * ratio;
                         collectOpenSpaces(child, x, (y + height/2) - currentPos - childHeight/2, width, childHeight);
                         currentPos += childHeight;
-                        if (i < zone.children!.length - 1) currentPos += thickness;
+                        if (i < zone.children!.length - 1) currentPos += horizontalGapAt(zone, i, thickness);
                     } else {
                         const sepThickness = separatorThickness(zone);
                         const availableWidth = width - numSeparators * sepThickness;
@@ -420,8 +469,8 @@ export function Furniture({
         frontRecess?: number;
     }
 
-    // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte (doorRecess, nul
-    // pour l'instant)
+    // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte encastrée
+    // (doorRecess, nul en applique)
     const separatorRecess = (segment: SeparatorSegment) =>
         Math.max(segment.frontRecess ?? 0, segment.behindDoor ? doorRecess : 0);
 
@@ -437,7 +486,7 @@ export function Furniture({
         const innerHeight = sideHeight - (thickness * 2);
 
         if (!rootZone) {
-            topSegments.push({ id: 'panel-top-0', x: 0, y: h - thickness/2, width: w, height: thickness });
+            topSegments.push({ id: 'panel-top-0', x: 0, y: yOffset + sideHeight - thickness/2, width: w, height: thickness });
             bottomSegments.push({ id: 'panel-bottom-0', x: 0, y: yOffset + thickness/2, width: w, height: thickness });
             leftSegments.push({ id: 'panel-left-0', x: -w/2 + thickness/2, y: sideHeight/2 + yOffset, width: thickness, height: sideHeight });
             rightSegments.push({ id: 'panel-right-0', x: w/2 - thickness/2, y: sideHeight/2 + yOffset, width: thickness, height: sideHeight });
@@ -503,8 +552,7 @@ export function Furniture({
                     }
                 });
             } else if (zone.type === 'horizontal') {
-                const numSeparators = zone.children.length - 1;
-                const availableHeight = height - (numSeparators * thickness);
+                const availableHeight = height - totalHorizontalGap(zone, thickness);
                 let currentY = y + height / 2;
 
                 zone.children.forEach((child, i) => {
@@ -530,7 +578,7 @@ export function Furniture({
                     cells.push(...childCells);
                     currentY -= rowHeight;
                     if (i < zone.children!.length - 1) {
-                        currentY -= thickness;
+                        currentY -= horizontalGapAt(zone, i, thickness);
                     }
                 });
             }
@@ -639,8 +687,7 @@ export function Furniture({
                     }
                 });
             } else if (zone.type === 'horizontal') {
-                const numSeparators = zone.children.length - 1;
-                const availableHeight = height - (numSeparators * thickness);
+                const availableHeight = height - totalHorizontalGap(zone, thickness);
                 let currentY = y + height / 2;
 
                 zone.children.forEach((child, i) => {
@@ -655,7 +702,8 @@ export function Furniture({
 
                     const rowHeight = availableHeight * ratio;
 
-                    if (i < zone.children!.length - 1) {
+                    // Deux tiroirs voisins : pas de planche à dessiner entre eux
+                    if (i < zone.children!.length - 1 && horizontalGapAt(zone, i, thickness) > 0) {
                         const sepY = currentY - rowHeight - thickness / 2;
                         separators.push({
                             x: x,
@@ -683,7 +731,7 @@ export function Furniture({
 
                     currentY -= rowHeight;
                     if (i < zone.children!.length - 1) {
-                        currentY -= thickness;
+                        currentY -= horizontalGapAt(zone, i, thickness);
                     }
                 });
             }
@@ -775,12 +823,13 @@ export function Furniture({
             });
         });
 
-        // Le dessus est toujours une seule pièce pleine largeur, jamais coupé par une cloison.
+        // Le dessus est toujours une seule pièce pleine largeur, jamais coupé par une cloison. Avec un plateau, il reste
+        // en haut du caisson, sous le plateau.
         {
             topSegments.push({
                 id: 'panel-top-0',
                 x: 0,
-                y: h - thickness / 2,
+                y: yOffset + sideHeight - thickness / 2,
                 width: w,
                 height: thickness
             });
@@ -870,6 +919,9 @@ export function Furniture({
             const bottomOverlap = bottomGap;
             const totalDoorOverlap = topOverlap + bottomOverlap;
             const doorYOffset = (topOverlap - bottomOverlap) / 2;
+            // Façades (portes et tiroirs) de la rangée du haut qui montent couvrir le côté du plateau (en applique, voir
+            // topFacadeExtraHeightM)
+            const facadeExtraHeight = isAtTop ? topFacadeExtraHeightM(mountingStyle, worktopJoint, worktop) : 0;
             const leftOverlap = leftGap;
             const rightOverlap = rightGap;
             const doorZoneWidth = width + leftOverlap + rightOverlap;
@@ -941,12 +993,13 @@ export function Furniture({
 
                 // Recul du contenu de la case : derrière une porte coulissante, la sienne ou celle d'un groupe parent
                 const leafRecess = Math.max(frontRecess, slidingRecessOf(zone.doorContent), slidingRecessOf(zone.content));
+                // Derrière une porte encastrée (la sienne ou celle d'un groupe parent), le contenu reste derrière elle
+                const behindDoor = hasDoorInFront || !!zone.doorContent || isLeafDoor(zone.content);
+                const innerRecess = Math.max(leafRecess, behindDoor ? doorRecess : 0);
 
                 if (zone.content === 'shelf') {
-                    const behindDoor = hasDoorInFront || !!zone.doorContent;
-
                     // Profondeur réduite de l'épaisseur du fond pour s'arrêter juste devant lui.
-                    const shelfRecess = Math.max(leafRecess, behindDoor ? doorRecess : 0);
+                    const shelfRecess = innerRecess;
                     const baseDepth = d - shelfRecess;
                     const baseZ = z - shelfRecess / 2;
                     const shelfDepth = baseDepth - backPanelThickness;
@@ -959,28 +1012,35 @@ export function Furniture({
                     );
                     if (showDecorations) {
                         items.push(
-                            <group key={`${zone.id}-deco`} position={[x, y + thickness/2, shelfZ]}>
-                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} />
+                            <group key={`${zone.id}-shelf-deco`} position={[x, y + thickness/2, shelfZ]}>
+                                <ShelfDecoration width={width} height={height} depth={shelfDepth} seed={zone.id} furnitureColor={finalStructureColor} />
                             </group>
                         );
                     }
                 } else if (zone.content === 'drawer' && !hideFacades) {
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
+                    // Profondeur réellement disponible jusqu'à la vraie plaque du fond, puis la plus grande
+                    // glissière de la référence posée (drawerModels.ts) qui tient dedans.
+                    const drawerModel = resolveZoneDrawerModel(zone);
+                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedDrawer
-                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009 - leafRecess]}
+                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + 0.009 - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
-                            height={height - compartmentGap + totalDoorOverlap}
+                            height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
-                            boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
+                            boxBottomY={-height / 2 - doorYOffset - facadeExtraHeight / 2}
+                            boxDepth={drawerBoxDepth}
                             depth={d}
+                            sideHeight={drawerModel.sideHeightMm / 1000}
+                            topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
-                            handle={resolveZoneHandle(zone, 'drawer', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'drawer')}
                             isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -988,17 +1048,22 @@ export function Furniture({
                 } else if (zone.content === 'push_drawer' && !hideFacades) {
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
+                    const drawerModel = resolveZoneDrawerModel(zone);
+                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedPushDrawer
-                            position={[x + doorXOffset, y + doorYOffset, d / 2 + mountingOffset + 0.009 - leafRecess]}
+                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + 0.009 - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
-                            height={height - compartmentGap + totalDoorOverlap}
+                            height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
-                            boxBottomY={-height / 2 - doorYOffset}
-                            boxDepth={d + mountingOffset + 0.009 - backPanelThickness - 0.004 - leafRecess}
+                            boxBottomY={-height / 2 - doorYOffset - facadeExtraHeight / 2}
+                            boxDepth={drawerBoxDepth}
                             depth={d}
+                            sideHeight={drawerModel.sideHeightMm / 1000}
+                            topStyle={drawerModel.topStyle}
                             hexColor={drawerHexColor}
                             imageUrl={drawerImageUrl}
                             isOpen={openCompartments[zone.id]}
@@ -1016,12 +1081,12 @@ export function Furniture({
                     // fond fixe (collé au fond réel du meuble) : négatif = encastrée (creusée),
                     // positif = débordante (dépasse la façade), borné à ±30% de la profondeur du
                     // meuble (voir ZoneControls.tsx, même borne côté slider).
-                    const flushNicheDepth = d - backPanelThickness - leafRecess;
+                    const flushNicheDepth = d - backPanelThickness - innerRecess;
                     const maxOffset = d * 0.3;
-                    // Derrière une porte coulissante, la niche ne peut pas déborder dans ses vantaux
-                    const offset = Math.min(leafRecess > 0 ? 0 : maxOffset, Math.max(-maxOffset, (zone.nicheOffset ?? 0) / 1000));
+                    // Derrière une porte coulissante ou encastrée, la niche ne peut pas déborder dans la porte
+                    const offset = Math.min(innerRecess > 0 ? 0 : maxOffset, Math.max(-maxOffset, (zone.nicheOffset ?? 0) / 1000));
                     const nicheDepth = Math.max(0.02, flushNicheDepth + offset);
-                    const nicheCenterZ = z + backPanelThickness / 2 - leafRecess / 2 + offset / 2;
+                    const nicheCenterZ = z + backPanelThickness / 2 - innerRecess / 2 + offset / 2;
                     items.push(
                         <NicheLining
                             key={`${zone.id}-niche`}
@@ -1057,7 +1122,7 @@ export function Furniture({
                                 height={height}
                                 hexColor={zone.zoneColor?.hex || finalDoorColor}
                                 imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                                handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                                handle={resolveHandle(zone, 'door')}
                                 isOpen={openCompartments[zone.id]}
                             />
                         </group>
@@ -1073,16 +1138,16 @@ export function Furniture({
                     const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                     const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
                     // Poignée de la porte (les deux battants d'une double en portent une chacun)
-                    const doorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                    const doorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                     if (isMirror) {
                         items.push(
-                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                                 <AnimatedMirrorDoor
                                     side={isMirrorRight ? "right" : "left"}
                                     position={[isMirrorRight ? (doorZoneWidth/2 - compartmentGap/2) : (-doorZoneWidth/2 + compartmentGap/2), 0, 0]}
                                     width={doorZoneWidth - compartmentGap}
-                                    height={height - compartmentGap + totalDoorOverlap}
+                                    height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                     handle={doorHandle}
                                     isOpen={openCompartments[zone.id]}
                                 />
@@ -1090,12 +1155,12 @@ export function Furniture({
                         );
                     } else if (isPush) {
                         items.push(
-                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                                 <AnimatedPushDoor
                                     side={isPushRight ? "right" : "left"}
                                     position={[isPushRight ? (doorZoneWidth/2 - compartmentGap/2) : (-doorZoneWidth/2 + compartmentGap/2), 0, 0]}
                                     width={doorZoneWidth - compartmentGap}
-                                    height={height - compartmentGap + totalDoorOverlap}
+                                    height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                     hexColor={doorHexColor}
                                     imageUrl={doorImageUrl}
                                     isOpen={openCompartments[zone.id]}
@@ -1104,13 +1169,13 @@ export function Furniture({
                         );
                     } else {
                         items.push(
-                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                            <group key={`${zone.id}-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                                 {(isDouble || !isRight) && (
                                     <AnimatedDoor
                                         side="left"
                                         position={[-doorZoneWidth/2 + compartmentGap/2, 0, 0]}
                                         width={isDouble ? (doorZoneWidth - compartmentGap)/2 : doorZoneWidth - compartmentGap}
-                                        height={height - compartmentGap + totalDoorOverlap}
+                                        height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                         hexColor={doorHexColor}
                                         imageUrl={doorImageUrl}
                                         handle={doorHandle}
@@ -1122,7 +1187,7 @@ export function Furniture({
                                         side="right"
                                         position={[doorZoneWidth/2 - compartmentGap/2, 0, 0]}
                                         width={isDouble ? (doorZoneWidth - compartmentGap)/2 : doorZoneWidth - compartmentGap}
-                                        height={height - compartmentGap + totalDoorOverlap}
+                                        height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                         hexColor={doorHexColor}
                                         imageUrl={doorImageUrl}
                                         handle={doorHandle}
@@ -1142,12 +1207,13 @@ export function Furniture({
                     Math.abs(segment.y + thickness / 2 - cellBottom) < 0.01 &&
                     Math.abs(segment.x - x) < segment.width / 2
                 );
-                if (showDecorations && !restsOnRemovedShelf) {
+                // Ni dans un tiroir : façades cachées, celui du dessus n'a souvent pas de planche dessous et ses objets flotteraient
+                if (showDecorations && !restsOnRemovedShelf && !isDrawerContent(zone.content)) {
                     items.push(
                         // Le bas de la case est déjà le dessus de l'étagère (les cases excluent les planches) :
                         // un décalage d'une demi-épaisseur faisait flotter les objets 9,5 mm au-dessus
-                        <group key={`${zone.id}-deco`} position={[x, y - height/2, z - leafRecess / 2]}>
-                            <ShelfDecoration width={width} height={height} depth={d - leafRecess} seed={zone.id} />
+                        <group key={`${zone.id}-cell-deco`} position={[x, y - height/2, z - innerRecess / 2]}>
+                            <ShelfDecoration width={width} height={height} depth={d - innerRecess} seed={zone.id} furnitureColor={finalStructureColor} />
                         </group>
                     );
                 }
@@ -1164,7 +1230,7 @@ export function Furniture({
                             height={height}
                             hexColor={zone.zoneColor?.hex || finalDoorColor}
                             imageUrl={zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl}
-                            handle={resolveZoneHandle(zone, 'door', handleModels, furnitureHandles)}
+                            handle={resolveHandle(zone, 'door')}
                             isOpen={openCompartments[zone.id]}
                         />
                     </group>
@@ -1180,16 +1246,16 @@ export function Furniture({
 
                 const doorHexColor = zone.zoneColor?.hex || finalDoorColor;
                 const doorImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDoorImageUrl;
-                const groupDoorHandle = isPush ? null : resolveZoneHandle(zone, 'door', handleModels, furnitureHandles);
+                const groupDoorHandle = isPush ? null : resolveHandle(zone, 'door');
 
                 if (isMirror) {
                     items.push(
-                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                             <AnimatedMirrorDoor
                                 side={isMirrorRightGroup ? "right" : "left"}
                                 position={[isMirrorRightGroup ? (doorZoneWidth/2 - compartmentGap/2) : (-doorZoneWidth/2 + compartmentGap/2), 0, 0]}
                                 width={doorZoneWidth - compartmentGap}
-                                height={height - compartmentGap + totalDoorOverlap}
+                                height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                 handle={groupDoorHandle}
                                 isOpen={openCompartments[zone.id]}
                             />
@@ -1197,12 +1263,12 @@ export function Furniture({
                     );
                 } else if (isPush) {
                     items.push(
-                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                             <AnimatedPushDoor
                                 side={isPushRightGroup ? "right" : "left"}
                                 position={[isPushRightGroup ? (doorZoneWidth/2 - compartmentGap/2) : (-doorZoneWidth/2 + compartmentGap/2), 0, 0]}
                                 width={doorZoneWidth - compartmentGap}
-                                height={height - compartmentGap + totalDoorOverlap}
+                                height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                 hexColor={doorHexColor}
                                 imageUrl={doorImageUrl}
                                 isOpen={openCompartments[zone.id]}
@@ -1211,13 +1277,13 @@ export function Furniture({
                     );
                 } else {
                     items.push(
-                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset, d/2 + mountingOffset]}>
+                        <group key={`${zone.id}-group-door`} {...zoneHandlers(zone.id, true)} position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d/2 + mountingOffset]}>
                             {(isDouble || !isRight) && (
                                 <AnimatedDoor
                                     side="left"
                                     position={[-doorZoneWidth/2 + compartmentGap/2, 0, 0]}
                                     width={isDouble ? (doorZoneWidth - compartmentGap)/2 : doorZoneWidth - compartmentGap}
-                                    height={height - compartmentGap + totalDoorOverlap}
+                                    height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                     hexColor={doorHexColor}
                                     imageUrl={doorImageUrl}
                                     handle={groupDoorHandle}
@@ -1229,7 +1295,7 @@ export function Furniture({
                                     side="right"
                                     position={[doorZoneWidth/2 - compartmentGap/2, 0, 0]}
                                     width={isDouble ? (doorZoneWidth - compartmentGap)/2 : doorZoneWidth - compartmentGap}
-                                    height={height - compartmentGap + totalDoorOverlap}
+                                    height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
                                     hexColor={doorHexColor}
                                     imageUrl={doorImageUrl}
                                     handle={groupDoorHandle}
@@ -1260,8 +1326,10 @@ export function Furniture({
                     const numSeparators = zone.children!.length - 1;
 
                     if (zone.type === 'horizontal') {
-                        const availableHeight = height - numSeparators * thickness;
+                        const availableHeight = height - totalHorizontalGap(zone, thickness);
                         const childHeight = availableHeight * ratio;
+                        const gapAbove = i > 0 ? horizontalGapAt(zone, i - 1, thickness) : 0;
+                        const gapBelow = i < zone.children!.length - 1 ? horizontalGapAt(zone, i, thickness) : 0;
                         const isFirst = i === 0;
                         const isLast = i === zone.children!.length - 1;
                         const childIsAtTop = isFirst ? isAtTop : false;
@@ -1270,11 +1338,12 @@ export function Furniture({
                         // division : elle n'est pas doublée (une coupe horizontale n'est jamais un
                         // caisson), donc chaque porte voisine n'en recouvre que la moitié — sauf en
                         // encastré, où aucune façade ne recouvre une planche, interne ou non.
-                        const childTopGap = isFirst ? topGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
-                        const childBottomGap = isLast ? bottomGap : (mountingStyle === 'encastre' ? 0 : thickness / 2);
+                        // Deux tiroirs voisins : pas de planche, donc rien à recouvrir entre leurs façades.
+                        const childTopGap = isFirst ? topGap : (mountingStyle === 'encastre' ? 0 : gapAbove / 2);
+                        const childBottomGap = isLast ? bottomGap : (mountingStyle === 'encastre' ? 0 : gapBelow / 2);
                         parseZone(child, x, (y + height/2) - currentPos - childHeight/2, z, width, childHeight, childIsAtTop, childIsAtBottom, zoneHasDoor, isAtLeft, isAtRight, childTopGap, childBottomGap, leftGap, rightGap, childRecess);
                         currentPos += childHeight;
-                        if (i < zone.children!.length - 1) currentPos += thickness;
+                        if (i < zone.children!.length - 1) currentPos += gapBelow;
                     } else {
                         const sepThickness = separatorThickness(zone);
                         const availableWidth = width - numSeparators * sepThickness;
@@ -1301,13 +1370,13 @@ export function Furniture({
         return items;
     }, [
         panelSegments, deletedPanelIds,
-        rootZone, w, sideHeight, yOffset, thickness, compartmentGap, mountingOffset, doorOverlap, doorRecess, d,
+        rootZone, w, sideHeight, yOffset, thickness, compartmentGap, mountingOffset, doorOverlap, doorRecess, d, worktop, worktopJoint, mountingStyle,
         finalStructureColor, finalShelfColor, finalDrawerColor, finalDoorColor, finalBackColor, finalBaseColor,
         finalStructureImageUrl, finalShelfImageUrl, finalDrawerImageUrl, finalDoorImageUrl, finalBackImageUrl, finalBaseImageUrl,
         separatorColor, separatorImageUrl,
         openCompartments, showDecorations, hideFacades, zoneHandlers,
         selectedPanelIds, onSelectPanel,
-        handleModels, furnitureHandles
+        handleModels, furnitureHandles, resolveHandle
     ]);
 
 
@@ -1321,22 +1390,6 @@ export function Furniture({
     // Fourni (édition) : un clic sur une planche la choisit et ouvre son menu (« Supprimer la planche »).
     // Sans lui (consultation), un clic sur un panneau tombe sur le compartiment qu'il borde.
     const panelToolActive = !!onSelectPanel;
-    const backPanelHandlers = panelToolActive
-        ? {
-            onPointerOver: (e: ThreeEvent<PointerEvent>) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-            },
-            onPointerOut: () => {
-                document.body.style.cursor = 'default';
-            },
-            onClick: (e: ThreeEvent<MouseEvent>) => {
-                e.stopPropagation();
-                if (!isRealClick(e)) return;
-                handlePanelSelect(selectedPanelIds.has('panel-back') ? null : 'panel-back');
-            },
-        }
-        : {};
 
     // Porte globale (ancien format) : un clic ouvre ou ferme les portes et sélectionne le meuble entier
     const rootDoorHandlers = {
@@ -1428,6 +1481,18 @@ export function Furniture({
                     isDeleted={deletedPanelIds.has(segment.id)}
                 />
             ))}
+
+            {/* Plateau de meuble : une planche de plus, posée sur le dessus du caisson, sur toute sa largeur (entre les
+                bords arrondis) et sa profondeur, dans sa propre couleur. Jamais retiré par l'outil planches :
+                il s'enlève avec son bouton, à l'étape Portes & tiroirs. */}
+            {worktop > 0 && (
+                <StructuralPanel
+                    position={[0, yOffset + sideHeight + worktop / 2, worktopOverhang / 2]}
+                    size={[w, worktop, d + worktopOverhang]}
+                    hexColor={finalWorktopColor}
+                    imageUrl={finalWorktopImageUrl}
+                />
+            )}
 
             {showDecorations && h <= 1.5 && (
                 <group position={[0, h, 0]}>
@@ -1576,6 +1641,15 @@ export function Furniture({
                 neighborZoneIds={neighborZoneIds}
                 hoveredZoneId={hoveredZoneId}
                 selectionTint={selectionTint}
+                structureColor={finalStructureColor}
+            />
+            <SelectionButtons
+                rootZone={rootZone}
+                layout={layout}
+                neighborZoneIds={neighborZoneIds}
+                onAdd={onAddNeighbor}
+                removableZoneIds={removableZoneIds}
+                onRemove={onRemoveFromSelection}
             />
             {hoveredZoneId && rootZone && (
                 <ZoneHoverTag
@@ -1684,11 +1758,11 @@ export function Furniture({
                                 return (
                                     <mesh
                                         key={`socle-${segment.id}`}
-                                        position={[socleX, 0.05, 0]}
+                                        position={[socleX, yOffset / 2, 0]}
                                         castShadow
                                         receiveShadow
                                     >
-                                        <boxGeometry args={[socleWidth, 0.1, d - 0.02]} />
+                                        <boxGeometry args={[socleWidth, yOffset, d - 0.02]} />
                                         <TexturedMaterial hexColor={finalBaseColor} imageUrl={finalBaseImageUrl} />
                                     </mesh>
                                 );
@@ -1712,43 +1786,27 @@ export function Furniture({
                             />
                         )
                     ))}
-                    {panelToolActive && panelSegments.backSegments.map((segment) => (
-                        <PanelSegmentHitbox
-                            key={segment.id}
-                            panelId={segment.id}
-                            position={[segment.x, segment.y, backPanelZ]}
-                            size={[segment.width, segment.height, 0.004]}
-                            isSelected={selectedPanelIds.has(segment.id)}
-                            onSelect={handlePanelSelect}
-                            isDeleted={deletedPanelIds.has(segment.id)}
-                        />
-                    ))}
+                    {/* Pas de zone de clic sur le fond : vu de derrière, un clic traverse la plaque et sélectionne
+                        le compartiment (les autres planches gardent la leur). Le fond d'un compartiment se retire
+                        avec « Sans fond » dans les réglages du compartiment. */}
                 </>
             ) : (
-                <group {...backPanelHandlers}>
-                    <BackPanelWithOpenings
-                        totalWidth={w - 0.01}
-                        totalHeight={sideHeight - 0.01}
-                        yOffset={sideHeight/2 + yOffset}
-                        zOffset={backPanelZ}
-                        openSpaces={openSpaceInfo}
-                        hexColor={finalBackColor}
-                        imageUrl={finalBackImageUrl}
-                    />
-                    {selectedPanelIds.has('panel-back') && (
-                        <mesh position={[0, sideHeight/2 + yOffset, backPanelZ + 0.001]}>
-                            <boxGeometry args={[w - 0.005, sideHeight - 0.005, 0.006]} />
-                            <meshBasicMaterial color="#3B3E58" wireframe transparent opacity={0.5} toneMapped={false} />
-                        </mesh>
-                    )}
-                </group>
+                <BackPanelWithOpenings
+                    totalWidth={w - 0.01}
+                    totalHeight={sideHeight - 0.01}
+                    yOffset={sideHeight/2 + yOffset}
+                    zOffset={backPanelZ}
+                    openSpaces={openSpaceInfo}
+                    hexColor={finalBackColor}
+                    imageUrl={finalBackImageUrl}
+                />
             )}
         </group>
         {roundedLeft && (
             <RoundedSideWithBase
                 side={{ outerX: -declaredW / 2, innerX: -declaredW / 2 + radiusLeft, furnitureDepth: d, roundDepth: roundedLeftDepth / 1000 }}
                 bottomY={yOffset}
-                topY={yOffset + sideHeight}
+                topY={yOffset + sideHeight + worktop}
                 base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
                 structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
                 plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}
@@ -1758,7 +1816,7 @@ export function Furniture({
             <RoundedSideWithBase
                 side={{ outerX: declaredW / 2, innerX: declaredW / 2 - radiusRight, furnitureDepth: d, roundDepth: roundedRightDepth / 1000 }}
                 bottomY={yOffset}
-                topY={yOffset + sideHeight}
+                topY={yOffset + sideHeight + worktop}
                 base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
                 structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
                 plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}
@@ -1847,7 +1905,7 @@ function NavigationHint() {
 }
 
 const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref) => {
-    const { onSelectZone, rootZone, selectedZoneIds, width, height, depth, hasSocle, roundedLeft, roundedLeftWidth = 60, roundedRight, roundedRightWidth = 60, onResizeDivider, roomScene = 'neutral', roomLightsOn = false } = props;
+    const { onSelectZone, rootZone, selectedZoneIds, width, height, depth, hasSocle, socle, socleHeightMm, hasWorktop = false, roundedLeft, roundedLeftWidth = 60, roundedRight, roundedRightWidth = 60, onResizeDivider, roomScene = 'neutral', roomLightsOn = false } = props;
     // Interrupteur de la pièce : sans objet dans le studio neutre. Le soir, la lumière du jour baisse pour
     // que les lampes se voient.
     const roomLights = roomScene === 'neutral' ? null : roomLightsOn;
@@ -1901,7 +1959,8 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
     // Ce que la caméra doit cadrer : le meuble entier, ou les zones sélectionnées
     const leftExtensionMm = roundedLeft ? roundedLeftWidth : 0;
     const rightExtensionMm = roundedRight ? roundedRightWidth : 0;
-    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm]);
+    const plinthMm = plinthHeightMm(socle, socleHeightMm);
+    const layout = useMemo(() => getFurnitureLayout(width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm, hasWorktop, plinthMm), [width, height, depth, hasSocle, leftExtensionMm, rightExtensionMm, hasWorktop, plinthMm]);
     const furnitureBox = useMemo(() => getFurnitureBox(layout), [layout]);
     // Quand un seul côté est arrondi, getZoneBox (symétrique autour de x=0 par construction) ne
     // correspond plus à la scène réelle, décalée pour garder le côté non arrondi flush avec son
@@ -1967,7 +2026,7 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
                             scene={roomScene}
                             furnitureWidth={layout.declaredWidth}
                             furnitureDepth={layout.depth}
-                            furnitureHeight={layout.sideHeight + layout.yOffset}
+                            furnitureHeight={layout.sideHeight + layout.yOffset + layout.worktop}
                         />
                         <Furniture
                             {...props}
@@ -1976,7 +2035,7 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
                             dividerEvents={dividerEvents}
                         />
                         <ContactShadows position={[0, 0, 0]} opacity={0.4} scale={15} blur={2.5} far={1.5} />
-                        <Environment preset="city" background={false} environmentIntensity={evening ? 0.3 : 1} />
+                        <SceneEnvironment background={false} environmentIntensity={evening ? 0.3 : 1} />
                     </RoomLightsContext.Provider>
                 </Suspense>
             </Canvas>

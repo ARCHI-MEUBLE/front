@@ -59,7 +59,9 @@ export default function AdminLoginPage() {
       });
 
       if (!response.ok) {
-        throw new Error('Identifiants incorrects');
+        // Message du backend : identifiants invalides, mais aussi blocage après trop d'essais
+        const data = await response.json().catch(() => null);
+        throw new Error(typeof data?.error === 'string' ? data.error : 'Identifiants incorrects');
       }
 
       await router.push(adminUrl('/dashboard'));

@@ -1,15 +1,15 @@
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import type { GetServerSideProps } from 'next';
 import toast, { Toaster } from 'react-hot-toast';
-import { AdminSidebar, type DashboardSection } from '@/components/admin/AdminSidebar';
+import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { AdminHeader } from '@/components/admin/AdminHeader';
 import { DashboardModels } from '@/components/admin/DashboardModels';
 import { DashboardCatalogue } from '@/components/admin/DashboardCatalogue';
-import { DashboardConfigs } from '@/components/admin/DashboardConfigs';
-import { DashboardOrders } from '@/components/admin/DashboardOrders';
+import { DashboardOrderManagement } from '@/components/admin/DashboardOrderManagement';
 import DashboardPayments from '@/components/admin/DashboardPayments';
+import { DashboardInvoices } from '@/components/admin/DashboardInvoices';
 import { DashboardAppointments } from '@/components/admin/DashboardAppointments';
 import { DashboardLeads } from '@/components/admin/DashboardLeads';
 import { DashboardCalendar } from '@/components/admin/DashboardCalendar';
@@ -19,7 +19,19 @@ import { DashboardPricingCombined } from '@/components/admin/DashboardPricingCom
 import { DashboardSamples } from '@/components/admin/DashboardSamples';
 import { DashboardHandles } from '@/components/admin/DashboardHandles';
 import { DashboardRealisations } from '@/components/admin/DashboardRealisations';
+import { DashboardAdvice } from '@/components/admin/DashboardAdvice';
 import { DashboardFacades } from '@/components/admin/DashboardFacades';
+import {
+  SECTION_TITLES,
+  countNotificationsBySection,
+  dashboardLocation,
+  dashboardSearch,
+  notificationSection,
+  resolveDashboardTarget,
+  type AdminNotification,
+  type DashboardSection,
+  type OrdersTab,
+} from '@/components/admin/dashboardSections';
 import { verifyAdminSession } from '@/lib/adminAuth';
 import { adminUrl } from '@/lib/adminPath';
 import { serverAdminUrl } from '@/lib/adminPathServer';
@@ -39,32 +51,111 @@ export const getServerSideProps: GetServerSideProps = async ({ req, res }) => {
   return { props: {} };
 };
 
-const sectionTitles: Record<DashboardSection, { title: string; description: string }> = {
-  models: { title: 'Modèles de meubles', description: 'Gérer le catalogue de modèles' },
-  configs: { title: 'Configurations clients', description: 'Configurations enregistrées par les clients' },
-  orders: { title: 'Gestion des commandes', description: 'Toutes les commandes et leur statut' },
-  payments: { title: 'Paiements', description: 'Historique et gestion des paiements' },
-  leads: { title: 'Demandes clients', description: 'Demandes de devis et messages de contact reçus sur le site' },
-  appointments: { title: 'Demandes de rendez-vous', description: 'Nouvelles demandes de rendez-vous' },
-  calendar: { title: 'Calendrier', description: 'Planning des rendez-vous' },
-  avis: { title: 'Avis clients', description: 'Gérer les avis et témoignages' },
-  pricing: { title: 'Prix & livraison', description: 'Grille du meuble sur mesure, matières, livraison et acompte' },
-  catalogue: { title: 'Catalogue & Pièces', description: 'Gérez les articles et accessoires' },
-  facades: { title: 'Façades', description: 'Matériaux, dimensions et tarification des façades sur mesure' },
-  samples: { title: 'Gestion des échantillons', description: 'Matières, couleurs, prix au m² et prix des échantillons' },
-  handles: { title: 'Modèles de poignées', description: 'Poignées proposées dans le configurateur, étape Finitions' },
-  realisations: { title: 'Réalisations', description: 'Gérer les photos et détails des projets réels' },
-  password: { title: 'Paramètres', description: 'Modifier le mot de passe' },
-};
-
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [selectedSection, setSelectedSection] = useState<DashboardSection>('orders');
+  const [ordersTab, setOrdersTab] = useState<OrdersTab>('orders');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [unreadCount, setUnreadCount] = useState<number>(0);
+  // Notifications non lues (les 50 plus récentes, limite du back) : pastilles de la barre latérale
+  const [unreadNotifications, setUnreadNotifications] = useState<AdminNotification[]>([]);
+  const unreadRef = useRef<AdminNotification[]>([]);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const lastNotificationIdRef = useRef<number>(0);
   const [adminInfo, setAdminInfo] = useState<{ email: string; name: string } | null>(null);
+  const [linkedRequestId, setLinkedRequestId] = useState<number | null>(null);
+
+  const setUnread = useCallback((notifications: AdminNotification[]) => {
+    unreadRef.current = notifications;
+    setUnreadNotifications(notifications);
+  }, []);
+
+  const refreshUnread = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/notifications?unread=true', {
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setUnreadCount(data.unread_count || 0);
+      setUnread(Array.isArray(data.notifications) ? data.notifications : []);
+    } catch {
+      // ignorer
+    }
+  }, [setUnread]);
+
+  // Section ouverte par l'admin : ses notifications sont vues, sa pastille disparaît
+  const markSectionRead = useCallback(
+    async (section: DashboardSection) => {
+      const ids = unreadRef.current.filter((n) => notificationSection(n.type) === section).map((n) => n.id);
+      if (ids.length === 0) return;
+      setUnread(unreadRef.current.filter((n) => !ids.includes(n.id)));
+      setUnreadCount((count) => Math.max(0, count - ids.length));
+      await Promise.allSettled(
+        ids.map((id) =>
+          fetch('/api/admin/notifications', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ notification_id: id, mark_as_read: true }),
+          })
+        )
+      );
+      refreshUnread();
+    },
+    [refreshUnread, setUnread]
+  );
+
+  // Section affichée, gardée dans l'adresse (?section=…) : le rechargement et le bouton Retour du navigateur y ramènent.
+  // L'adresse publique (chemin secret de l'admin) est conservée, la page reste /admin/dashboard.
+  const goTo = useCallback(
+    (section: DashboardSection, tab: OrdersTab) => {
+      setSelectedSection(section);
+      setOrdersTab(tab);
+      const search = dashboardSearch(section, tab);
+      if (window.location.search === search) return;
+      const publicPath = router.asPath.split(/[?#]/)[0];
+      router.push(
+        { pathname: router.pathname, query: Object.fromEntries(new URLSearchParams(search)) },
+        `${publicPath}${search}`,
+        { shallow: true, scroll: false }
+      );
+    },
+    [router]
+  );
+
+  // Section demandée par un clic, un bouton d'une autre section ou une adresse (« configs » : onglet Configurations)
+  const navigateTo = useCallback(
+    (target: string) => {
+      const resolved = resolveDashboardTarget(target);
+      if (!resolved) return;
+      goTo(resolved.section, resolved.ordersTab ?? 'orders');
+      markSectionRead(resolved.section);
+    },
+    [goTo, markSectionRead]
+  );
+
+  // Section de l'adresse : au chargement, au retour arrière du navigateur et après goTo.
+  // Lien des e-mails envoyés au chef (« …/dashboard?section=leads&request=12 ») : ouvre directement la demande.
+  // Retour du configurateur (« ?tab=configurations ») : onglet Configurations de Gestion des commandes.
+  useEffect(() => {
+    if (!router.isReady) return;
+    const location = dashboardLocation(router.query);
+    setSelectedSection(location.section);
+    setOrdersTab(location.ordersTab);
+    const { request } = router.query;
+    setLinkedRequestId(typeof request === 'string' && /^\d+$/.test(request) ? Number(request) : null);
+  }, [router.isReady, router.query]);
+
+  // Navigation demandée depuis une autre section (goToSection, bouton « Voir la commande »…)
+  useEffect(() => {
+    const handleNavigate = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (typeof detail === 'string') navigateTo(detail);
+    };
+    window.addEventListener('navigate-dashboard', handleNavigate);
+    return () => window.removeEventListener('navigate-dashboard', handleNavigate);
+  }, [navigateTo]);
 
   // overflow-x: hidden sur html/body (globals.css) fait de body une zone de défilement et casse position: sticky.
   // Cette classe le remplace par overflow-x: clip (voir styles/configurator.css) pour que les cadres restent collés à l'écran.
@@ -96,27 +187,8 @@ export default function AdminDashboardPage() {
     };
     loadAdminInfo();
 
-    // Écouter les événements de navigation depuis d'autres composants
-    const handleNavigate = (event: CustomEvent) => {
-      setSelectedSection(event.detail as DashboardSection);
-    };
-
-    window.addEventListener('navigate-dashboard', handleNavigate as EventListener);
-
-    // Charger le nombre de notifications non lues
-    const loadUnread = async () => {
-      try {
-        const res = await fetch('/api/admin/notifications?unread=true', {
-          credentials: 'include',
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        setUnreadCount(data.unread_count || 0);
-      } catch {
-        // ignorer
-      }
-    };
-    loadUnread();
+    // Charger les notifications non lues
+    refreshUnread();
 
     // Polling pour les nouvelles notifications (toutes les 30 secondes)
     const pollNotifications = async () => {
@@ -128,23 +200,18 @@ export default function AdminDashboardPage() {
         const data = await res.json();
 
         if (data.notifications && data.notifications.length > 0) {
-          const latestNotif = data.notifications[0];
+          const latestNotif: AdminNotification = data.notifications[0];
 
           if (latestNotif.id > lastNotificationIdRef.current) {
             lastNotificationIdRef.current = latestNotif.id;
 
-            if (lastNotificationIdRef.current > latestNotif.id - 1) {
-              const icon = latestNotif.type === 'visio' ? '🎥' : '📞';
-              toast.success(
-                `${icon} Nouveau rendez-vous\n${latestNotif.message}`,
-                {
-                  duration: 5000,
-                  position: 'bottom-right',
-                }
-              );
-            }
+            const section = notificationSection(latestNotif.type);
+            toast.success(`${section ? SECTION_TITLES[section].title : 'Nouvelle notification'}\n${latestNotif.message}`, {
+              duration: 5000,
+              position: 'bottom-right',
+            });
 
-            loadUnread();
+            refreshUnread();
           }
         }
       } catch {
@@ -172,13 +239,10 @@ export default function AdminDashboardPage() {
 
     return () => {
       clearInterval(intervalId);
-      window.removeEventListener('navigate-dashboard', handleNavigate as EventListener);
     };
-  }, []);
+  }, [refreshUnread]);
 
-  const handleSelect = (section: DashboardSection) => {
-    setSelectedSection(section);
-  };
+  const badges = useMemo(() => countNotificationsBySection(unreadNotifications), [unreadNotifications]);
 
   const handleLogout = async () => {
     if (isLoggingOut) return;
@@ -196,7 +260,7 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const currentSection = sectionTitles[selectedSection];
+  const currentSection = SECTION_TITLES[selectedSection];
 
   return (
     <>
@@ -207,16 +271,19 @@ export default function AdminDashboardPage() {
       <SidebarProvider
         style={
           {
-            "--sidebar-width": "18rem",
+            // 19rem : « Gestion des commandes » tient avec une pastille à deux chiffres
+            "--sidebar-width": "19rem",
           } as React.CSSProperties
         }
       >
         <AdminSidebar
           selectedSection={selectedSection}
-          onSelect={handleSelect}
+          onSelect={navigateTo}
           onLogout={handleLogout}
           adminEmail={adminInfo?.email}
           adminName={adminInfo?.name}
+          badges={badges}
+          onNotificationsClick={() => setIsNotifOpen(true)}
           variant="inset"
         />
         <SidebarInset>
@@ -233,10 +300,10 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'models' && <DashboardModels />}
                 {selectedSection === 'catalogue' && <DashboardCatalogue />}
                 {selectedSection === 'facades' && <DashboardFacades />}
-                {selectedSection === 'configs' && <DashboardConfigs />}
-                {selectedSection === 'orders' && <DashboardOrders />}
+                {selectedSection === 'orders' && <DashboardOrderManagement tab={ordersTab} onTabChange={(tab) => goTo('orders', tab)} />}
                 {selectedSection === 'payments' && <DashboardPayments />}
-                {selectedSection === 'leads' && <DashboardLeads />}
+                {selectedSection === 'invoices' && <DashboardInvoices />}
+                {selectedSection === 'leads' && <DashboardLeads initialRequestId={linkedRequestId} />}
                 {selectedSection === 'appointments' && <DashboardAppointments />}
                 {selectedSection === 'calendar' && <DashboardCalendar />}
                 {selectedSection === 'avis' && <DashboardAvis />}
@@ -244,6 +311,7 @@ export default function AdminDashboardPage() {
                 {selectedSection === 'samples' && <DashboardSamples />}
                 {selectedSection === 'handles' && <DashboardHandles />}
                 {selectedSection === 'realisations' && <DashboardRealisations />}
+                {selectedSection === 'advice' && <DashboardAdvice />}
                 {selectedSection === 'password' && <DashboardPassword />}
               </div>
             </div>
@@ -254,7 +322,11 @@ export default function AdminDashboardPage() {
       <NotificationsModal
         isOpen={isNotifOpen}
         onClose={() => setIsNotifOpen(false)}
-        onUnreadCountChange={(c) => setUnreadCount(c)}
+        onUnreadCountChange={(c) => {
+          setUnreadCount(c);
+          // Notifications lues dans la fenêtre : les pastilles suivent
+          refreshUnread();
+        }}
       />
       <Toaster />
     </>

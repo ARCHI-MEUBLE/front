@@ -3,14 +3,19 @@ import { useRouter } from "next/router";
 import Link from "next/link";
 import Head from "next/head";
 import dynamic from "next/dynamic";
-import { CheckCircle, Home, Layers, ShoppingBag, Box } from "lucide-react";
+import { CheckCircle, Clock, Home, Layers, Lock, ShoppingBag, Box, XCircle } from "lucide-react";
 import { Header } from "@/components/Header";
 import { Breadcrumb } from "@/components/Breadcrumb";
+import { OrderProgressSteps } from "@/components/orders/OrderProgressSteps";
+import { DUE_PAYMENT_LABELS, duePayment, orderSteps } from "@/lib/orderProgress";
 import { useCustomer } from "@/context/CustomerContext";
 import { displayColorName, displayMaterialName } from "@/lib/displayNames";
+import { facadeColorLabel } from "@/components/facades/facadeColors";
 import { formatPrice } from "@/lib/format";
 import { handleModelsApi } from "@/lib/handleModelsApi";
 import { parseHandleDefaults, type HandleModel } from "@/lib/configurator/handles";
+import { parseWorktopJoint } from "@/lib/configurator/worktop";
+import { plinthHeightMm } from "@/lib/configurator/plinth";
 
 // Import dynamique du viewer 3D pour éviter les erreurs SSR
 const ThreeViewer = dynamic(() => import("@/components/configurator/ThreeViewer"), {
@@ -85,8 +90,14 @@ interface Order {
   total: number;
   status: string;
   shipping_address: string;
+  billing_address?: string;
   payment_method: string;
   payment_status: string;
+  payment_strategy?: string;
+  deposit_amount?: number | string;
+  remaining_amount?: number | string;
+  deposit_payment_status?: string;
+  balance_payment_status?: string;
   created_at: string;
   items?: OrderItem[];
   samples?: OrderSample[];
@@ -222,8 +233,84 @@ export default function OrderConfirmationPage() {
   const samplesTotal = order.samples?.reduce((sum, s) => sum + (s.price || 0) * s.quantity, 0) || 0;
   const areSamplesFree = samplesTotal === 0;
 
-  // Message principal selon le type de commande
-  const getMainMessage = () => {
+  // État réel de la commande : la page servait de « Commande confirmée ! » à toutes, payées ou non
+  const isPaid = order.payment_status === 'paid';
+  const isCancelled = order.status === 'cancelled';
+  // Meuble sur mesure du panier : l'atelier valide la commande (statut « confirmed ») avant le paiement
+  const awaitingValidation = !!hasConfigurations && order.status === 'pending' && !isPaid;
+  const due = isCancelled || awaitingValidation ? null : duePayment(order);
+  const depositPaid = order.payment_strategy === 'deposit' && order.deposit_payment_status === 'paid';
+  const madeOrPrepared = hasConfigurations || hasFacades ? 'Fabrication' : 'Préparation';
+
+  const header = (() => {
+    if (isCancelled) {
+      return { tone: 'cancelled', title: 'Commande annulée', message: 'Cette commande a été annulée. Pour toute question, écrivez-nous à contact@archimeuble.com.' };
+    }
+    if (awaitingValidation) {
+      return {
+        tone: 'waiting',
+        title: 'Commande reçue',
+        message: "Notre équipe vérifie votre meuble sur mesure. Vous recevrez un e-mail dès que la commande sera validée, avec le lien pour la payer.",
+      };
+    }
+    if (due && !depositPaid) {
+      return { tone: 'waiting', title: 'Commande enregistrée', message: 'Il ne reste plus qu’à la régler pour la lancer.' };
+    }
+    if (order.status === 'delivered') {
+      return { tone: 'success', title: 'Commande livrée', message: 'Merci pour votre confiance. Nous espérons que votre commande vous plaît !' };
+    }
+    if (order.status === 'shipped') {
+      return { tone: 'success', title: 'Commande expédiée', message: 'Votre commande est en route.' };
+    }
+    if (order.status === 'in_production') {
+      return { tone: 'success', title: `${madeOrPrepared} en cours`, message: 'Votre commande est entre les mains de notre atelier.' };
+    }
+    if (due) {
+      return { tone: 'success', title: 'Acompte reçu', message: `Le solde de ${formatPrice(due.amount)} reste à régler.` };
+    }
+    return {
+      tone: 'success',
+      title: isSamplesOnly && areSamplesFree ? 'Échantillons commandés !' : 'Commande confirmée !',
+      message: getMainMessage(),
+    };
+  })();
+  const HEADER_STYLES = {
+    success: { box: 'border-green-300 bg-green-50', icon: 'text-green-600', Icon: CheckCircle },
+    waiting: { box: 'border-black/15 bg-am-mist/40', icon: 'text-am-navy', Icon: Clock },
+    cancelled: { box: 'border-red-200 bg-red-50', icon: 'text-red-600', Icon: XCircle },
+  } as const;
+  const headerStyle = HEADER_STYLES[header.tone as keyof typeof HEADER_STYLES];
+
+  const statusLabel = isCancelled
+    ? 'Annulée'
+    : awaitingValidation
+      ? 'En attente de validation'
+      : order.status === 'delivered'
+        ? 'Livrée'
+        : order.status === 'shipped'
+          ? 'Expédiée'
+          : order.status === 'in_production'
+            ? `${madeOrPrepared} en cours`
+            : isPaid
+              ? 'Payée'
+              : depositPaid
+                ? 'Acompte payé'
+                : 'En attente de paiement';
+
+  const progress = orderSteps(order, {
+    first: [
+      {
+        label: 'Commande passée',
+        done: true,
+        detail: new Date(order.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }),
+      },
+      ...(hasConfigurations ? [{ label: 'Validée par l’atelier', done: !awaitingValidation, detail: '' }] : []),
+    ],
+    makingLabel: madeOrPrepared,
+  });
+
+  // Message principal selon le type de commande (fonction déclarée : appelée plus haut, dans « header »)
+  function getMainMessage() {
     if (isSamplesOnly) {
       return 'Vos échantillons vont être préparés et expédiés sous 24-48h.';
     }
@@ -240,50 +327,12 @@ export default function OrderConfirmationPage() {
       return 'Merci pour votre commande. Vos articles vont être préparés pour l\'expédition.';
     }
     return 'Merci pour votre commande. Nous préparons vos articles.';
-  };
-
-  // Prochaines étapes selon le type
-  const getNextSteps = () => {
-    if (isSamplesOnly) {
-      return [
-        'Préparation de vos échantillons sous 24-48h',
-        'Vous serez notifié par email à chaque étape'
-      ];
-    }
-    if (hasConfigurations) {
-      return [
-        'Mise en production de vos meubles',
-        'Vous serez notifié par email à chaque étape'
-      ];
-    }
-    if (hasFacades && hasCatalogueItems) {
-      return [
-        'Fabrication de vos façades et préparation de vos articles',
-        'Vous serez notifié par email à chaque étape'
-      ];
-    }
-    if (hasFacades) {
-      return [
-        'Fabrication de vos façades sur mesure',
-        'Vous serez notifié par email à chaque étape'
-      ];
-    }
-    if (hasCatalogueItems) {
-      return [
-        'Préparation de vos articles pour l\'expédition',
-        'Vous serez notifié par email à chaque étape'
-      ];
-    }
-    return [
-      'Préparation de vos articles pour l\'expédition',
-      'Notification par email lors de l\'envoi'
-    ];
-  };
+  }
 
   return (
     <>
       <Head>
-        <title>Commande confirmée - ArchiMeuble</title>
+        <title>{`Commande ${order.order_number} - ArchiMeuble`}</title>
         <meta name="robots" content="noindex" />
       </Head>
       <Header />
@@ -299,19 +348,27 @@ export default function OrderConfirmationPage() {
             ]}
           />
 
-          {/* Success Message */}
-          <div className="border border-green-300 bg-green-50 p-6 text-center mb-6">
-            <CheckCircle className="h-16 w-16 text-green-600 mx-auto mb-4" />
-            <h1 className="text-2xl font-semibold text-black mb-2">
-              {isSamplesOnly && areSamplesFree ? 'Échantillons commandés !' : 'Commande confirmée !'}
-            </h1>
-            <p className="text-black/75 mb-4">
-              {getMainMessage()}
-            </p>
+          {/* État de la commande, et paiement à faire s'il en reste un */}
+          <div className={`border ${headerStyle.box} p-6 text-center mb-6`}>
+            <headerStyle.Icon className={`h-16 w-16 ${headerStyle.icon} mx-auto mb-4`} />
+            <h1 className="text-2xl font-semibold text-black mb-2">{header.title}</h1>
+            <p className="text-black/75 mb-4">{header.message}</p>
             <div className="inline-flex items-center gap-2 bg-white border border-black/20 px-4 py-2">
               <span className="text-sm font-medium text-black/75">Numéro de commande:</span>
               <span className="text-sm font-semibold text-black">{order.order_number}</span>
             </div>
+            {due && (
+              <div className="mt-5">
+                <Link
+                  href={`/checkout?order_id=${order.id}`}
+                  className="inline-flex h-12 items-center justify-center gap-2 bg-am-navy px-6 text-sm font-medium text-white transition-colors hover:bg-am-navy/90"
+                >
+                  <Lock className="h-4 w-4" />
+                  {DUE_PAYMENT_LABELS[due.type]} : {formatPrice(due.amount)}
+                </Link>
+                <p className="mt-2 text-xs text-black/60">Paiement sécurisé sur la page de Stripe</p>
+              </div>
+            )}
           </div>
 
           {/* Order Summary */}
@@ -337,8 +394,12 @@ export default function OrderConfirmationPage() {
                 </div>
                 <div>
                   <p className="eyebrow-lg text-black/60 mb-1">Statut</p>
-                  <span className="inline-flex items-center gap-2 bg-green-100 px-3 py-1 text-xs font-medium text-green-800">
-                    {order.payment_status === 'paid' ? '✅ Payée' : '✅ Confirmée'}
+                  <span
+                    className={`inline-flex items-center gap-2 px-3 py-1 text-xs font-medium ${
+                      isCancelled ? 'bg-red-100 text-red-800' : isPaid || depositPaid ? 'bg-green-100 text-green-800' : 'bg-am-mist text-am-navy'
+                    }`}
+                  >
+                    {statusLabel}
                   </span>
                 </div>
               </div>
@@ -371,6 +432,9 @@ export default function OrderConfirmationPage() {
                               imageUrl={styling.colorImage}
                               hasSocle={styling.socle && styling.socle !== 'none'}
                               socle={styling.socle || 'none'}
+                              socleHeightMm={plinthHeightMm(styling.socle, styling.socleHeight)}
+                              hasWorktop={configData?.features?.worktop === true}
+                              worktopJoint={parseWorktopJoint(configData?.features?.worktopJoint)}
                               rootZone={advancedZones}
                               selectedZoneIds={[]}
                               componentColors={configData?.componentColors}
@@ -410,7 +474,7 @@ export default function OrderConfirmationPage() {
                   <div className="space-y-2">
                     {order.facade_items!.map((facade, index) => {
                       const config = facade.config || (typeof facade.config_data === 'string' ? JSON.parse(facade.config_data) : facade.config_data);
-                      const materialName = displayColorName(config?.material?.name) || 'Matériau';
+                      const materialName = facadeColorLabel(config?.material) || 'Matériau';
                       const width = config?.width ? (config.width / 10) : 0;
                       const height = config?.height ? (config.height / 10) : 0;
                       const depth = config?.depth || 19;
@@ -530,39 +594,35 @@ export default function OrderConfirmationPage() {
                 <p className="eyebrow-lg text-black/60 mb-1">Adresse de livraison</p>
                 <p className="text-sm text-black whitespace-pre-line">{order.shipping_address}</p>
               </div>
+              {order.billing_address?.trim() && order.billing_address.trim() !== order.shipping_address?.trim() && (
+                <div>
+                  <p className="eyebrow-lg text-black/60 mb-1">Adresse de facturation</p>
+                  <p className="text-sm text-black whitespace-pre-line">{order.billing_address}</p>
+                </div>
+              )}
 
               {/* Total */}
               <div className="border-t-2 border-am-navy pt-3">
                 <div className="flex justify-between items-center">
-                  <span className="text-base font-semibold text-black">Total payé</span>
+                  <span className="text-base font-semibold text-black">{isPaid ? 'Total payé' : 'Total'}</span>
                   <span className="text-xl font-semibold text-black">
-                    {isSamplesOnly ? 'Gratuit' : formatPrice(order.total)}
+                    {isSamplesOnly && areSamplesFree ? 'Gratuit' : formatPrice(order.total)}
                   </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Next Steps */}
-          <div className="border border-black/10 bg-white p-4 mb-6">
-            <h3 className="text-sm font-semibold text-black mb-3">Prochaines étapes</h3>
-            <ol className="space-y-2 text-sm text-black/75">
-              <li className="flex gap-2">
-                <span className="flex-shrink-0 h-5 w-5 rounded-full bg-green-100 flex items-center justify-center text-xs text-green-700 font-medium">1</span>
-                <span>Un email de confirmation a été envoyé à <strong>{order.customer_email || customer?.email}</strong></span>
-              </li>
-              {getNextSteps().map((step, index) => (
-                <li key={index} className="flex gap-2">
-                  <span className="flex-shrink-0 h-5 w-5 rounded-full bg-green-100 flex items-center justify-center text-xs text-green-700 font-medium">{index + 2}</span>
-                  <span>{step}</span>
-                </li>
-              ))}
-              <li className="flex gap-2">
-                <span className="flex-shrink-0 h-5 w-5 rounded-full bg-green-100 flex items-center justify-center text-xs text-green-700 font-medium">{getNextSteps().length + 2}</span>
-                <span>Vous êtes informé par email à chaque étape de votre commande</span>
-              </li>
-            </ol>
-          </div>
+          {/* Suivi : mêmes étapes que la page d'un devis accepté */}
+          {!isCancelled && (
+            <div className="border border-black/10 bg-white p-4 mb-6">
+              <h3 className="text-sm font-semibold text-black mb-4">Suivi de votre commande</h3>
+              <OrderProgressSteps steps={progress} />
+              <p className="mt-4 text-sm text-black/65">
+                Vous êtes informé par e-mail à chaque étape, à l&apos;adresse <strong>{order.customer_email || customer?.email}</strong>.
+              </p>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex flex-col sm:flex-row gap-3">

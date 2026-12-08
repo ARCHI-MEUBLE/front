@@ -22,6 +22,7 @@ const ThreeViewer = dynamic(() => import('@/components/configurator/ThreeViewer'
 import DimensionsPanel from '@/components/configurator/DimensionsPanel';
 import StepNav from '@/components/configurator/steps/StepNav';
 import StepIntro from '@/components/configurator/steps/StepIntro';
+import StepHelp from '@/components/configurator/steps/StepHelp';
 import StepSection from '@/components/configurator/steps/StepSection';
 import DivisionSteps, { zoneAtLevel, type DivisionLevel } from '@/components/configurator/steps/DivisionSteps';
 import ZoneQuickMenu from '@/components/configurator/steps/ZoneQuickMenu';
@@ -41,6 +42,7 @@ import ZoneColorPicker from '@/components/configurator/ZoneColorPicker';
 import SocleSelector from '@/components/configurator/SocleSelector';
 import RoundedEdgesSelector from '@/components/configurator/RoundedEdgesSelector';
 import InstallationToggle from '@/components/configurator/InstallationToggle';
+import WorktopToggle from '@/components/configurator/WorktopToggle';
 import MaterialSelector, { ComponentColors, type ColorComponent } from '@/components/configurator/MaterialSelector';
 import PriceDisplay from '@/components/configurator/PriceDisplay';
 import { fetchPriceEstimate, formatPriceRange, savedQuoteFrom, type PriceEstimate } from '@/lib/pricing';
@@ -95,13 +97,24 @@ import {
   type HandleDefaults,
   type HandleModel,
 } from '@/lib/configurator/handles';
-import { leafHandleFromPrompt, matchGroupDoor, zoneFacadeCodes } from '@/lib/configurator/promptHandles';
+import { buildFurniturePromptText } from '@/lib/configurator/promptWriter';
+import { parsePromptRootZone, parsePromptWholeDoor } from '@/lib/configurator/promptZones';
+import {
+  DEFAULT_WORKTOP_JOINT,
+  fetchWorktopDefaultColorId,
+  parseWorktopJoint,
+  promptHasWorktop,
+  worktopColorChoice,
+  type WorktopJoint,
+} from '@/lib/configurator/worktop';
 import { handleModelsApi } from '@/lib/handleModelsApi';
-import HandleSelector from '@/components/configurator/HandleSelector';
+import HandleSelector, { type HandleOpeningType } from '@/components/configurator/HandleSelector';
 import { normalizeZoneSplitRatios } from '@/lib/configurator/zoneUtils';
 import { ConfigurationSummary } from '@/components/configurator/ConfigurationSummary';
 import { computeZoneStats, findParentZone, getZoneSize, listLeafZones } from '@/lib/configurator/zoneStats';
-import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
+
+import { getUsableWidthMm, getZoneInteriorSizeMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM, ROUNDED_EDGE_DEFAULT_DEPTH_MM } from '@/lib/configurator/zoneBounds';
+import { PLINTH_DEFAULT_HEIGHT_MM, parsePlinthHeight, plinthHeightMm, promptWoodPlinth } from '@/lib/configurator/plinth';
 
 // Défonce pour plinthe (mm) : valeurs de départ, ajustables à la main dans l'étape Base & bords
 const PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM = 80;
@@ -111,7 +124,7 @@ import { displayColorName } from '@/lib/displayNames';
 import { findConstraintIssues, type ConstraintIssue, type DimensionKey, type IssueKind } from '@/lib/configurator/constraints';
 import { describeConstraintFix, fixConstraintIssues } from '@/lib/configurator/constraintFix';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
-import { extendSelection, groupSelection, selectableNeighborIds } from '@/lib/configurator/zoneSelection';
+import { extendSelection, groupSelection, removableSelectedIds, selectableNeighborIds, selectedUnitIds, shrinkSelection } from '@/lib/configurator/zoneSelection';
 import { removeSection, removeSeparators } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 
@@ -330,7 +343,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   };
 
   const isEditMode = mode === 'edit' && queryConfigId;
-  const isViewMode = mode === 'view' && queryConfigId;
+  // Lecture seule : une configuration enregistrée (?configId=) ou un meuble partagé (?partage=, ouvert depuis l'admin
+  // « Demandes & devis »), sans rien modifier ni écraser la sauvegarde locale du visiteur
+  const isViewMode = mode === 'view' && (queryConfigId || typeof router.query[SHARE_QUERY_PARAM] === 'string');
   const configIdToEdit = queryConfigId ? Number(queryConfigId) : null;
 
   useEffect(() => {
@@ -367,12 +382,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     height: number;
     depth: number;
     socle: string;
+    // Hauteur du caisson bois (mm) ; absente : 100
+    socleHeight?: number;
     roundedLeft?: boolean;
     roundedLeftWidth?: number;
     roundedLeftDepth?: number;
     roundedRight?: boolean;
     roundedRightWidth?: number;
     roundedRightDepth?: number;
+    worktop?: boolean;
+    worktopJoint?: WorktopJoint;
     rootZone: Zone;
     finish: string;
     doorType?: 'none' | 'single' | 'double';
@@ -395,6 +414,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [height, setHeight] = useState(730);
   const [depth, setDepth] = useState(500);
   const [socle, setSocle] = useState('none');
+  // Hauteur (mm) du caisson bois : 80, 100, 120 ou 150 (voir lib/configurator/plinth.ts). Sans effet hors caisson bois.
+  const [socleHeight, setSocleHeight] = useState<number>(PLINTH_DEFAULT_HEIGHT_MM);
   const [roundedLeft, setRoundedLeft] = useState(false);
   const [roundedLeftWidth, setRoundedLeftWidth] = useState(ROUNDED_EDGE_DEFAULT_WIDTH_MM);
   const [roundedLeftDepth, setRoundedLeftDepth] = useState(ROUNDED_EDGE_DEFAULT_DEPTH_MM);
@@ -404,16 +425,25 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Défonce pour plinthe (mm) : seulement affichée/utile pour un caisson bois (socle === 'wood')
   const [plintheDefonceHeight, setPlintheDefonceHeight] = useState(PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM);
   const [plintheDefonceWidth, setPlintheDefonceWidth] = useState(PLINTHE_DEFONCE_DEFAULT_WIDTH_MM);
+  // Plateau de meuble (étape Portes & tiroirs) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
+  // socle (voir lib/configurator/worktop.ts)
+  const [worktop, setWorktop] = useState(false);
+  // Jonction du plateau avec les portes, en applique seulement : il avance sur leur façade, ou elles montent le couvrir
+  const [worktopJoint, setWorktopJoint] = useState<WorktopJoint>(DEFAULT_WORKTOP_JOINT);
+  // Couleur de base du plateau réglée dans l'admin (Prix & livraison > Plateau) ; null : celle de la structure
+  const [worktopDefaultColorId, setWorktopDefaultColorId] = useState<number | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchWorktopDefaultColorId(controller.signal).then((id) => {
+      if (!controller.signal.aborted) setWorktopDefaultColorId(id);
+    });
+    return () => controller.abort();
+  }, []);
   // Largeur réellement disponible pour poser portes/cloisons : la largeur déclarée (width), réduite
   // du côté gauche et/ou droit selon les bords avant arrondis actifs. À utiliser pour toute
   // disposition interne (ZoneEditor, DivisionSteps, taille affichée d'un compartiment...), jamais
   // pour l'enveloppe extérieure (récap, prix, export) qui reste sur `width`.
   const usableWidthMm = getUsableWidthMm(width, roundedLeft ? roundedLeftWidth : 0, roundedRight ? roundedRightWidth : 0);
-  // Code DSL pour les bords arrondis (voir char=="Z" dans procedure_real.py) : "Zg(largeur,profondeur)"
-  // et/ou "Zd(largeur,profondeur)", chacun avec ses propres réglages.
-  const roundedFlag =
-    (roundedLeft ? `Zg(${Math.round(roundedLeftWidth)},${Math.round(roundedLeftDepth)})` : '') +
-    (roundedRight ? `Zd(${Math.round(roundedRightWidth)},${Math.round(roundedRightDepth)})` : '');
   const [finish, setFinish] = useState('Aggloméré');
   const [color, setColor] = useState(DEFAULT_COLOR_HEX);
   const [colorLabel, setColorLabel] = useState('Aggloméré naturel');
@@ -429,6 +459,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [handleModels, setHandleModels] = useState<HandleModel[]>([]);
   const [handleModelsLoading, setHandleModelsLoading] = useState(true);
   const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
+  // Étape Ouvertures : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le même
+  // menu que l'étape Poignées, restreint par forme. « Système sans poignée » écrit directement dans handleDefaults
+  // (noHandles) ou dans la zone sélectionnée (handleHidden, voir handles.ts) : un vrai retrait, enregistré comme le reste.
+  const [openingType, setOpeningType] = useState<HandleOpeningType | null>(null);
 
   const [doorsOpen, setDoorsOpen] = useState(true);
   const [showDecorations, setShowDecorations] = useState(true);
@@ -808,6 +842,20 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     [templatePrompt, shelfCount]
   );
 
+  // Couleur du plateau : choix du client, sinon couleur de base de l'admin ; null : celle de la structure. Ajoutée aux
+  // couleurs par partie envoyées à la vue 3D, au calcul du prix, à l'enregistrement et à la génération.
+  const worktopColor = useMemo(() => {
+    const adminDefault =
+      worktopDefaultColorId === null
+        ? null
+        : Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])).find((option) => option.id === worktopDefaultColorId) ?? null;
+    return worktopColorChoice(componentColors.worktop, adminDefault);
+  }, [componentColors.worktop, materialsMap, worktopDefaultColorId]);
+  const componentColorsWithWorktop = useMemo<ComponentColors>(
+    () => (worktop && worktopColor ? { ...componentColors, worktop: worktopColor } : componentColors),
+    [worktop, worktopColor, componentColors]
+  );
+
   // Meuble exporté pour la réalité augmentée (section « Voir chez moi ») : celui de la vue 3D, sans pièce ni sélection
   const arFurniture = useMemo<ThreeViewerProps>(() => ({
     width,
@@ -817,6 +865,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     imageUrl: selectedColorImage,
     hasSocle: socle !== 'none',
     socle,
+    socleHeightMm: plinthHeightMm(socle, socleHeight),
+    hasWorktop: worktop,
+    worktopJoint,
     roundedLeft,
     roundedLeftWidth,
     roundedLeftDepth,
@@ -825,7 +876,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     roundedRightDepth,
     rootZone,
     isBuffet: templatePrompt?.startsWith('M2') || templatePrompt?.startsWith('M3'),
-    componentColors,
+    componentColors: componentColorsWithWorktop,
     useMultiColor,
     doorType,
     doorSide,
@@ -834,7 +885,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     // Poignées : dans configKey aussi, un autre modèle ou sens de pose refait l'export
     handleModels,
     handleDefaults,
-  }), [width, height, depth, color, selectedColorImage, socle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, rootZone, templatePrompt, componentColors, useMultiColor, doorType, doorSide, mountingStyle, deletedPanelIds, handleModels, handleDefaults]);
+  }), [width, height, depth, color, selectedColorImage, socle, socleHeight, worktop, worktopJoint, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, rootZone, templatePrompt, componentColorsWithWorktop, useMultiColor, doorType, doorSide, mountingStyle, deletedPanelIds, handleModels, handleDefaults]);
   const arConfigKey = useMemo(
     () => JSON.stringify({ ...arFurniture, deletedPanelIds: Array.from(deletedPanelIds) }),
     [arFurniture, deletedPanelIds]
@@ -850,6 +901,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [viewLocked, setViewLocked] = useState(false);
   const chooseView = useCallback((view3D: boolean) => {
     setShow3DView(view3D);
+    setViewLocked(true);
+  }, []);
+  // 3D indisponible sur l'appareil (WebGL bloqué ou absent, voir lib/webgl.ts) : on reste sur le plan 2D, qui permet
+  // toute la configuration, au lieu de laisser la page planter
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const handleWebGLUnavailable = useCallback(() => {
+    setWebglUnavailable(true);
+    setShow3DView(false);
     setViewLocked(true);
   }, []);
 
@@ -894,6 +953,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     return list;
   }, [materialTypesForSelection]);
 
+  // Toutes les couleurs, toutes matières : une partie ou une façade peut venir d'une autre matière que le meuble
+  const allColorOptions = useMemo<SampleColor[]>(
+    () => Object.values(materialsMap).flatMap((types) => types.flatMap((type) => type.colors || [])),
+    [materialsMap]
+  );
+
   const selectedColorOption = useMemo<SampleColor | null>(() => {
     if (selectedColorId == null) return null;
     return colorsForMaterial.find((option) => option.id === selectedColorId) || null;
@@ -909,7 +974,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Les étapes Portes, Tiroirs et Finitions agissent sur un compartiment précis : on en présélectionne un
+    // Les étapes Portes et Finitions agissent sur un compartiment précis : on en présélectionne un
     const firstLeafId = (zone: Zone | null) => (zone ? listLeafZones(zone)[0]?.id : undefined);
     if (step === STEP.DOORS) {
       const keepSelection =
@@ -922,17 +987,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
-    } else if (step === STEP.DRAWERS) {
-      if (!(selectedZoneIds.length === 1 && selectedZone?.type === 'leaf')) {
-        const leafId = firstLeafId(selectedZone ?? rootZone);
-        if (leafId) {
-          setSelectedZoneIds([leafId]);
-          setZoneTouched(true);
-        }
-      }
-    } else if (step === STEP.HANDLES) {
-      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le meuble ; un clic sur une porte
-      // ou un tiroir règle ensuite sa poignée à part
+    } else if (step === STEP.OPENINGS) {
+      // Ouvertures : sans façade à poignée sélectionnée, on part du choix pour tout le
+      // meuble ; un clic sur une porte ou un tiroir règle ensuite sa poignée à part
       const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
       if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
     } else if (step === STEP.FINISHES) {
@@ -964,6 +1021,37 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (zoneId) setZoneTouched(true);
   }, [activeStep, rootZone, selectedZoneIds]);
 
+  // Vue 3D : un clic sélectionne toujours une seule zone, y compris à l'étape Portes. Pour grouper des
+  // compartiments voisins, on passe par le bouton « + » de leur case (handleAddNeighbor)
+  const handleZoneSelect3D = useCallback((zoneId: string | null) => {
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(zoneId ? [zoneId] : []);
+    if (zoneId) setZoneTouched(true);
+  }, []);
+
+  // Bouton « + » d'un compartiment voisin : ajoute ce compartiment à la sélection actuelle
+  const handleAddNeighbor = useCallback((zoneId: string) => {
+    const extended = extendSelection(rootZone, selectedZoneIds, zoneId);
+    if (!extended) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(extended.ids);
+    setZoneTouched(true);
+  }, [rootZone, selectedZoneIds]);
+
+  // Bouton « − » d'un compartiment choisi : le retire de la sélection actuelle (seul, il la vide)
+  const handleRemoveFromSelection = useCallback((zoneId: string) => {
+    const units = selectedUnitIds(rootZone, selectedZoneIds);
+    if (units.length === 1 && units[0] === zoneId) {
+      setSelectedPanelIds(new Set());
+      setSelectedZoneIds([]);
+      return;
+    }
+    const shrunk = shrinkSelection(rootZone, selectedZoneIds, zoneId);
+    if (!shrunk) return;
+    setSelectedPanelIds(new Set());
+    setSelectedZoneIds(shrunk.ids);
+  }, [rootZone, selectedZoneIds]);
+
   // Cote du meuble saisie dans le plan 2D (double-clic), déjà ramenée dans les limites
   const handlePlanDimensionChange = useCallback((key: DimensionKey, valueMm: number) => {
     if (key === 'width') setWidth(valueMm);
@@ -974,6 +1062,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
     () => (activeStep === STEP.DOORS && !isViewMode ? selectableNeighborIds(rootZone, selectedZoneIds) : []),
+    [activeStep, isViewMode, rootZone, selectedZoneIds]
+  );
+
+  // Compartiments de la sélection que l'on peut en retirer : signalés dans la vue 3D (une case seule aussi : pour la désélectionner)
+  const removableZoneIds = useMemo(
+    () => (activeStep === STEP.DOORS && !isViewMode && selectedZoneIds.length > 0 ? removableSelectedIds(rootZone, selectedZoneIds) : []),
     [activeStep, isViewMode, rootZone, selectedZoneIds]
   );
 
@@ -1011,8 +1105,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Mêmes dimensions pour la vérification et pour le bouton « Corriger » (largeur intérieure : bords arrondis déduits)
   const roundedWidthMm = (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0);
   const constraintDims = useMemo(
-    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm }),
-    [width, height, depth, usableWidthMm, roundedWidthMm]
+    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm, hasSocle: socle !== 'none' }),
+    [width, height, depth, usableWidthMm, roundedWidthMm, socle]
   );
   const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
   const hasZoneIssues = constraintIssues.length > 0;
@@ -1085,12 +1179,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     return {
       title,
-      size: isMulti ? null : getZoneSize(rootZone, selectedZone.id, usableWidthMm, height),
+      size: isMulti ? null : getZoneInteriorSizeMm(rootZone, selectedZone.id, usableWidthMm, height, socle !== 'none'),
       neighbours,
       parentId: parent?.id ?? null,
       canDelete: !isMulti && !!parent,
     };
-  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height]);
+  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height, socle]);
 
   // Menu de la planche choisie dans la vue 3D : son nom et de quoi la retirer (ou la remettre)
   const panelMenu = useMemo(() => {
@@ -1155,10 +1249,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       (activeStep === STEP.DIMENSIONS || activeStep === STEP.BASE_AND_EDGES || activeStep === STEP.MATERIALS)
     );
 
-  // Couleur de chaque partie du meuble telle qu'affichée : en couleur unique, toutes les parties la partagent
+  // Couleur de chaque partie du meuble telle qu'affichée : en couleur unique, toutes les parties la partagent, sauf le
+  // plateau qui garde la sienne (voir worktopColor)
   const singleColorEntry = { colorId: selectedColorId, hex: color || DEFAULT_COLOR_HEX, imageUrl: selectedColorImage };
   const displayedComponentColors: ComponentColors = useMultiColor
-    ? componentColors
+    ? { ...componentColors, worktop: worktopColor ?? componentColors.structure }
     : {
         structure: singleColorEntry,
         doors: singleColorEntry,
@@ -1166,6 +1261,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         shelves: singleColorEntry,
         back: singleColorEntry,
         base: singleColorEntry,
+        worktop: worktopColor ?? singleColorEntry,
       };
 
   // Couleur « par défaut » de la façade sélectionnée : celle de la partie du meuble (portes ou tiroirs),
@@ -1175,7 +1271,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       selectedZone?.content === 'drawer' || selectedZone?.content === 'push_drawer' ? 'drawers' : 'doors'
     ];
   const selectedFacadeDefaultName =
-    colorsForMaterial.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
+    allColorOptions.find((option) => option.id === selectedFacadeDefault.colorId)?.name ?? null;
   // Une niche, elle, prend par défaut le fond du meuble en plus sombre
   const selectedIsNiche = selectedZone?.content === 'niche';
 
@@ -1186,7 +1282,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       componentColors.drawers.colorId === componentColors.structure.colorId);
   const facadeColorLabel = facadeSameAsStructure
     ? null
-    : colorsForMaterial.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
+    : allColorOptions.find((option) => option.id === componentColors.doors.colorId)?.name || 'Personnalisée';
 
   // Prix : estimé par le backend, qui refait le même calcul à l'enregistrement. Un quart de seconde après le dernier
   // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
@@ -1199,12 +1295,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       fetchPriceEstimate(
         {
           dimensions: { width, height, depth },
-          styling: { materialKey: selectedMaterialKey, finish, socle, colorId: selectedColorId },
-          features: { doorType, mountingStyle, installation },
+          styling: { materialKey: selectedMaterialKey, finish, socle, socleHeight: parsePlinthHeight(socleHeight), colorId: selectedColorId },
+          features: { doorType, mountingStyle, installation, worktop },
           advancedZones: rootZone,
           handles: handleDefaults,
           useMultiColor,
-          componentColors,
+          componentColors: componentColorsWithWorktop,
           deletedPanelIds: Array.from(deletedPanelIds),
         },
         controller.signal,
@@ -1223,7 +1319,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [initialConfigApplied, width, height, depth, selectedMaterialKey, finish, socle, selectedColorId, doorType, mountingStyle, installation, rootZone, handleDefaults, useMultiColor, componentColors, deletedPanelIds]);
+  }, [initialConfigApplied, width, height, depth, selectedMaterialKey, finish, socle, socleHeight, selectedColorId, doorType, mountingStyle, installation, worktop, rootZone, handleDefaults, useMultiColor, componentColorsWithWorktop, deletedPanelIds]);
 
   // Devis de la configuration ouverte (prix enregistré, éventuellement ajusté par l'atelier) : c'est lui qui est payé
   const savedQuote = useMemo(() => (editingConfiguration ? savedQuoteFrom(editingConfiguration) : null), [editingConfiguration]);
@@ -1244,6 +1340,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       height,
       depth,
       socle,
+      socleHeight,
       roundedLeft,
       roundedLeftWidth,
       roundedLeftDepth,
@@ -1252,6 +1349,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       roundedRightDepth,
       plintheDefonceHeight,
       plintheDefonceWidth,
+      worktop,
+      worktopJoint,
       rootZone,
       finish,
       color,
@@ -1276,7 +1375,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     } catch (e) {
       console.warn('❌ Impossible de sauvegarder dans localStorage', e);
     }
-  }, [id, loading, width, height, depth, socle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, plintheDefonceHeight, plintheDefonceWidth, rootZone, finish, selectedColorId, useMultiColor, componentColors, doorType, doorSide, mountingStyle, installation, color, localStorageKey, isViewMode, initialConfigApplied, showRestoreDialog, doorsOpen, showDecorations, deletedPanelIds, handleDefaults]);
+  }, [id, loading, width, height, depth, socle, socleHeight, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, plintheDefonceHeight, plintheDefonceWidth, worktop, worktopJoint, rootZone, finish, selectedColorId, useMultiColor, componentColors, doorType, doorSide, mountingStyle, installation, color, localStorageKey, isViewMode, initialConfigApplied, showRestoreDialog, doorsOpen, showDecorations, deletedPanelIds, handleDefaults]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1377,15 +1476,17 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     }
 
     const compact = prompt.replace(/\s+/g, '');
-    if (/S2/.test(compact)) setSocle('wood');
+    // « S2 » (caisson bois de 100 mm) ou « S2(120) » (hauteur choisie) ; « S » : pieds métal
+    const woodPlinth = promptWoodPlinth(compact);
+    if (woodPlinth !== null) setSocle('wood');
     else if (/S(?!\d)/.test(compact)) setSocle('metal');
     else setSocle('none');
+    setSocleHeight(woodPlinth ?? PLINTH_DEFAULT_HEIGHT_MM);
 
-    const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
     // "Zg(largeur,profondeur)"/"Zd(largeur,profondeur)" par côté (voir char=="Z" dans
     // procedure_real.py) ; paramètres optionnels (-> valeurs par défaut) ; "Z" seul (rétrocompatible,
     // sans Zg/Zd à proximité) = les deux côtés avec les mêmes réglages. On relit le reste complet du
-    // prompt (pas flagsPart, qui s'arrête aux lettres/chiffres et couperait les parenthèses).
+    // prompt (pas seulement les lettres qui suivent les dimensions, ce qui couperait les parenthèses).
     const afterDims = compact.match(/M\d+\([^)]+\)(.*)/)?.[1] || '';
     const zgMatch = afterDims.match(/Zg(?:\(([\d.]+),([\d.]+)\))?/);
     const zdMatch = afterDims.match(/Zd(?:\(([\d.]+),([\d.]+)\))?/);
@@ -1402,98 +1503,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     };
     applySide(zgMatch || zBothMatch, setRoundedLeft, setRoundedLeftWidth, setRoundedLeftDepth);
     applySide(zdMatch || zBothMatch, setRoundedRight, setRoundedRightWidth, setRoundedRightDepth);
-    if (/P2/.test(flagsPart)) setDoorType('double');
-    else if (/P/.test(flagsPart)) {
-      setDoorType('single');
-      if (flagsPart.includes('Pd')) setDoorSide('right');
-      else setDoorSide('left');
-    } else {
-      setDoorType('none');
-    }
+    setWorktop(promptHasWorktop(compact));
+    // Porte battante du meuble entier : jamais une porte coulissante, vitrée ou push (portes de case)
+    const wholeDoor = parsePromptWholeDoor(compact);
+    setDoorType(wholeDoor.doorType);
+    setDoorSide(wholeDoor.doorSide);
 
-    const parseZones = (str: string, idPrefix: string): Zone => {
-      const hMatch = str.match(/^H(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      const vMatch = str.match(/^V(?:\[([^\]]+)\]|(\d+))\((.*)\)$/);
-      // Porte de groupe, avec son chiffre de poignée éventuel (« Pg1( », « P21( ») ; « P2( » reste une double porte
-      const gMatch = matchGroupDoor(str);
-
-      if (hMatch || vMatch || gMatch) {
-        const isH = !!hMatch;
-        const isV = !!vMatch;
-        const isG = !!gMatch && !isH && !isV;
-
-        const match = hMatch || vMatch;
-        const ratiosStr = isH || isV ? match![1] : gMatch!.ratios;
-        const inner = isH || isV ? match![3] : gMatch!.inner;
-        
-        const parts: string[] = [];
-        let current = '';
-        let depth = 0;
-        for (let i = 0; i < inner.length; i++) {
-          // Les virgules des ratios `[25,50,25]` ne séparent pas des enfants
-          if (inner[i] === '(' || inner[i] === '[') depth++;
-          if (inner[i] === ')' || inner[i] === ']') depth--;
-          if (inner[i] === ',' && depth === 0) {
-            parts.push(current);
-            current = '';
-          } else {
-            current += inner[i];
-          }
-        }
-        parts.push(current);
-
-        const ratios = ratiosStr ? ratiosStr.split(',').map(r => parseFloat(r)) : undefined;
-
-        const orderedParts = isH ? [...parts].reverse() : parts;
-        const orderedRatios = isH && ratios ? [...ratios].reverse() : ratios;
-
-        const zoneType = isH ? 'horizontal' : (isV ? 'vertical' : 'leaf');
-        
-        let detectedType: 'horizontal' | 'vertical' | 'leaf' = zoneType;
-        if (isG) {
-          if (inner.startsWith('H')) detectedType = 'horizontal';
-          else if (inner.startsWith('V')) detectedType = 'vertical';
-          else detectedType = 'leaf';
-        }
-
-        return {
-          id: idPrefix,
-          type: detectedType,
-          doorContent: isG ? gMatch!.doorContent : undefined,
-          ...(isG ? gMatch!.handle : {}),
-          children: orderedParts.map((p, idx) => parseZones(p, `${idPrefix}-${idx}`)),
-          splitRatio: (orderedRatios && orderedRatios.length === 2) ? orderedRatios[0] : undefined,
-          splitRatios: (orderedRatios && orderedRatios.length > 2) ? orderedRatios : undefined,
-        };
-      }
-
-      return {
-        id: idPrefix,
-        type: 'leaf',
-        content: (
-          str.includes('To') ? 'push_drawer' :
-          str.includes('T') ? 'drawer' :
-          str.includes('D') ? 'dressing' :
-          str.includes('P2') ? 'door_double' :
-          str.includes('Pc') ? 'sliding_door' :
-          str.includes('Pm') ? 'mirror_door' :
-          str.includes('Po') ? 'push_door' :
-          str.includes('Pd') ? 'door_right' :
-          (str.includes('P') || str.includes('Pg')) ? 'door' :
-          str.includes('p') ? 'pegboard' :
-          'empty'
-        ) as ZoneContent,
-        // Chiffre de poignée : un sens de pose (le modèle reste celui du meuble), ou l'ancien bouton / encastrée
-        ...leafHandleFromPrompt(str),
-      };
-    };
-
-    const structurePart = compact.replace(/M\d+\([^)]+\)[^HVD]*/, '');
-    if (structurePart && !['P', 'P2', 'Pg', 'Pd'].includes(structurePart)) {
-      setRootZone(parseZones(structurePart, 'root'));
-    } else {
-      setRootZone({ id: 'root', type: 'leaf', content: 'empty' });
-    }
+    // Arbre de zones du texte, proportions ramenées en pourcentages (voir lib/configurator/promptZones.ts)
+    setRootZone(parsePromptRootZone(compact));
   }, []);
 
   const loadModel = useCallback(async () => {
@@ -1619,12 +1636,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               height: configToRestore.height || (dims ? parseInt(dims[3]) : 2000),
               depth: configToRestore.depth || (dims ? parseInt(dims[2]) : 400),
               socle: configToRestore.socle || 'none',
+              socleHeight: parsePlinthHeight(configToRestore.socleHeight),
               roundedLeft: configToRestore.roundedLeft || false,
               roundedLeftWidth: configToRestore.roundedLeftWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM,
               roundedLeftDepth: configToRestore.roundedLeftDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM,
               roundedRight: configToRestore.roundedRight || false,
               roundedRightWidth: configToRestore.roundedRightWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM,
               roundedRightDepth: configToRestore.roundedRightDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM,
+              worktop: configToRestore.worktop === true,
+              worktopJoint: parseWorktopJoint(configToRestore.worktopJoint),
               rootZone: JSON.parse(JSON.stringify(configToRestore.rootZone)),
               finish: configToRestore.finish || 'Aggloméré',
               doorType: configToRestore.doorType || 'none',
@@ -1632,47 +1652,23 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
             });
           } else {
             const compact = modelData.prompt.replace(/\s+/g, '');
+            const initWoodPlinth = promptWoodPlinth(compact);
             let initSocle = 'none';
-            if (/S2/.test(compact)) initSocle = 'wood';
+            if (initWoodPlinth !== null) initSocle = 'wood';
             else if (/S(?!\d)/.test(compact)) initSocle = 'metal';
 
-            const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
-            let initDoorType: 'none' | 'single' | 'double' = 'none';
-            let initDoorSide: 'left' | 'right' = 'left';
-            
-            if (/P2/.test(flagsPart)) initDoorType = 'double';
-            else if (/P/.test(flagsPart)) {
-              initDoorType = 'single';
-              initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
-            }
+            const { doorType: initDoorType, doorSide: initDoorSide } = parsePromptWholeDoor(compact);
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
               height: dims ? parseInt(dims[3]) : 1130,
               depth: dims ? parseInt(dims[2]) : 350,
               socle: initSocle,
+              socleHeight: initWoodPlinth ?? PLINTH_DEFAULT_HEIGHT_MM,
+              worktop: promptHasWorktop(compact),
               rootZone: JSON.parse(JSON.stringify(initRootZone)),
               finish: 'Aggloméré',
               doorType: initDoorType,
@@ -1714,47 +1710,23 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
             const dims = promptToUse.match(/\((\d+),(\d+),(\d+)\)/);
             const compact = promptToUse.replace(/\s+/g, '');
+            const initWoodPlinth = promptWoodPlinth(compact);
             let initSocle = 'none';
-            if (/S2/.test(compact)) initSocle = 'wood';
+            if (initWoodPlinth !== null) initSocle = 'wood';
             else if (/S(?!\d)/.test(compact)) initSocle = 'metal';
 
-            const flagsPart = compact.match(/M\d+\([^)]+\)([A-Za-z0-9]*)/)?.[1] || '';
-            let initDoorType: 'none' | 'single' | 'double' = 'none';
-            let initDoorSide: 'left' | 'right' = 'left';
-            
-            if (/P2/.test(flagsPart)) initDoorType = 'double';
-            else if (/P/.test(flagsPart)) {
-              initDoorType = 'single';
-              initDoorSide = flagsPart.includes('Pd') ? 'right' : 'left';
-            }
+            const { doorType: initDoorType, doorSide: initDoorSide } = parsePromptWholeDoor(compact);
 
-            let initRootZone: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-            const hStruct = compact.match(/H(\d+)\(([^)]*)\)/);
-            const vStruct = compact.match(/V(\d+)\(([^)]*)\)/);
-
-            if (hStruct) {
-              const inner = hStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'horizontal', children };
-            } else if (vStruct) {
-              const inner = vStruct[2];
-              const children = inner.split(',').map((content: string, idx: number) => ({
-                id: `zone-${idx}`,
-                type: 'leaf' as const,
-                content: (content.includes('T') ? 'drawer' : content.includes('D') ? 'dressing' : content.includes('P') ? 'door' : 'empty') as ZoneContent,
-              }));
-              initRootZone = { id: 'root', type: 'vertical', children };
-            }
+            // Même lecture que le configurateur : le modèle par défaut est celui qui s'affiche
+            const initRootZone = parsePromptRootZone(compact);
 
             setInitialConfig({
               width: dims ? parseInt(dims[1]) : 1500,
               height: dims ? parseInt(dims[3]) : 1130,
               depth: dims ? parseInt(dims[2]) : 350,
               socle: initSocle,
+              socleHeight: initWoodPlinth ?? PLINTH_DEFAULT_HEIGHT_MM,
+              worktop: promptHasWorktop(compact),
               rootZone: JSON.parse(JSON.stringify(initRootZone)),
               finish: 'Aggloméré',
               doorType: initDoorType,
@@ -1769,6 +1741,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         if (configToRestore.height) setHeight(configToRestore.height);
         if (configToRestore.depth) setDepth(configToRestore.depth);
         if (configToRestore.socle) setSocle(configToRestore.socle);
+        setSocleHeight(parsePlinthHeight(configToRestore.socleHeight));
         if (configToRestore.roundedLeft !== undefined) setRoundedLeft(configToRestore.roundedLeft);
         if (configToRestore.roundedLeftWidth !== undefined) setRoundedLeftWidth(configToRestore.roundedLeftWidth);
         if (configToRestore.roundedLeftDepth !== undefined) setRoundedLeftDepth(configToRestore.roundedLeftDepth);
@@ -1777,6 +1750,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         if (configToRestore.roundedRightDepth !== undefined) setRoundedRightDepth(configToRestore.roundedRightDepth);
         if (configToRestore.plintheDefonceHeight !== undefined) setPlintheDefonceHeight(configToRestore.plintheDefonceHeight);
         if (configToRestore.plintheDefonceWidth !== undefined) setPlintheDefonceWidth(configToRestore.plintheDefonceWidth);
+        if (configToRestore.worktop !== undefined) setWorktop(configToRestore.worktop === true);
+        if (configToRestore.worktopJoint !== undefined) setWorktopJoint(parseWorktopJoint(configToRestore.worktopJoint));
         if (configToRestore.rootZone) setRootZone(normalizeZoneSplitRatios(configToRestore.rootZone));
         if (configToRestore.finish) setFinish(configToRestore.finish);
         if (configToRestore.color) setColor(configToRestore.color);
@@ -1829,7 +1804,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Meuble partagé affiché : ?partage quitte l'adresse. Un rechargement propose alors de reprendre les modifications
   // faites depuis (sauvegarde locale) au lieu de rouvrir le meuble tel qu'il a été partagé.
   useEffect(() => {
-    if (!initialConfigApplied || typeof router.query[SHARE_QUERY_PARAM] !== 'string') return;
+    // En lecture seule, le lien partagé reste dans l'adresse : c'est lui qui garde la page en lecture seule
+    if (!initialConfigApplied || typeof router.query[SHARE_QUERY_PARAM] !== 'string' || router.query.mode === 'view') return;
     const query = { ...router.query };
     delete query[SHARE_QUERY_PARAM];
     router.replace({ pathname: router.pathname, query }, undefined, { shallow: true });
@@ -1845,12 +1821,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setHeight(initialConfig.height);
     setDepth(initialConfig.depth);
     setSocle(initialConfig.socle);
+    setSocleHeight(parsePlinthHeight(initialConfig.socleHeight));
     setRoundedLeft(initialConfig.roundedLeft || false);
     setRoundedLeftWidth(initialConfig.roundedLeftWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM);
     setRoundedLeftDepth(initialConfig.roundedLeftDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM);
     setRoundedRight(initialConfig.roundedRight || false);
     setRoundedRightWidth(initialConfig.roundedRightWidth || ROUNDED_EDGE_DEFAULT_WIDTH_MM);
     setRoundedRightDepth(initialConfig.roundedRightDepth || ROUNDED_EDGE_DEFAULT_DEPTH_MM);
+    setWorktop(initialConfig.worktop === true);
+    setWorktopJoint(parseWorktopJoint(initialConfig.worktopJoint));
     setRootZone(normalizeZoneSplitRatios(JSON.parse(JSON.stringify(initialConfig.rootZone))));
     setFinish(initialConfig.finish);
     setDoorType(initialConfig.doorType || 'none');
@@ -1876,12 +1855,15 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     if (c.height) setHeight(c.height);
     if (c.depth) setDepth(c.depth);
     if (c.socle) setSocle(c.socle);
+    setSocleHeight(parsePlinthHeight(c.socleHeight));
     if (c.roundedLeft !== undefined) setRoundedLeft(c.roundedLeft);
     if (c.roundedLeftWidth !== undefined) setRoundedLeftWidth(c.roundedLeftWidth);
     if (c.roundedLeftDepth !== undefined) setRoundedLeftDepth(c.roundedLeftDepth);
     if (c.roundedRight !== undefined) setRoundedRight(c.roundedRight);
     if (c.roundedRightWidth !== undefined) setRoundedRightWidth(c.roundedRightWidth);
     if (c.roundedRightDepth !== undefined) setRoundedRightDepth(c.roundedRightDepth);
+    if (c.worktop !== undefined) setWorktop(c.worktop === true);
+    if (c.worktopJoint !== undefined) setWorktopJoint(parseWorktopJoint(c.worktopJoint));
     if (c.rootZone) {
       setRootZone(normalizeZoneSplitRatios(JSON.parse(JSON.stringify(c.rootZone))));
     }
@@ -1916,112 +1898,37 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     setInitialConfigApplied(true);
   };
 
-  const buildPromptFromZoneTree = useCallback((zone: Zone, currentPath: string = ''): string => {
-    // Code de la porte (Pg, Pd, P2, Pm, Po) et du contenu (T, To, D), chiffre de poignée compris
-    const { door: doorCode, leaf: leafChar } = zoneFacadeCodes(zone, handleModels, handleDefaults);
-
-    if (zone.type === 'leaf') {
-      // n(décalage signé en mm) : 0/absent = affleurante (par défaut, au nu de la façade),
-      // négatif = encastrée, positif = débordante — voir le bloc char=="n" dans procedure_real.py
-      // (glass_shelf et le chiffre de poignée du tiroir sont gérés par zoneFacadeCodes, ci-dessus)
-      const nicheChar = zone.content === 'niche' ? (zone.nicheOffset ? `n(${Math.round(zone.nicheOffset)})` : 'n') : '';
-      let finalLeaf = doorCode + leafChar + nicheChar;
-
-      if (zone.hasCableHole) {
-        finalLeaf += 'c';
-      }
-      if (zone.hasDressing && zone.content !== 'dressing') {
-        finalLeaf += 'D';
-      }
-      return finalLeaf;
-    }
-
-    const isHorizontal = zone.type === 'horizontal';
-    const children = zone.children || [];
-    const childCount = children.length;
-
-    const orderedChildren = isHorizontal ? [...children].reverse() : children;
-    const childPrompts = orderedChildren.map((c, i) => {
-        const childIdx = isHorizontal ? (childCount - 1 - i) : i;
-        const nextPath = isHorizontal ? `${currentPath}r${childIdx}-` : `${currentPath}c${childIdx}-`;
-        return buildPromptFromZoneTree(c, nextPath);
-    });
-
-    let prefix = isHorizontal ? 'H' : 'V';
-    
-    const allChildrenAreDrawers = childCount >= 2 && children.every(c => c.content === 'drawer' || c.content === 'push_drawer');
-    
-    if (isHorizontal && allChildrenAreDrawers) {
-        prefix += 'I';
-    } else if (childCount === 2) {
-        const sepId = isHorizontal ? `separator-h-${currentPath}h0-0` : `separator-v-${currentPath}v0-0`;
-        if (deletedPanelIds.has(sepId)) {
-            prefix += 'I';
-        }
-    } else if (childCount > 2) {
-        let allDeleted = true;
-        for (let i = 0; i < childCount - 1; i++) {
-            const sepId = isHorizontal ? `separator-h-${currentPath}h${i}-0` : `separator-v-${currentPath}v${i}-0`;
-            if (!deletedPanelIds.has(sepId)) {
-                allDeleted = false;
-                break;
-            }
-        }
-        if (allDeleted) {
-            prefix += 'I';
-        }
-    }
-
-    let zoneCode = '';
-
-    if (zone.splitRatio !== undefined && childCount === 2) {
-      const r1 = Math.round(zone.splitRatio);
-      const r2 = 100 - r1;
-      const ratios = isHorizontal ? [r2, r1] : [r1, r2];
-      zoneCode = `${prefix}[${ratios[0]},${ratios[1]}](${childPrompts.join(',')})`;
-    } else if (zone.splitRatios && zone.splitRatios.length === childCount && childCount > 2) {
-      const ratios = isHorizontal ? [...zone.splitRatios].reverse() : zone.splitRatios;
-      const ratiosStr = ratios.map(r => Math.round(r)).join(',');
-      zoneCode = `${prefix}[${ratiosStr}](${childPrompts.join(',')})`;
-    } else {
-      zoneCode = `${prefix}${childCount}(${childPrompts.join(',')})`;
-    }
-
-    if (doorCode) {
-      return doorCode + '(' + zoneCode + ')';
-    }
-
-    return zoneCode;
-  }, [deletedPanelIds, handleModels, handleDefaults]);
+  // Texte de génération du meuble affiché (lib/configurator/promptWriter.ts) : le même pour le générateur Python, la
+  // configuration enregistrée et le modèle du catalogue. `forGenerator` : type « M1 », le seul que le générateur lit
+  // avec les 3 cotes du configurateur.
+  const buildPromptText = useCallback(
+    (forGenerator: boolean): string =>
+      buildFurniturePromptText({
+        type: templatePrompt?.match(/^(M[1-5])\(/)?.[1] ?? (typeof id === 'string' ? id.split('(')[0] : null),
+        width,
+        depth,
+        height,
+        roundedLeft: roundedLeft ? { width: roundedLeftWidth, depth: roundedLeftDepth } : null,
+        roundedRight: roundedRight ? { width: roundedRightWidth, depth: roundedRightDepth } : null,
+        socle,
+        socleHeight,
+        worktop,
+        doorType,
+        doorSide,
+        root: rootZone,
+        deletedPanelIds,
+        handleModels,
+        handleDefaults,
+        forGenerator,
+      }),
+    [templatePrompt, id, width, depth, height, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, socle, socleHeight, worktop, doorType, doorSide, rootZone, deletedPanelIds, handleModels, handleDefaults]
+  );
 
   // Code de génération Python (modèle GLB et plan DXF de fabrication) du meuble affiché ; null sans modèle de départ
-  const buildGenerationPrompt = useCallback((): string | null => {
-    const match = templatePrompt?.match(/^(M[1-5])\(([^)]+)\)(.*)$/);
-    if (!match) return null;
-
-    let prompt = `${match[1]}(${width},${depth},${height})`;
-    const flagsMatch = (match[3] || '').match(/^([^HV\[]*)/);
-    let flags = (flagsMatch ? flagsMatch[1] : '').replace(/[PTD]/g, '');
-
-    flags = flags.replace(/S2?/g, '');
-    if (socle === 'metal') flags += 'S';
-    else if (socle === 'wood') flags += 'S2';
-
-    // Z (bords arrondis) doit précéder tout ce qui pose les planches latérales (E, déjà dans
-    // originalFlags le cas échéant) — voir char=="Z" dans procedure_real.py
-    flags = flags.replace(/Z[gd]?(\([^)]*\))?/g, '');
-    flags = `${roundedFlag}${flags}`;
-
-    if (!hasZoneSpecificDoors) {
-      if (doorType === 'double') flags += 'P2';
-      else if (doorType === 'single') flags += doorSide === 'left' ? 'Pg' : 'Pd';
-    }
-
-    prompt += flags;
-    const zonePrompt = buildPromptFromZoneTree(rootZone);
-    if (zonePrompt && zonePrompt.trim()) prompt += zonePrompt;
-    return prompt;
-  }, [templatePrompt, width, depth, height, socle, roundedFlag, hasZoneSpecificDoors, doorType, doorSide, buildPromptFromZoneTree, rootZone]);
+  const buildGenerationPrompt = useCallback(
+    (): string | null => (/^M[1-5]\(/.test(templatePrompt ?? '') ? buildPromptText(true) : null),
+    [templatePrompt, buildPromptText]
+  );
 
   // Modèle GLB et plan DXF de fabrication, générés par le serveur au moment d'enregistrer : ils correspondent au meuble
   // enregistré. (Ils étaient refaits à chaque modification : une exécution Python par réglage, inutile tant qu'on
@@ -2034,6 +1941,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       let singleColor: string | undefined;
       let furnitureColors: FurnitureColors | undefined;
 
+      // Plateau d'une autre couleur : couleurs par partie, même quand le reste du meuble est d'une seule couleur
+      const worktopHex = worktop ? worktopColor?.hex || undefined : undefined;
       if (useMultiColor) {
         furnitureColors = {
           structure: componentColors.structure.hex || DEFAULT_COLOR_HEX,
@@ -2042,7 +1951,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           base: componentColors.base.hex || DEFAULT_COLOR_HEX,
           shelves: componentColors.shelves.hex || DEFAULT_COLOR_HEX,
           back: componentColors.back.hex || DEFAULT_COLOR_HEX,
+          worktop: worktopHex,
         };
+      } else if (worktopHex) {
+        const single = selectedColorOption?.hex || color || DEFAULT_COLOR_HEX;
+        furnitureColors = { structure: single, drawers: single, doors: single, base: single, shelves: single, back: single, worktop: worktopHex };
       } else {
         singleColor = selectedColorOption?.hex || undefined;
       }
@@ -2070,7 +1983,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     } finally {
       setGenerating(false);
     }
-  }, [buildGenerationPrompt, selectedColorOption, useMultiColor, componentColors, doorType, deletedPanelIds, rootZone]);
+  }, [buildGenerationPrompt, selectedColorOption, useMultiColor, componentColors, worktop, worktopColor, color, doorType, deletedPanelIds, rootZone]);
 
   const handleToggleDoors = useCallback(() => {
     setDoorsOpen(prev => !prev);
@@ -2091,8 +2004,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Couleur d'une partie du meuble : les autres parties gardent la leur
   const handleComponentColorChange = (component: ColorComponent, option: SampleColor) => {
     const entry = { colorId: option.id, hex: option.hex || DEFAULT_COLOR_HEX, imageUrl: option.image_url || null };
+    // Le plateau a sa couleur à part : le reste du meuble ne change pas
+    if (component === 'worktop') {
+      setComponentColors((prev) => ({ ...prev, worktop: entry }));
+      return;
+    }
     setUseMultiColor(true);
-    setComponentColors({ ...displayedComponentColors, [component]: entry });
+    // Le plateau reste sur son propre choix (sinon la couleur de base de l'admin le suivrait)
+    setComponentColors({ ...displayedComponentColors, worktop: componentColors.worktop, [component]: entry });
     // La structure donne la couleur principale (récapitulatif, enregistrement)
     if (component === 'structure') applySingleColor(option);
   };
@@ -2120,18 +2039,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
       const finalImageUrl = modelForm.imageUrl;
 
-      const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-      const match = templatePrompt?.match(regex);
-      const meubleType = match?.[1] || (id as string)?.split('(')[0] || 'M1';
-
-      let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}bF`;
-      if (socle === 'metal') fullPrompt += 'S';
-      else if (socle === 'wood') fullPrompt += 'S2';
-
-      const zonePrompt = buildPromptFromZoneTree(rootZone);
-      if (zonePrompt) {
-        fullPrompt += zonePrompt;
-      }
+      // Même texte que celui d'une configuration enregistrée (avant : sans « E », donc sans côtés ni dessus au générateur)
+      const fullPrompt = buildPromptText(false);
 
       const currentConfigData = {
         dimensions: { width, depth, height },
@@ -2145,12 +2054,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           colorImage: selectedColorImage,
           selectedColorId,
           socle,
+          socleHeight: parsePlinthHeight(socleHeight),
         },
-        features: { doorsOpen, doorType, doorSide, mountingStyle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth },
+        features: { doorsOpen, doorType, doorSide, mountingStyle, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, worktop, worktopJoint },
         advancedZones: JSON.parse(JSON.stringify(rootZone)),
         handles: handleDefaults,
         useMultiColor,
-        componentColors,
+        componentColors: componentColorsWithWorktop,
         // Comme buildConfigPayload : le prix du modèle, calculé par le backend, suit les panneaux retirés
         deletedPanelIds: Array.from(deletedPanelIds),
       };
@@ -2217,14 +2127,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Le meuble affiché dans le format enregistré en base, et son code de fabrication : ce que gardent « Valider » et le
   // lien de partage
   const buildConfigPayload = () => {
-    const regex = /^(M[1-5])\(([^)]+)\)(.*)$/;
-    const match = templatePrompt?.match(regex);
-    const meubleType = match?.[1] || 'M1';
-
-    let fullPrompt = `${meubleType}(${width},${depth},${height})${roundedFlag}EbF`;
-    if (socle === 'metal') fullPrompt += 'S';
-    else if (socle === 'wood') fullPrompt += 'S2';
-    fullPrompt += buildPromptFromZoneTree(rootZone);
+    const fullPrompt = buildPromptText(false);
 
     const configData = {
       dimensions: { width, depth, height },
@@ -2238,13 +2141,14 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
         colorImage: selectedColorImage,
         selectedColorId,
         socle,
+        socleHeight: parsePlinthHeight(socleHeight),
       },
-      features: { doorsOpen, doorType, doorSide, mountingStyle, installation, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth },
+      features: { doorsOpen, doorType, doorSide, mountingStyle, installation, roundedLeft, roundedLeftWidth, roundedLeftDepth, roundedRight, roundedRightWidth, roundedRightDepth, worktop, worktopJoint },
       advancedZones: rootZone,
       // Poignée du meuble ; celle d'une porte ou d'un tiroir est dans sa zone
       handles: handleDefaults,
       useMultiColor,
-      componentColors,
+      componentColors: componentColorsWithWorktop,
       deletedPanelIds: Array.from(deletedPanelIds),
     };
 
@@ -2363,7 +2267,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     const { mode, ...rest } = router.query;
     router.push({
       pathname: router.pathname,
-      query: { ...rest, mode: 'edit' },
+      // Meuble partagé (sans configuration enregistrée) : le configurateur ordinaire, à partager de nouveau une fois modifié
+      query: rest.configId ? { ...rest, mode: 'edit' } : rest,
     }, undefined, { shallow: true });
   }, [router]);
 
@@ -2463,6 +2368,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     height,
     depth,
     hasSocle: socle !== 'none',
+    plinthHeightMm: plinthHeightMm(socle, socleHeight),
+    hasWorktop: worktop,
     onSelectZone: handleZoneClick,
     isAdminCreateModel,
     hideCanvas: true,
@@ -2659,6 +2566,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
               <div className="absolute inset-0">
                 {!show3DView ? (
                   <div ref={planViewportRef} className="h-full w-full overflow-auto bg-am-paper px-3 pb-3 pt-14 sm:px-8 sm:pb-8 sm:pt-20">
+                    {webglUnavailable && (
+                      <p role="status" className="m-0 mb-3 text-center text-xs leading-snug text-black/70 sm:text-sm">
+                        La vue 3D ne peut pas s&apos;afficher sur cet appareil : configurez votre meuble avec ce plan.
+                      </p>
+                    )}
                     <ZoneEditor
                       rootZone={rootZone}
                       selectedZoneIds={selectedZoneIds}
@@ -2668,6 +2580,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       height={height}
                       depth={depth}
                       hasSocle={socle !== 'none'}
+                      plinthHeightMm={plinthHeightMm(socle, socleHeight)}
+                      hasWorktop={worktop}
                       roundedLeft={roundedLeft}
                       roundedLeftWidthMm={roundedLeftWidth}
                       roundedRight={roundedRight}
@@ -2681,6 +2595,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                   </div>
                 ) : (
                   <ThreeViewer
+                    onWebGLUnavailable={handleWebGLUnavailable}
                     width={width}
                     height={height}
                     depth={depth}
@@ -2688,6 +2603,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     imageUrl={selectedColorImage}
                     hasSocle={socle !== 'none'}
                     socle={socle}
+                    socleHeightMm={plinthHeightMm(socle, socleHeight)}
+                    hasWorktop={worktop}
+                    worktopJoint={worktopJoint}
                     roundedLeft={roundedLeft}
                     roundedLeftWidth={roundedLeftWidth}
                     roundedLeftDepth={roundedLeftDepth}
@@ -2698,7 +2616,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     selectedZoneIds={highlightedZoneIds}
                     selectionTint={activeStep !== STEP.MATERIALS}
                     neighborZoneIds={neighborZoneIds}
-                    onSelectZone={isViewMode ? undefined : handleZoneClick}
+                    onAddNeighbor={isViewMode ? undefined : handleAddNeighbor}
+                    removableZoneIds={removableZoneIds}
+                    onRemoveFromSelection={isViewMode ? undefined : handleRemoveFromSelection}
+                    onSelectZone={isViewMode ? undefined : handleZoneSelect3D}
                     isBuffet={furnitureStructure?.isBuffet}
                     doorsOpen={doorsOpen}
                     showDecorations={showDecorations}
@@ -2706,7 +2627,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     roomScene={roomScene}
                     roomLightsOn={roomLightsOn}
                     onToggleDoors={isViewMode ? undefined : handleToggleDoors}
-                    componentColors={componentColors}
+                    componentColors={componentColorsWithWorktop}
                     useMultiColor={useMultiColor}
                     doorType={doorType}
                     doorSide={doorSide}
@@ -2737,7 +2658,9 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     type="button"
                     onClick={() => chooseView(true)}
                     aria-pressed={show3DView}
-                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors ${
+                    disabled={webglUnavailable}
+                    title={webglUnavailable ? "La vue 3D n'est pas disponible sur cet appareil" : undefined}
+                    className={`flex items-center gap-1.5 border-l border-black/10 px-3 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       show3DView
                         ? 'bg-am-navy text-white'
                         : 'text-black/65 hover:bg-am-mist/30 hover:text-black'
@@ -3009,6 +2932,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                 color={color}
                 colorLabel={colorLabel}
                 socle={socle}
+                socleHeight={socleHeight}
+                worktop={worktop}
                 rootZone={rootZone}
                 priceEstimate={priceEstimate}
                 priceError={priceError}
@@ -3059,7 +2984,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </div>
                     )}
 
-                    <StepIntro step={CONFIG_STEPS[activeStep - 1]} total={LAST_STEP} />
+                    <StepIntro
+                      step={CONFIG_STEPS[activeStep - 1]}
+                      total={LAST_STEP}
+                      help={<StepHelp activeStep={activeStep} onGoToStep={goToStep} />}
+                    />
 
                     {activeStep === STEP.DIMENSIONS && (
                       <div className="space-y-4">
@@ -3090,10 +3019,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
                     {activeStep === STEP.BASE_AND_EDGES && (
                       <>
-                        <StepSection title="Pieds & socle" aside="Pour tout le meuble">
+                        <StepSection title="Socle" aside="Pour tout le meuble">
                           <SocleSelector
                             value={socle}
                             onChange={setSocle}
+                            height={socleHeight}
+                            onHeightChange={setSocleHeight}
                             defonceHeight={plintheDefonceHeight}
                             defonceWidth={plintheDefonceWidth}
                             onDefonceHeightChange={setPlintheDefonceHeight}
@@ -3127,6 +3058,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                         selectedZoneIds={selectedZoneIds}
                         width={usableWidthMm}
                         height={height}
+                        hasSocle={socle !== 'none'}
                         onRootZoneChange={setRootZone}
                         onSelectedZoneIdsChange={setSelectedZoneIds}
                         openStep={divisionLevel}
@@ -3140,10 +3072,20 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
                         </StepSection>
 
-                        <StepSection title="Portes" aside="Pour le compartiment sélectionné">
+                        <StepSection title="Plateau" aside="Pour tout le meuble">
+                          <WorktopToggle
+                            checked={worktop}
+                            onChange={setWorktop}
+                            mountingStyle={mountingStyle}
+                            joint={worktopJoint}
+                            onJointChange={setWorktopJoint}
+                          />
+                        </StepSection>
+
+                        <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
-                              Cliquez sur un compartiment du meuble pour lui poser une porte.
+                              Cliquez sur un compartiment du meuble pour lui poser une porte, un tiroir ou une niche.
                             </ZoneEmptyState>
                           ) : (
                             <ZoneEditor
@@ -3153,26 +3095,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             />
                           )}
                           <p className="text-[11px] leading-relaxed text-black/65">
-                            Astuce : maintenez Maj et cliquez sur un compartiment voisin pour poser une seule porte sur l&apos;ensemble.
+                            {/* Un simple clic sur un voisin l'ajoute à la sélection (handleZoneClick) : Maj n'est pas nécessaire */}
+                            Astuce : pour poser une seule porte sur plusieurs compartiments, cliquez ensuite sur un compartiment
+                            voisin (entouré de pointillés dans la vue 3D). La croix du petit menu efface la sélection pour recommencer.
                           </p>
                         </StepSection>
                       </>
-                    )}
-
-                    {activeStep === STEP.DRAWERS && (
-                      <StepSection title="Tiroirs, niches & rangements" aside="Pour le compartiment sélectionné">
-                        {selectedZoneIds.length === 0 ? (
-                          <ZoneEmptyState>
-                            Cliquez sur un compartiment du meuble pour lui poser un tiroir ou une niche.
-                          </ZoneEmptyState>
-                        ) : (
-                          <ZoneEditor
-                            {...zoneEditorProps}
-                            hideDimensions
-                            controlSections={['storage']}
-                          />
-                        )}
-                      </StepSection>
                     )}
 
                     {activeStep === STEP.MATERIALS && (
@@ -3188,6 +3116,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           hiddenComponents={[
                             ...(zoneStats.doors === 0 ? (['doors'] as const) : []),
                             ...(zoneStats.drawers === 0 ? (['drawers'] as const) : []),
+                            ...(!worktop ? (['worktop'] as const) : []),
                           ]}
                         />
 
@@ -3231,8 +3160,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
-                    {activeStep === STEP.HANDLES && (
-                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
+                    {activeStep === STEP.OPENINGS && (
+                      <StepSection title="Ouvertures" aside="Tout le meuble ou une façade">
                         {hasHandleFacades ? (
                           <HandleSelector
                             rootZone={rootZone}
@@ -3242,6 +3171,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             defaults={handleDefaults}
                             onDefaultsChange={setHandleDefaults}
                             onRootZoneChange={setRootZone}
+                            openingType={openingType}
+                            onOpeningTypeChange={setOpeningType}
                           />
                         ) : (
                           <ZoneEmptyState>
@@ -3268,7 +3199,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           )}
                         </StepSection>
 
-                        <StepSection title="Pose et montage" aside="Pour tout le meuble">
+                        <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
                           <InstallationToggle
                             checked={installation}
                             onChange={setInstallation}
@@ -3288,6 +3219,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             facadeColorLabel={facadeColorLabel}
                             mountingStyle={mountingStyle}
                             socle={socle}
+                            socleHeight={socleHeight}
+                            worktop={worktop}
                             stats={zoneStats}
                             handles={handlesSummary}
                             installation={installation}

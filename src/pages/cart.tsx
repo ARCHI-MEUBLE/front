@@ -12,6 +12,7 @@ import { countCartItems, notifyCartChanged } from '@/lib/cartCount';
 import { fetchCartShipping, shippingLines, type CartShipping } from '@/lib/shippingApi';
 import { cartTotals, isTrueFlag, sumItems, toAmount } from '@/lib/orderTotals';
 import FacadeDetailsModal from '@/components/facades/FacadeDetailsModal';
+import { facadeColorLabel } from '@/components/facades/facadeColors';
 import dynamic from 'next/dynamic';
 
 const Toaster = dynamic(
@@ -661,7 +662,7 @@ export default function Cart() {
                             {/* Info */}
                             <div className="min-w-0 flex-1">
                               <h3 className="font-medium text-black">
-                                Façade {displayColorName(facade.config.material?.name) || 'Sur mesure'}
+                                Façade {facadeColorLabel(facade.config.material) || 'Sur mesure'}
                               </h3>
                               <p className="mt-1 text-xs text-black/65">
                                 {facade.config.width / 10} × {facade.config.height / 10} cm · {facade.config.depth} mm

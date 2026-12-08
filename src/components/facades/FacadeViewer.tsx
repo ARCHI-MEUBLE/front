@@ -1,8 +1,13 @@
-import React, { forwardRef, useImperativeHandle, useMemo, useRef, useState, Suspense } from 'react';
-import { Canvas, useThree, useLoader, useFrame } from '@react-three/fiber';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, Suspense } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, ContactShadows, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
+import { Archive, DoorClosed, DoorOpen, RectangleVertical } from 'lucide-react';
+import { useSmoothedRotationY } from '@/components/configurator/scene/useSmoothed';
 import { FacadeConfig, FacadeDrilling } from '@/types/facade';
+import { WebGLFallbackMessage, WebGLGuard } from '@/components/three/WebGLGuard';
+import { HINGE_HOLES_NAME } from './facadeHinges';
+import { HINGE_PLATE_SIZE, exampleFurniture, hingeLayout, rotateWithDoor, type FurnitureBoard, type HingeLayout } from './facadeFurniture';
 
 interface FacadeViewerProps {
   config: FacadeConfig;
@@ -213,13 +218,10 @@ function FacadeBoxContent({
   );
 }
 
-// Composant principal de la façade avec animation d'ouverture
+// La façade seule, immobile : ce n'est pas une porte montée, elle ne s'ouvre pas. Les trous de charnières sont au dos.
 function FacadePanel({ config }: { config: FacadeConfig }) {
-  const { width, height, depth, material, drillings, hinges } = config;
-  const groupRef = useRef<THREE.Group>(null);
-  const [isOpen, setIsOpen] = useState(false);
-  const [targetRotation, setTargetRotation] = useState(0);
-  
+  const { width, height, depth, material, drillings } = config;
+
   // Conversion mm -> mètres pour Three.js
   const w = width / 1000;
   const h = height / 1000;
@@ -227,75 +229,115 @@ function FacadePanel({ config }: { config: FacadeConfig }) {
 
   const colorHex = material.color_hex || '#D8C7A1';
   const textureUrl = material.texture_url || '';
+  const colored = <ColoredFacadeBox colorHex={colorHex} w={w} h={h} d={d} drillings={drillings} />;
 
-  // Déterminer l'angle d'ouverture selon le sens (ouverture extérieure)
-  // Charnières à gauche → rotation négative (s'ouvre vers l'extérieur à droite)
-  // Charnières à droite → rotation positive (s'ouvre vers l'extérieur à gauche)
-  const openAngle = hinges.direction === 'left' ? -Math.PI / 2 : Math.PI / 2; // 90° ouverture extérieure
+  return textureUrl.trim() !== '' ? (
+    <Suspense fallback={colored}>
+      <TexturedFacadeBox textureUrl={textureUrl} colorHex={colorHex} w={w} h={h} d={d} drillings={drillings} />
+    </Suspense>
+  ) : (
+    colored
+  );
+}
 
-  // Animation progressive de la rotation
-  useFrame((state, delta) => {
-    if (groupRef.current) {
-      const current = groupRef.current.rotation.y;
-      const speed = 3; // Vitesse d'animation
-      const newRotation = THREE.MathUtils.lerp(current, targetRotation, delta * speed);
-      groupRef.current.rotation.y = newRotation;
-    }
+// Même angle d'ouverture que les portes du configurateur de meubles
+const DOOR_OPEN_ANGLE = Math.PI * 0.39;
+
+// Acier des charnières
+function HingeMetal({ shade = '#B9BEC5' }: { shade?: string }) {
+  return <meshStandardMaterial color={shade} metalness={0.7} roughness={0.35} />;
+}
+
+// Partie de la charnière fixée à la porte : boîtier encastré au dos, corps et articulation. Tourne avec la porte.
+function HingeDoorPart({ layout, holeX, y, radius, halfDepth }: { layout: HingeLayout; holeX: number; y: number; radius: number; halfDepth: number }) {
+  const bodyEnd = layout.knuckle.x + layout.side * 0.004;
+  const bodyLength = Math.max(0.012, Math.abs(bodyEnd - holeX));
+  return (
+    <group>
+      {/* Boîtier : affleure au dos de la porte, fond plus sombre */}
+      <mesh position={[holeX, y, -halfDepth - 0.0003]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[radius + 0.002, radius + 0.002, 0.0006, 32]} />
+        <HingeMetal />
+      </mesh>
+      <mesh position={[holeX, y, -halfDepth - 0.0007]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[radius * 0.75, radius * 0.75, 0.0004, 32]} />
+        <HingeMetal shade="#7E848B" />
+      </mesh>
+      {/* Corps posé sur le boîtier, jusqu'à l'articulation */}
+      <mesh position={[(holeX + bodyEnd) / 2, y, -halfDepth - 0.005]} castShadow>
+        <boxGeometry args={[bodyLength, 0.018, 0.008]} />
+        <HingeMetal />
+      </mesh>
+      <mesh position={[layout.knuckle.x, y, layout.knuckle.z]} castShadow>
+        <cylinderGeometry args={[0.005, 0.005, 0.022, 16]} />
+        <HingeMetal shade="#A7ACB3" />
+      </mesh>
+    </group>
+  );
+}
+
+// Partie fixée au meuble : embase vissée, et biellette jusqu'à l'articulation de la porte, recalculée à chaque image
+// pour rester accrochée pendant l'ouverture
+function HingeCabinetPart({ layout, y, swingRef }: { layout: HingeLayout; y: number; swingRef: React.RefObject<THREE.Group | null> }) {
+  const linkRef = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    const link = linkRef.current;
+    if (!link) return;
+    const knuckle = rotateWithDoor(layout, layout.knuckle, swingRef.current?.rotation.y ?? 0);
+    const dx = knuckle.x - layout.anchor.x;
+    const dz = knuckle.z - layout.anchor.z;
+    link.position.set((layout.anchor.x + knuckle.x) / 2, y, (layout.anchor.z + knuckle.z) / 2);
+    link.rotation.set(0, Math.atan2(-dz, dx), 0);
+    link.scale.set(Math.hypot(dx, dz), 1, 1);
   });
+  return (
+    <group>
+      <mesh position={[layout.plate.x, y, layout.plate.z]} castShadow>
+        <boxGeometry args={HINGE_PLATE_SIZE} />
+        <HingeMetal />
+      </mesh>
+      <mesh ref={linkRef} castShadow>
+        <boxGeometry args={[1, 0.014, 0.008]} />
+        <HingeMetal shade="#A7ACB3" />
+      </mesh>
+    </group>
+  );
+}
 
-  // Gérer le clic pour ouvrir/fermer
-  const handleClick = (e: any) => {
-    e.stopPropagation();
-    setIsOpen(!isOpen);
-    setTargetRotation(isOpen ? 0 : openAngle);
-  };
+// Façade montée sur le meuble d'exemple, avec ses charnières : elle pivote sur le bord de ses charnières, axe sur sa
+// face avant pour ne pas heurter le caisson. mountOffset : face du meuble où se vissent les embases.
+function HingedFacade({ config, open, mountOffset }: { config: FacadeConfig; open: boolean; mountOffset: number }) {
+  const swingRef = useRef<THREE.Group>(null);
+  const layout = hingeLayout(config.width, config.depth, config.hinges.direction, mountOffset);
+  const holes = config.drillings.filter((drilling) => drilling.typeName === HINGE_HOLES_NAME);
+  const w = config.width / 1000;
+  const h = config.height / 1000;
+  const halfDepth = config.depth / 2000;
+  useSmoothedRotationY(swingRef, open ? layout.side * DOOR_OPEN_ANGLE : 0);
 
-  // Position du pivot : exactement sur le bord où sont les charnières
-  // Le groupe parent sera à cette position et pivotera autour de son origine (0,0,0)
-  const pivotX = hinges.direction === 'left' ? -w / 2 : w / 2;
+  // Trous en % de la façade (même repère que les perçages dessinés au dos)
+  const hinges = holes.map((hole) => ({
+    id: hole.id,
+    x: (hole.x / 100 - 0.5) * w,
+    y: (hole.y / 100 - 0.5) * h,
+    radius: (hole.diameter ?? 26) / 2000,
+  }));
 
   return (
-    <group 
-      position={[pivotX, 0, 0]}
-      onClick={handleClick}
-      onPointerOver={() => document.body.style.cursor = 'pointer'}
-      onPointerOut={() => document.body.style.cursor = 'default'}
-    >
-      {/* Groupe rotatif - pivote autour de (0,0,0) local qui correspond au bord */}
-      <group ref={groupRef}>
-        {/* Décalage pour centrer la façade par rapport au pivot */}
-        <group position={[-pivotX, 0, 0]}>
-          {/* Rendu conditionnel: texture avec Suspense ou couleur simple */}
-          {textureUrl && textureUrl.trim() !== '' ? (
-            <Suspense fallback={
-              <ColoredFacadeBox
-                colorHex={colorHex}
-                w={w}
-                h={h}
-                d={d}
-                drillings={drillings}
-              />
-            }>
-              <TexturedFacadeBox
-                textureUrl={textureUrl}
-                colorHex={colorHex}
-                w={w}
-                h={h}
-                d={d}
-                drillings={drillings}
-              />
-            </Suspense>
-          ) : (
-            <ColoredFacadeBox
-              colorHex={colorHex}
-              w={w}
-              h={h}
-              d={d}
-              drillings={drillings}
-            />
-          )}
+    <group>
+      <group position={[layout.pivot.x, 0, layout.pivot.z]}>
+        <group ref={swingRef}>
+          <group position={[-layout.pivot.x, 0, -layout.pivot.z]}>
+            <FacadePanel config={config} />
+            {hinges.map((hinge) => (
+              <HingeDoorPart key={hinge.id} layout={layout} holeX={hinge.x} y={hinge.y} radius={hinge.radius} halfDepth={halfDepth} />
+            ))}
+          </group>
         </group>
       </group>
+      {hinges.map((hinge) => (
+        <HingeCabinetPart key={hinge.id} layout={layout} y={hinge.y} swingRef={swingRef} />
+      ))}
     </group>
   );
 }
@@ -385,6 +427,37 @@ function Grid({ width, height }: { width: number; height: number }) {
   );
 }
 
+// Planche du meuble d'exemple : teinte claire et neutre, pour que la façade reste ce qu'on regarde
+function CarcassBoard({ board }: { board: FurnitureBoard }) {
+  const [bw, bh, bd] = board.size;
+  const edges = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(bw, bh, bd)), [bw, bh, bd]);
+  return (
+    <group position={board.position}>
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={board.size} />
+        <meshStandardMaterial color="#EEEBE5" roughness={0.85} metalness={0} />
+      </mesh>
+      <lineSegments geometry={edges}>
+        <lineBasicMaterial color="#A8A49C" />
+      </lineSegments>
+    </group>
+  );
+}
+
+// Recule ou avance la caméra pour garder toute la façade dans le cadre quand ses dimensions changent ; l'angle de vue
+// choisi par le client est conservé
+function FitCamera({ width, height }: { width: number; height: number }) {
+  const { camera } = useThree();
+  useEffect(() => {
+    const perspective = camera as THREE.PerspectiveCamera;
+    const halfFov = THREE.MathUtils.degToRad(perspective.fov ?? 45) / 2;
+    const aspect = perspective.aspect || 1;
+    const fit = Math.max(height / 2 / Math.tan(halfFov), width / 2 / (Math.tan(halfFov) * aspect));
+    camera.position.setLength(THREE.MathUtils.clamp(fit * 1.35 + 0.1, 0.6, 6));
+  }, [camera, width, height]);
+  return null;
+}
+
 // Composant de capture de screenshot
 function ScreenshotCapture({
   onCapture,
@@ -433,20 +506,107 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
       captureRef.current = fn;
     };
 
+    // Façade posée sur un meuble d'exemple (bouton en bas à droite) : le meuble suit le montage des charnières
+    const [inFurniture, setInFurniture] = useState(false);
+    // Portes ouvertes sur le meuble d'exemple (bouton comme sur le configurateur de meubles) ; une façade sans
+    // charnières ne s'ouvre pas, et seule elle reste immobile
+    const [doorsOpen, setDoorsOpen] = useState(false);
+    // Sans charnières, le bouton reste affiché (grisé) et explique pourquoi la porte ne s'ouvre pas, au lieu de
+    // disparaître : « Sans perçage » est le choix par défaut, un bouton absent passerait pour un oubli
+    const [noHingeNotice, setNoHingeNotice] = useState(false);
+    // Au survol ou au focus, l'explication s'affiche dans le repère du bas plutôt que dans l'infobulle du navigateur,
+    // qui débordait sur le panneau du prix
+    const [noHingeHover, setNoHingeHover] = useState(false);
+    const furniture = useMemo(
+      () => (inFurniture ? exampleFurniture(config) : null),
+      [inFurniture, config]
+    );
+    // Seconde porte jumelée : même façade, charnières et trous de l'autre côté
+    const mirroredConfig = useMemo<FacadeConfig>(
+      () => ({
+        ...config,
+        hinges: { ...config.hinges, direction: config.hinges.direction === 'left' ? 'right' : 'left' },
+        drillings: config.drillings.map((drilling) => ({ ...drilling, x: 100 - drilling.x })),
+      }),
+      [config]
+    );
+    const sceneWidth = furniture ? furniture.width : config.width / 1000;
+    const sceneHeight = furniture ? furniture.height : config.height / 1000;
+    const floor = furniture ? furniture.bottom : -config.height / 2000;
+    const hasHinges = config.hinges.type !== 'no-hole-no-hinge';
+    const canOpen = furniture !== null && hasHinges;
+    const open = canOpen && doorsOpen;
+    const plural = (furniture?.facades.length ?? 1) > 1;
+    const doorLabel = open ? `Fermer ${plural ? 'les portes' : 'la porte'}` : `Ouvrir ${plural ? 'les portes' : 'la porte'}`;
+    const noHingeReason = `Sans perçage, ${plural ? "les portes ne s'ouvrent" : "la porte ne s'ouvre"} pas : choisissez des charnières à l'étape 3`;
+    const explainNoHinge = (noHingeNotice || noHingeHover) && furniture !== null && !hasHinges;
+
+    let hint = hasHinges ? 'Glissez pour tourner : les trous de charnières sont au dos' : 'Glissez pour tourner · molette pour zoomer';
+    if (furniture) {
+      hint = furniture.facades.length > 1 ? 'Exemple : deux portes jumelées sur un meuble non fourni' : "Meuble d'exemple, non fourni";
+    }
+    if (explainNoHinge) hint = noHingeReason;
+
     return (
-      <div className="w-full h-full bg-am-mist/25 relative">
-        {/* Badge informatif */}
-        {config.hinges.type !== 'no-hole-no-hinge' && (
-          <div className="absolute top-4 left-4 z-10 bg-white/90 backdrop-blur-sm px-3 py-2 rounded-lg shadow-md border border-black/15 flex items-center gap-2">
-            <svg className="w-5 h-5 text-black" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122" />
-            </svg>
-            <span className="text-sm font-medium text-black">
-              Cliquez sur la façade pour simuler l&apos;ouverture
-            </span>
+      <div className="relative h-full w-full bg-am-paper">
+        {/* Repère et bouton, dans le style des indications du configurateur de meubles */}
+        <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 flex items-end justify-between gap-2 lg:inset-x-4 lg:bottom-4">
+          {/* L'explication « sans perçage » passe à la ligne au lieu d'être coupée, et elle est lue par les lecteurs d'écran */}
+          <div
+            aria-live="polite"
+            className={`min-w-0 border bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-sm ${
+              explainNoHinge ? 'border-am-navy text-black' : 'truncate border-black/10 text-black/65'
+            }`}
+            style={{ borderRadius: '2px' }}
+          >
+            {hint}
           </div>
-        )}
-        
+          {/* Boutons du configurateur de meubles : empilés en bas à droite */}
+          <div className="pointer-events-auto flex flex-shrink-0 flex-col items-stretch gap-2">
+            {furniture && (
+              <button
+                type="button"
+                aria-pressed={canOpen ? open : undefined}
+                aria-disabled={!canOpen || undefined}
+                onClick={() => (canOpen ? setDoorsOpen((value) => !value) : setNoHingeNotice(true))}
+                onPointerEnter={(event) => event.pointerType === 'mouse' && setNoHingeHover(true)}
+                onPointerLeave={() => setNoHingeHover(false)}
+                onFocus={() => setNoHingeHover(true)}
+                onBlur={() => setNoHingeHover(false)}
+                className={`flex h-9 items-center gap-2 border px-3 text-xs font-medium shadow-sm transition-all lg:h-10 lg:px-4 lg:text-sm ${
+                  !canOpen
+                    ? 'cursor-help border-black/10 bg-white text-black/35'
+                    : open
+                      ? 'border-am-navy bg-am-navy text-white'
+                      : 'border-black/10 bg-white text-black/65 hover:border-am-navy hover:text-black'
+                }`}
+                style={{ borderRadius: '2px' }}
+              >
+                {open ? <DoorClosed className="h-4 w-4" /> : <DoorOpen className="h-4 w-4" />}
+                <span>{doorLabel}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={inFurniture}
+              onClick={() => {
+                setInFurniture((value) => !value);
+                setDoorsOpen(false);
+                setNoHingeNotice(false);
+                setNoHingeHover(false);
+              }}
+              className={`flex h-9 items-center gap-2 border px-3 text-xs font-medium shadow-sm transition-all lg:h-10 lg:px-4 lg:text-sm ${
+                inFurniture ? 'border-am-navy bg-am-navy text-white' : 'border-black/10 bg-white text-black/65 hover:border-am-navy hover:text-black'
+              }`}
+              style={{ borderRadius: '2px' }}
+            >
+              {inFurniture ? <RectangleVertical className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
+              <span>{inFurniture ? 'Façade seule' : 'Voir sur un meuble'}</span>
+            </button>
+          </div>
+        </div>
+
+        <WebGLGuard fallback={<WebGLFallbackMessage>L&apos;aperçu 3D de la façade ne peut pas s&apos;afficher sur cet appareil. Vos réglages restent pris en compte.</WebGLFallbackMessage>}>
         <Canvas
           shadows
           dpr={[1, 2]}
@@ -459,11 +619,12 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
           gl={{ antialias: true, alpha: false, preserveDrawingBuffer: true }}
         >
           <ScreenshotCapture onCapture={handleCapture} />
+          <FitCamera width={sceneWidth} height={sceneHeight} />
 
           <OrbitControls
             enableDamping
             minDistance={0.5}
-            maxDistance={5}
+            maxDistance={6}
             maxPolarAngle={Math.PI / 2}
             target={[0, 0, 0]}
           />
@@ -484,17 +645,35 @@ const FacadeViewer = forwardRef<FacadeViewerHandle, FacadeViewerProps>(
             />
           )}
 
-          <FacadePanel config={config} />
-          
+          {furniture ? (
+            <>
+              {furniture.boards.map((board, index) => (
+                <CarcassBoard key={index} board={board} />
+              ))}
+              {furniture.facades.map((placed) => (
+                <group key={placed.mirrored ? 'mirrored' : 'own'} position={[placed.x, 0, 0]}>
+                  <HingedFacade
+                    config={placed.mirrored ? mirroredConfig : config}
+                    open={open}
+                    mountOffset={furniture.hingeMountOffset}
+                  />
+                </group>
+              ))}
+            </>
+          ) : (
+            <FacadePanel config={config} />
+          )}
+
           <ContactShadows
-            position={[0, -config.height / 2000 - 0.01, 0]}
+            position={[0, floor - 0.01, 0]}
             opacity={0.3}
-            scale={Math.max(config.width, config.height) / 1000 * 1.5}
+            scale={Math.max(sceneWidth, sceneHeight) * 1.5}
             blur={2}
             far={1}
           />
 
         </Canvas>
+        </WebGLGuard>
       </div>
     );
   }

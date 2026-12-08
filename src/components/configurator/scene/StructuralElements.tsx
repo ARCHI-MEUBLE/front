@@ -3,9 +3,16 @@ import * as THREE from 'three';
 import { TexturedMaterial } from './TexturedMaterial';
 import { isRealClick } from './pointer';
 import type { HandleType } from '@/components/configurator/ZoneEditor/types';
-import { legacyOrientation, shapeHasOrientation, type HandleModel, type ResolvedHandle } from '@/lib/configurator/handles';
+import { isFlushHandle, legacyOrientation, shapeHasOrientation, type HandleModel, type ResolvedHandle } from '@/lib/configurator/handles';
 import {
+    FLUSH_FRAME_DEPTH,
+    FLUSH_FRAME_END,
+    FLUSH_HOLLOW_DEPTH,
+    FLUSH_HOLLOW_RATIO,
+    FLUSH_TOP_INSET,
+    flushTopMargin,
     LEGACY_HANDLE_OFFSET,
+    LEGACY_RECESSED_SIZE,
     layoutHandle,
     legacyHandleLength,
     legacyHandleType,
@@ -150,9 +157,46 @@ function HandleFeet({ spacing, depth, finish }: { spacing: number; depth: number
     );
 }
 
+// Poignée encastrée (cuvette, profilé HEXXA, encastrée ronde) : dans l'épaisseur de la façade, rien ne dépasse.
+// Ronde : largeur = diamètre ; oblongue : length x width. Sans ombre portée, puisqu'elle ne fait pas saillie.
+function FlushHandleShape({ round, length, width, finish }: { round: boolean; length: number; width: number; finish: string | null }) {
+    const frame = finish ? <ModelHandleMaterial finish={finish} /> : <meshStandardMaterial color="#2a2a2a" metalness={0.5} roughness={0.6} />;
+    const hollowZ = FLUSH_FRAME_DEPTH + FLUSH_HOLLOW_DEPTH / 2;
+    if (round) {
+        return (
+            <>
+                <mesh position={[0, 0, FLUSH_FRAME_DEPTH / 2]} rotation={[QUARTER_TURN, 0, 0]}>
+                    <cylinderGeometry args={[width / 2, width / 2, FLUSH_FRAME_DEPTH, 32]} />
+                    {frame}
+                </mesh>
+                <mesh position={[0, 0, hollowZ]} rotation={[QUARTER_TURN, 0, 0]}>
+                    <cylinderGeometry args={[width * 0.365, width * 0.365, FLUSH_HOLLOW_DEPTH, 32]} />
+                    {DARK_INSET}
+                </mesh>
+            </>
+        );
+    }
+    return (
+        <>
+            <mesh position={[0, 0, FLUSH_FRAME_DEPTH / 2]}>
+                <boxGeometry args={[length, width, FLUSH_FRAME_DEPTH]} />
+                {frame}
+            </mesh>
+            <mesh position={[0, 0, hollowZ]}>
+                <boxGeometry args={[Math.max(0.001, length - 2 * FLUSH_FRAME_END), width * FLUSH_HOLLOW_RATIO, FLUSH_HOLLOW_DEPTH]} />
+                {DARK_INSET}
+            </mesh>
+        </>
+    );
+}
+
 function ModelHandleShape({ model, length }: { model: HandleModel; length: number }) {
     const finish = safeFinishHex(model.finish_hex);
     const { spacing, width, projection } = modelHandleDimensions(model, length);
+
+    if (isFlushHandle(model)) {
+        return <FlushHandleShape round={model.shape === 'recessed'} length={length} width={width} finish={finish} />;
+    }
 
     if (model.shape === 'knob') {
         // Corps cylindrique coiffé d'un chapeau un peu plus large (largeur : diamètre du chapeau)
@@ -167,38 +211,6 @@ function ModelHandleShape({ model, length }: { model: HandleModel; length: numbe
                 <mesh position={[0, 0, bodyHeight + KNOB_CAP_THICKNESS / 2]} rotation={[QUARTER_TURN, 0, 0]} castShadow>
                     <cylinderGeometry args={[capRadius, capRadius, KNOB_CAP_THICKNESS, 24]} />
                     <ModelHandleMaterial finish={finish} />
-                </mesh>
-            </>
-        );
-    }
-    if (model.shape === 'recessed') {
-        // Cuvette ronde encastrée dans la façade : bague (largeur : son diamètre) et fond sombre
-        const ring = Math.max(0.001, projection);
-        return (
-            <>
-                <mesh position={[0, 0, ring / 2]} rotation={[QUARTER_TURN, 0, 0]} castShadow>
-                    <cylinderGeometry args={[width / 2, width / 2, ring, 32]} />
-                    <ModelHandleMaterial finish={finish} />
-                </mesh>
-                <mesh position={[0, 0, ring + 0.0005]} rotation={[QUARTER_TURN, 0, 0]}>
-                    <cylinderGeometry args={[width * 0.365, width * 0.365, 0.002, 32]} />
-                    {DARK_INSET}
-                </mesh>
-            </>
-        );
-    }
-    if (model.shape === 'cup') {
-        // Cuvette oblongue encastrée : rebord à fleur de façade et creux sombre pour les doigts
-        const rim = Math.max(0.001, projection);
-        return (
-            <>
-                <mesh position={[0, 0, rim / 2]} castShadow>
-                    <boxGeometry args={[length, width, rim]} />
-                    <ModelHandleMaterial finish={finish} />
-                </mesh>
-                <mesh position={[0, 0, rim + 0.0005]}>
-                    <boxGeometry args={[length * 0.8, width * 0.6, 0.002]} />
-                    {DARK_INSET}
                 </mesh>
             </>
         );
@@ -270,12 +282,8 @@ function LegacyHandleShape({ type, length }: { type: HandleType; length: number 
         );
     }
     if (type === 'recessed') {
-        return (
-            <mesh castShadow>
-                <boxGeometry args={[0.08, 0.025, 0.015]} />
-                <meshStandardMaterial color="#2a2a2a" metalness={0.5} roughness={0.6} />
-            </mesh>
-        );
+        // Ancienne poignée encastrée (80 x 25 mm) : dans l'épaisseur de la façade comme les modèles encastrés
+        return <FlushHandleShape round={false} length={LEGACY_RECESSED_SIZE.length} width={LEGACY_RECESSED_SIZE.width} finish={null} />;
     }
     return (
         <mesh rotation={[0, 0, QUARTER_TURN]} castShadow>
@@ -295,10 +303,16 @@ interface HandleProps {
 }
 
 export function Handle({ handle, facade, origin }: HandleProps) {
+    if (handle?.hidden) return null;
     if (handle?.model) {
         const { model } = handle;
         const orientation = shapeHasOrientation(model.shape) ? handle.orientation : null;
-        const layout = layoutHandle(facade, orientation, modelHandleLength(model.length_mm));
+        const length = modelHandleLength(model.length_mm);
+        // Encastrée : en haut de la façade (voir FLUSH_TOP_INSET)
+        const flushTop = isFlushHandle(model)
+            ? { margin: flushTopMargin(model.shape), thickness: modelHandleDimensions(model, length).width }
+            : undefined;
+        const layout = layoutHandle(facade, orientation, length, flushTop);
         return (
             <group
                 position={[origin[0] + layout.x, origin[1] + layout.y, origin[2]]}
@@ -312,10 +326,13 @@ export function Handle({ handle, facade, origin }: HandleProps) {
     // Ancienne configuration, ou aucun modèle chargé : barre noire d'avant, dans l'orientation choisie
     const type = legacyHandleType(handle?.legacyType, handle?.orientation ?? (facade.kind === 'drawer' ? 'horizontal' : 'vertical'));
     const orientation = legacyOrientation(type);
-    const layout = layoutHandle(facade, orientation, legacyHandleLength(type, facade));
+    const flushTop = type === 'recessed' ? { margin: FLUSH_TOP_INSET, thickness: LEGACY_RECESSED_SIZE.width } : undefined;
+    const layout = layoutHandle(facade, orientation, legacyHandleLength(type, facade), flushTop);
+    // Une ancienne encastrée part de la face avant, sans le décalage des barres d'avant
+    const offset = type === 'recessed' ? 0 : LEGACY_HANDLE_OFFSET[facade.kind];
     return (
         <group
-            position={[origin[0] + layout.x, origin[1] + layout.y, origin[2] + LEGACY_HANDLE_OFFSET[facade.kind]]}
+            position={[origin[0] + layout.x, origin[1] + layout.y, origin[2] + offset]}
             rotation={[0, 0, layout.vertical ? QUARTER_TURN : 0]}
         >
             <LegacyHandleShape type={type} length={layout.length} />

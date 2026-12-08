@@ -516,6 +516,7 @@ export interface FurnitureColors {
   base?: string;       // Socle/base
   shelves?: string;    // Étagères
   back?: string;       // Fond
+  worktop?: string;    // Plateau (absent : couleur de la structure)
 }
 
 /**

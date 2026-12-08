@@ -18,16 +18,17 @@ interface ProjectRequestDialogProps {
   unavailableReason?: string | null;
 }
 
-const EMPTY_FORM = { name: '', phone: '', email: '', message: '' };
+const EMPTY_FORM = { firstName: '', lastName: '', phone: '', email: '', message: '' };
 const CONTACT_EMAIL = 'pro.archimeuble@gmail.com';
 
-// « Valider avec un menuisier » sans compte : le client laisse de quoi le recontacter, la demande part par e-mail
-// chez ArchiMeuble avec le lien du meuble, et rien n'est enregistré sur le site (pas de base client).
+// « Demander un devis » sans compte : le client laisse son nom et son e-mail, la demande est enregistrée dans l'admin
+// avec le lien du meuble. Le menuisier y répond par un devis envoyé par e-mail, que le client accepte et règle en ligne.
 export default function ProjectRequestDialog({ open, onOpenChange, getShare, price, unavailableReason = null }: ProjectRequestDialogProps) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentLink, setSentLink] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState('');
 
   // Le message d'erreur disparaît dès que le client corrige le formulaire
   const update = (field: keyof typeof EMPTY_FORM) => (event: { target: { value: string } }) => {
@@ -37,8 +38,12 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!form.phone.trim() && !form.email.trim()) {
-      setError('Indiquez un téléphone ou un e-mail pour que nous puissions vous recontacter.');
+    if (!form.firstName.trim() || !form.lastName.trim()) {
+      setError('Indiquez votre prénom et votre nom : ils figureront sur le devis.');
+      return;
+    }
+    if (!form.email.trim()) {
+      setError('Indiquez votre e-mail : le devis vous y est envoyé.');
       return;
     }
     // La demande porte le prix que le client voit : jamais un ancien prix ni un prix faux
@@ -56,6 +61,7 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
       const share = await getShare();
       await sendProjectRequest({ ...form, shareCode: share.code, price });
       setSentLink(share.link);
+      setSentTo(form.email.trim());
       setForm(EMPTY_FORM);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Votre demande n'a pas pu être envoyée.");
@@ -82,10 +88,11 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
               <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-am-mist/40">
                 <Check className="h-6 w-6 text-am-navy" />
               </div>
-              <DialogTitle>Demande envoyée</DialogTitle>
+              <DialogTitle>Demande de devis envoyée</DialogTitle>
               <DialogDescription>
-                Un menuisier vous recontacte au plus vite pour valider les détails du projet. Après validation, vous
-                recevez un lien de paiement sécurisé, puis le meuble est fabriqué sur mesure et livré chez vous.
+                Un menuisier étudie votre meuble et vous envoie son devis à <strong className="text-black">{sentTo}</strong>.
+                Depuis cet e-mail, vous pourrez l&apos;accepter et le régler en ligne, le refuser, ou nous demander une
+                modification.
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-2">
@@ -118,29 +125,33 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
             </div>
           </>
         ) : (
-          <form onSubmit={submit} className="flex flex-col gap-4">
+          <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
             <DialogHeader>
-              <DialogTitle>Valider avec un menuisier</DialogTitle>
+              <DialogTitle>Demander un devis</DialogTitle>
               <DialogDescription>
-                Laissez-nous de quoi vous recontacter : un menuisier vérifie votre meuble avec vous avant toute
-                commande. Pas besoin de compte.
+                Un menuisier vérifie votre meuble et vous envoie son devis par e-mail. Vous l&apos;acceptez ensuite en
+                ligne, sans créer de compte.
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-2">
-              <Label htmlFor="request-name">Nom</Label>
-              <Input id="request-name" value={form.name} onChange={update('name')} autoComplete="name" maxLength={150} required />
-            </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="grid gap-2">
-                <Label htmlFor="request-phone">Téléphone</Label>
-                <Input id="request-phone" type="tel" value={form.phone} onChange={update('phone')} autoComplete="tel" maxLength={30} />
+                <Label htmlFor="request-first-name">Prénom</Label>
+                <Input id="request-first-name" value={form.firstName} onChange={update('firstName')} autoComplete="given-name" maxLength={100} required />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="request-email">E-mail</Label>
-                <Input id="request-email" type="email" value={form.email} onChange={update('email')} autoComplete="email" maxLength={200} />
+                <Label htmlFor="request-last-name">Nom</Label>
+                <Input id="request-last-name" value={form.lastName} onChange={update('lastName')} autoComplete="family-name" maxLength={100} required />
               </div>
             </div>
-            <p className="-mt-2 text-[11px] text-black/65">Un téléphone ou un e-mail suffit.</p>
+            <div className="grid gap-2">
+              <Label htmlFor="request-email">E-mail</Label>
+              <Input id="request-email" type="email" value={form.email} onChange={update('email')} autoComplete="email" maxLength={200} required />
+              <p className="text-[11px] text-black/65">Le devis vous est envoyé à cette adresse.</p>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="request-phone">Téléphone (facultatif)</Label>
+              <Input id="request-phone" type="tel" value={form.phone} onChange={update('phone')} autoComplete="tel" maxLength={30} />
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="request-message">Vos questions (facultatif)</Label>
               <Textarea
@@ -163,11 +174,12 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
               className="flex h-12 items-center justify-center gap-2 bg-am-wine px-6 text-sm font-medium text-white transition-colors hover:bg-am-wine/90 disabled:cursor-not-allowed disabled:opacity-50"
               style={{ borderRadius: '2px' }}
             >
-              {sending ? 'Envoi…' : 'Envoyer ma demande'}
+              {sending ? 'Envoi…' : 'Envoyer ma demande de devis'}
             </button>
             <p className="text-[11px] leading-relaxed text-black/65">
-              Ces informations servent uniquement à vous recontacter au sujet de ce projet. Elles nous sont envoyées par
-              e-mail et ne sont pas enregistrées sur le site. Pour les faire supprimer :{' '}
+              Ces informations servent uniquement à préparer votre devis et à suivre votre projet. Elles sont conservées
+              3 ans après notre dernier échange, ou avec votre commande si vous acceptez le devis. Pour les faire
+              supprimer :{' '}
               <a href={`mailto:${CONTACT_EMAIL}`} className="underline hover:text-black">
                 {CONTACT_EMAIL}
               </a>

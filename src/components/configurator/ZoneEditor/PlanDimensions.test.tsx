@@ -88,8 +88,9 @@ describe('cotes du plan 2D', () => {
 
   it('sets the inside width of a compartment from the number in its cell', () => {
     const { onRootZoneChange } = renderPlan();
-    const [cell] = screen.getAllByRole('button', { name: /, 922 × 727 mm$/ });
-    fireEvent.doubleClick(within(cell).getByRole('button', { name: /^Largeur intérieure de la case : 727 mm/ }));
+    // (1510 - 2 × 19 - 2 × 19) / 2 = 717 : les deux colonnes sont des caissons, séparés par une cloison double
+    const [cell] = screen.getAllByRole('button', { name: /, 717 × 922 mm$/ });
+    fireEvent.doubleClick(within(cell).getByRole('button', { name: /^Largeur intérieure de la case : 717 mm/ }));
     typeAndPress('800', 'Enter');
 
     const next = onRootZoneChange.mock.calls[0][0] as Zone;
@@ -99,7 +100,7 @@ describe('cotes du plan 2D', () => {
   it('lists the inside width of each column, and the rounded side, between the overall line and the plan', () => {
     renderPlan();
     const chain = document.querySelector('[data-dimension-chain="horizontal"]') as HTMLElement;
-    expect(within(chain).getAllByRole('button').map((value) => value.textContent)).toEqual(['727', '727']);
+    expect(within(chain).getAllByRole('button').map((value) => value.textContent)).toEqual(['717', '717']);
     expect(within(chain).getByTitle(/Largeur de l'arrondi droit : 330 mm/)).toBeInTheDocument();
   });
 
@@ -108,7 +109,10 @@ describe('cotes du plan 2D', () => {
     const chain = document.querySelector('[data-dimension-chain="vertical"]') as HTMLElement;
     fireEvent.doubleClick(within(chain).getByTitle(/Hauteur du socle : 100 mm/));
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(toast).toHaveBeenCalledWith('Le socle mesure toujours 100 mm de haut.', expect.anything());
+    expect(toast).toHaveBeenCalledWith(
+      "Le socle mesure 100 mm de haut. La hauteur d'un caisson bois se choisit à l'étape Base & bords.",
+      expect.anything()
+    );
   });
 
   it('cancels with Escape and refuses what is not a length', () => {
