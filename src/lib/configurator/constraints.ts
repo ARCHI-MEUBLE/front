@@ -13,10 +13,15 @@ import { SLIDING_DOOR, SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 // Panneaux utilisés par le générateur : 19 mm d'épaisseur, plaques brutes de 2800 × 2070 mm
 export const PANEL_THICKNESS_MM = 19;
 export const PANEL_MAX_LENGTH_MM = 2800;
+// Au-delà d'une plaque, le dessus et le dessous sont faits de plusieurs panneaux, joints au-dessus d'une séparation
+// (topPanelJoints) : le joint est porté et se voit à peine
+export const FURNITURE_MAX_WIDTH_MM = 5000;
+// Partie la plus large sans séparation : un panneau du dessus va du bord (ou d'un joint) à un joint, au milieu d'une
+// séparation, et doit tenir dans une plaque
+export const MAX_UNJOINTED_SPAN_MM = PANEL_MAX_LENGTH_MM - 2 * PANEL_THICKNESS_MM;
 
 export const DIMENSION_LIMITS = {
-  // Le dessus et le dessous sont d'un seul tenant : pas plus long qu'une plaque
-  width: { min: 300, max: PANEL_MAX_LENGTH_MM },
+  width: { min: 300, max: FURNITURE_MAX_WIDTH_MM },
   // Hauteur totale, pieds compris
   height: { min: 300, max: 2200 },
   depth: { min: 200, max: 800 },
@@ -199,6 +204,15 @@ export function findConstraintIssues(
   };
 
   const visit = (zone: Zone, parent: Zone | null, w: number, h: number) => {
+    // Seules les séparations verticales traversent le meuble jusqu'au dessus : une partie qui n'en a pas tient
+    // dans une plaque
+    if (zone.type !== 'vertical' && w > MAX_UNJOINTED_SPAN_MM + 0.5) {
+      issues.push({
+        kind: 'division',
+        zoneId: zone.id,
+        message: `Partie de ${length(w)} de large sans séparation : au-delà de ${length(MAX_UNJOINTED_SPAN_MM)}, divisez-la en colonnes (le dessus se raccorde au-dessus d'une séparation).`,
+      });
+    }
     if (zone.type === 'leaf' || !zone.children?.length) {
       if (!zone.isOpenSpace && w < MIN_COMPARTMENT_WIDTH_MM - 0.5) {
         issues.push({ kind: 'division', zoneId: parent?.id ?? zone.id, message: `Compartiment de ${cm(w)} de large (min ${cm(MIN_COMPARTMENT_WIDTH_MM)}).` });
@@ -227,4 +241,40 @@ export function findConstraintIssues(
   const interior = rootInteriorSize(dims.usableWidth ?? dims.width, dims.height, dims.hasSocle);
   visit(root, null, interior.width, interior.height);
   return issues;
+}
+
+// Joints du dessus et du dessous (mm depuis le bord gauche du caisson), au milieu des séparations verticales du
+// meuble : aucun tant qu'une plaque suffit, le moins possible sinon, et pour un seul joint le plus près du milieu.
+// null : une partie sans séparation est plus longue qu'une plaque (findConstraintIssues le signale).
+export function topPanelJoints(root: Zone, usableWidthMm: number): number[] | null {
+  if (usableWidthMm <= PANEL_MAX_LENGTH_MM) return [];
+  const separators: number[] = [];
+  if (root.type === 'vertical' && root.children?.length) {
+    const interior = usableWidthMm - 2 * PANEL_THICKNESS_MM;
+    const widths = childInteriorSizes(root, interior, 1).map((size) => size.width);
+    const gap = widths.length > 1 ? (interior - widths.reduce((sum, w) => sum + w, 0)) / (widths.length - 1) : 0;
+    let x = PANEL_THICKNESS_MM;
+    widths.forEach((w, i) => {
+      x += w;
+      if (i < widths.length - 1) {
+        separators.push(x + gap / 2);
+        x += gap;
+      }
+    });
+  }
+
+  const single = separators
+    .filter((at) => at <= PANEL_MAX_LENGTH_MM && usableWidthMm - at <= PANEL_MAX_LENGTH_MM)
+    .sort((a, b) => Math.abs(a - usableWidthMm / 2) - Math.abs(b - usableWidthMm / 2));
+  if (single.length) return [single[0]];
+
+  const joints: number[] = [];
+  let start = 0;
+  while (usableWidthMm - start > PANEL_MAX_LENGTH_MM) {
+    const reachable = separators.filter((at) => at > start && at - start <= PANEL_MAX_LENGTH_MM);
+    if (!reachable.length) return null;
+    start = Math.max(...reachable);
+    joints.push(start);
+  }
+  return joints;
 }

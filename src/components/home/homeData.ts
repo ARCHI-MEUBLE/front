@@ -39,4 +39,3 @@ export const FAQ: { q: string; a: string }[] = [
   { q: "Pouvez-vous reproduire un meuble vu ailleurs ?", a: "Envoyez-nous une photo ou une vidéo du meuble qui vous inspire, et nous vous ferons un devis personnalisé pour le reproduire sur mesure." },
 ];
 
-export const PRODUCTS: string[] = ["Dressings", "Bibliothèques", "Buffets", "Bureaux", "Meubles TV", "Placards"];

@@ -124,9 +124,9 @@ describe('resizeFromPlan', () => {
 
   it('keeps the furniture within its limits', () => {
     const single: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-    const result = resizeFromPlan(single, 'root', 'width', 5000, FRAME);
-    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 2800, appliedMm: 2800 - 38 - 330 });
-    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 2432 mm : le meuble entier mesure au plus 2800 mm.');
+    const result = resizeFromPlan(single, 'root', 'width', 6000, FRAME);
+    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 5000, appliedMm: 5000 - 38 - 330 });
+    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 4632 mm : le meuble entier mesure au plus 5000 mm.');
   });
 
   it('ignores an unknown zone or a value that is not a length', () => {

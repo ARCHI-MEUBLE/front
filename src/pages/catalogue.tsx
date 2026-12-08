@@ -1,5 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import type { GetServerSideProps } from "next";
 import { Seo } from "@/components/Seo";
+import { PUBLIC_PAGE_CACHE, fetchBackend } from "@/lib/backendServer";
 import { toast } from "react-hot-toast";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
@@ -16,13 +18,32 @@ import { EmptyState } from "@/components/shared/EmptyState";
 
 const ITEMS_PER_PAGE = 12;
 
-export default function Catalogue() {
+interface CatalogueProps {
+  // Première page (les plus récents, sans filtre) lue par le serveur : les produits arrivent dans la page, lisibles par
+  // Google. null si le backend n'a pas répondu à temps : chargement dans le navigateur, comme avant.
+  initialPage: { items: CatalogueItemData[]; total: number } | null;
+}
+
+export const getServerSideProps: GetServerSideProps<CatalogueProps> = async ({ res }) => {
+  const result = await fetchBackend(`/backend/api/catalogue.php?action=list&limit=${ITEMS_PER_PAGE}&offset=0&sort=newest`);
+  const data = result.status === "ok" ? (result.data as { success?: boolean; data?: unknown; pagination?: { total?: unknown } }) : null;
+  const initialPage =
+    data?.success && Array.isArray(data.data)
+      ? { items: data.data as CatalogueItemData[], total: Number(data.pagination?.total) || data.data.length }
+      : null;
+  if (initialPage) res.setHeader("Cache-Control", PUBLIC_PAGE_CACHE);
+  return { props: { initialPage } };
+};
+
+export default function Catalogue({ initialPage = null }: Partial<CatalogueProps>) {
   const { isAuthenticated, requireIdentity } = useCustomer();
-  const [items, setItems] = useState<CatalogueItemData[]>([]);
+  const [items, setItems] = useState<CatalogueItemData[]>(initialPage?.items ?? []);
   const [categories, setCategories] = useState<string[]>([]);
   const [categoryCounts, setCategoryCounts] = useState<Record<string, number>>({});
   const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialPage);
+  // Première page déjà fournie par le serveur : pas de second chargement tant que rien n'a changé
+  const skipFirstLoad = useRef(!!initialPage);
   // Échec du chargement : à distinguer d'une boutique vide, sinon une panne s'affiche « La boutique arrive bientôt »
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -30,7 +51,7 @@ export default function Catalogue() {
   const [searchTerm, setSearchTerm] = useState("");
   const [sortBy, setSortBy] = useState("newest");
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalItems, setTotalItems] = useState(0);
+  const [totalItems, setTotalItems] = useState(initialPage?.total ?? 0);
   const cartCount = useCartCount();
   const [selectedVariation, setSelectedVariation] = useState<Record<number, number>>({});
 
@@ -65,6 +86,10 @@ export default function Catalogue() {
   }, [reloadKey]);
 
   useEffect(() => {
+    if (skipFirstLoad.current) {
+      skipFirstLoad.current = false;
+      return;
+    }
     const loadItems = async () => {
       setLoading(true);
       try {

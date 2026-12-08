@@ -82,6 +82,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import toast, { Toaster } from 'react-hot-toast';
+import { planResizeNotice, resizeFromPlan } from '@/lib/configurator/planDimensions';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import {
   DEFAULT_COLOR_HEX,
@@ -1058,6 +1059,27 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     else if (key === 'height') setHeight(valueMm);
     else setDepth(valueMm);
   }, []);
+
+  // Cote intérieure saisie sur la partie sélectionnée, dans la vue 3D : mêmes règles et mêmes messages que le plan 2D
+  const handleZoneInteriorResize = useCallback((zoneId: string, axis: 'width' | 'height', interiorMm: number) => {
+    const frame = {
+      usableWidthMm,
+      heightMm: height,
+      hasSocle: socle !== 'none',
+      plinthHeightMm: plinthHeightMm(socle, socleHeight),
+      hasWorktop: worktop,
+      roundedWidthMm: (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0),
+    };
+    const result = resizeFromPlan(rootZone, zoneId, axis, interiorMm, frame);
+    if (!result) return;
+    if (result.kind === 'zone') {
+      if (result.root !== rootZone) setRootZone(result.root);
+    } else {
+      handlePlanDimensionChange(result.axis, result.furnitureMm);
+    }
+    const notice = planResizeNotice(result);
+    if (notice) toast(notice, { id: 'plan-dimension', duration: 5000 });
+  }, [usableWidthMm, height, socle, socleHeight, worktop, roundedLeft, roundedLeftWidth, roundedRight, roundedRightWidth, rootZone, setRootZone, handlePlanDimensionChange]);
 
   // Voisins que l'on peut ajouter à la sélection : signalés dans la vue 3D
   const neighborZoneIds = useMemo(
@@ -2637,6 +2659,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     deletedPanelIds={deletedPanelIds}
                     // Poignées de glissement des planches : à l'étape Division seulement
                     onResizeDivider={!isViewMode && activeStep === STEP.DIVISION ? handleDividerResize : undefined}
+                    onResizeZoneInterior={isViewMode ? undefined : handleZoneInteriorResize}
                     handleModels={handleModels}
                     handleDefaults={handleDefaults}
                   />

@@ -83,6 +83,15 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }
         ]
       },
+      // Accueil : indique aux robots et aux agents IA où lire le plan du site et la fiche Markdown du site (llms.txt)
+      {
+        source: '/',
+        headers: [
+          { key: 'Link', value: '</sitemap.xml>; rel="sitemap"; type="application/xml", </llms.txt>; rel="describedby"; type="text/markdown"' },
+          // Même adresse, deux réponses selon l'en-tête Accept (HTML ou Markdown, voir proxy.ts) : les caches les distinguent
+          { key: 'Vary', value: 'Accept' }
+        ]
+      },
       // Fichiers envoyés par les visiteurs : servis sur notre domaine, ils ne doivent jamais pouvoir exécuter de script
       ...['/uploads/quote-requests/:path*', '/backend/uploads/quote-requests/:path*'].map((source) => ({
         source,

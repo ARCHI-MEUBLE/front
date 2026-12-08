@@ -9,6 +9,7 @@ import { ComponentColors } from './MaterialSelector';
 import type { ThreeCanvasHandle } from './types';
 import { getSafeColor, getHingeYPositions } from './scene/utils';
 import { TexturedMaterial } from './scene/TexturedMaterial';
+import { PanelGeometry } from './scene/panelGeometry';
 import { PanelSegmentHitbox, StructuralPanel, DoorHinge } from './scene/StructuralElements';
 import { AnimatedDoor, AnimatedMirrorDoor, AnimatedPushDoor, DOOR_BACK_Z, DOOR_FACE_Z } from './scene/AnimatedDoors';
 import { topFacadeExtraHeightM, topRowFacadeFrontM, worktopOverhangM, type WorktopJoint } from '@/lib/configurator/worktop';
@@ -24,6 +25,7 @@ import { Books, Plant, Vase, Lamp, CompartmentLight, CableHole, ShelfDecoration 
 import { ScreenshotCapture } from './scene/ScreenshotCapture';
 import { ZoneHighlights } from './scene/ZoneHighlights';
 import { ZoneHoverTag } from './scene/ZoneHoverTag';
+import { SelectionDimensions } from './scene/SelectionDimensions';
 import { SelectionButtons } from './scene/SelectionButtons';
 import { CameraRig, type CameraApi } from './scene/CameraRig';
 import { CameraToolbar } from './scene/CameraToolbar';
@@ -34,6 +36,7 @@ import { plinthHeightMm } from '@/lib/configurator/plinth';
 import { getZoneFacade, horizontalGapAt, isDrawerContent, totalHorizontalGap } from '@/lib/configurator/zoneStats';
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
+import { topPanelJoints } from '@/lib/configurator/constraints';
 import { RoundedCorner } from './scene/RoundedCorner';
 import { roundedFootPositions, roundedPlinthProfile, type RoundedSide } from './scene/roundedBase';
 import {
@@ -119,6 +122,8 @@ interface ThreeViewerProps {
     onCaptureReady?: (captureFunction: () => string | null) => void;
     // Fourni : les cloisons et étagères portent une poignée qu'on fait glisser, comme dans le plan 2D
     onResizeDivider?: (zoneId: string, ratios: number[]) => void;
+    // Fourni : la partie sélectionnée affiche ses cotes intérieures, qu'on peut saisir (mêmes règles que le plan 2D)
+    onResizeZoneInterior?: (zoneId: string, axis: 'width' | 'height', interiorMm: number) => void;
     // Modèles de poignées de l'admin et choix pour tout le meuble (config_data.handles) ; sans eux, barres par défaut
     handleModels?: HandleModel[];
     handleDefaults?: HandleDefaults;
@@ -155,6 +160,7 @@ export function Furniture({
                        deletedPanelIds = new Set(),
                        handleModels = NO_HANDLE_MODELS,
                        handleDefaults,
+                       onResizeZoneInterior,
                        dividerEvents
                    }: ThreeViewerProps & { dividerEvents?: DividerEvents }) {
     const [openCompartments, setOpenCompartments] = useState<Record<string, boolean>>({});
@@ -1006,8 +1012,8 @@ export function Furniture({
                     const shelfZ = baseZ + backPanelThickness / 2;
                     items.push(
                         <mesh key={zone.id} position={[x, y, shelfZ]} castShadow receiveShadow>
-                            <boxGeometry args={[width, thickness, shelfDepth]} />
-                            <TexturedMaterial hexColor={finalShelfColor} imageUrl={finalShelfImageUrl} />
+                            <PanelGeometry args={[width, thickness, shelfDepth]} />
+                            <TexturedMaterial hexColor={finalShelfColor} imageUrl={finalShelfImageUrl} realScale />
                         </mesh>
                     );
                     if (showDecorations) {
@@ -1661,6 +1667,31 @@ export function Furniture({
                     clickToOpen={!onSelectZone}
                 />
             )}
+            {/* Joint du dessus et du dessous, au-dessus d'une séparation, quand le meuble est plus long qu'une plaque */}
+            {rootZone && (topPanelJoints(rootZone, w * 1000) ?? []).map((atMm) => (
+                <group key={`joint-${Math.round(atMm)}`}>
+                    {[yOffset + sideHeight + 0.0004, yOffset + thickness + 0.0004].map((y) => (
+                        <mesh key={y} position={[-w / 2 + atMm / 1000, y, 0]}>
+                            <boxGeometry args={[0.0015, 0.0008, d - 0.002]} />
+                            <meshBasicMaterial color="#2a2622" transparent opacity={0.55} />
+                        </mesh>
+                    ))}
+                    {[yOffset + sideHeight - thickness / 2, yOffset + thickness / 2].map((y) => (
+                        <mesh key={`front-${y}`} position={[-w / 2 + atMm / 1000, y, d / 2 + 0.0004]}>
+                            <boxGeometry args={[0.0015, thickness, 0.0008]} />
+                            <meshBasicMaterial color="#2a2622" transparent opacity={0.55} />
+                        </mesh>
+                    ))}
+                </group>
+            ))}
+            {rootZone && selectedZoneIds.length === 1 && (
+                <SelectionDimensions
+                    rootZone={rootZone}
+                    zoneId={selectedZoneIds[0]}
+                    layout={layout}
+                    onResize={onResizeZoneInterior}
+                />
+            )}
             {dividerEvents && rootZone && (
                 <DividerHandles
                     rootZone={rootZone}
@@ -1762,8 +1793,8 @@ export function Furniture({
                                         castShadow
                                         receiveShadow
                                     >
-                                        <boxGeometry args={[socleWidth, yOffset, d - 0.02]} />
-                                        <TexturedMaterial hexColor={finalBaseColor} imageUrl={finalBaseImageUrl} />
+                                        <PanelGeometry args={[socleWidth, yOffset, d - 0.02]} />
+                                        <TexturedMaterial hexColor={finalBaseColor} imageUrl={finalBaseImageUrl} realScale />
                                     </mesh>
                                 );
                             })}

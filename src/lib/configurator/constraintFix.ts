@@ -5,6 +5,7 @@ import {
   DRAWER_LIMITS,
   HANGING_RAIL_LIMITS,
   MAX_SHELF_SPAN_MM,
+  MAX_UNJOINTED_SPAN_MM,
   MIN_COMPARTMENT_HEIGHT_MM,
   MIN_COMPARTMENT_WIDTH_MM,
   PANEL_THICKNESS_MM,
@@ -101,7 +102,8 @@ function facadeLimit(content?: ZoneContent): WidthLimit {
 // Limite de largeur d'une zone et de tout ce qui partage sa largeur : façades, étagères d'une pile, penderie.
 // Les colonnes d'un groupe vertical sont plus étroites que lui : elles sont vérifiées à leur tour.
 function widthLimit(zone: Zone): WidthLimit {
-  let limit = facadeLimit(zone.doorContent);
+  // Sans séparation verticale, le dessus et le dessous de la partie sont une seule plaque
+  let limit = narrowest(facadeLimit(zone.doorContent), { max: MAX_UNJOINTED_SPAN_MM, cause: `dessus en une plaque : ${length(MAX_UNJOINTED_SPAN_MM)} max sans séparation` });
   if (isLeaf(zone)) {
     limit = narrowest(limit, facadeLimit(zone.content));
     if (hasRail(zone)) limit = narrowest(limit, { max: HANGING_RAIL_LIMITS.maxWidth, cause: `penderie : ${length(HANGING_RAIL_LIMITS.maxWidth)} max` });
