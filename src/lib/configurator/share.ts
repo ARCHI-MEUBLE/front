@@ -3,6 +3,8 @@
 // configurateur avec ?partage=<code>. La demande de projet part par e-mail chez ArchiMeuble sans être enregistrée.
 
 import { parseHandleDefaults } from './handles';
+import { parsePlinthHeight } from './plinth';
+import { parseWorktopJoint } from './worktop';
 
 export const SHARE_QUERY_PARAM = 'partage';
 
@@ -87,6 +89,8 @@ export function configDataToRestore(data: any) {
     height: data.dimensions?.height,
     depth: data.dimensions?.depth,
     socle: data.styling?.socle || 'none',
+    // Hauteur du caisson bois : absente des configurations d'avant le réglage, donc 100 mm comme alors
+    socleHeight: parsePlinthHeight(data.styling?.socleHeight),
     rootZone: data.advancedZones,
     finish: data.styling?.finish,
     color: data.styling?.color,
@@ -108,6 +112,9 @@ export function configDataToRestore(data: any) {
     roundedRightDepth: data.features?.roundedRightDepth,
     // Pose et montage chez le client : seulement si elle a été choisie (les modèles du catalogue ne l'ont pas)
     installation: data.features?.installation === true,
+    // Plateau de meuble : absent des configurations d'avant l'option, donc sans plateau
+    worktop: data.features?.worktop === true,
+    worktopJoint: parseWorktopJoint(data.features?.worktopJoint),
     deletedPanelIds: data.deletedPanelIds,
     // Poignées du meuble ; absentes des configurations d'avant les modèles : réglages par défaut
     handleDefaults: parseHandleDefaults(data.handles),

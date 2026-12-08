@@ -6,11 +6,11 @@ import { HandleModelPreview } from '@/components/handles/HandleModelPreview';
 import {
   clearZoneHandles,
   defaultHandleModel,
+  defaultSlidingModel,
   firstFlushModel,
   handleFacadeKind,
   handleModelsFor,
   hasSlidingDoor,
-  isFlushHandle,
   HANDLE_ORIENTATION_LABELS,
   HANDLE_SHAPE_LABELS,
   LEGACY_HANDLE_LABELS,
@@ -492,9 +492,12 @@ export default function HandleSelector({
   }
 
   const furnitureShape = furnitureModel?.shape ?? null;
-  // Les portes coulissantes ne prennent qu'une poignée encastrée : on le dit quand le modèle du meuble dépasse
-  const slidingFallback = facades.some(({ zone }) => hasSlidingDoor(zone)) && !isFlushHandle(furnitureModel) ? firstFlushModel(models) : null;
-  const slidingWithoutFlush = facades.some(({ zone }) => hasSlidingDoor(zone)) && !firstFlushModel(models);
+  // Les portes coulissantes ne prennent qu'une poignée encastrée (par défaut l'encastrée ronde) : on le dit quand
+  // elle diffère du modèle du meuble
+  const hasSlidingDoors = facades.some(({ zone }) => hasSlidingDoor(zone));
+  const slidingDefault = hasSlidingDoors ? defaultSlidingModel(models, furnitureModel) : null;
+  const slidingFallback = slidingDefault && slidingDefault.id !== furnitureModel?.id ? slidingDefault : null;
+  const slidingWithoutFlush = hasSlidingDoors && !firstFlushModel(models);
 
   return (
     <div className="space-y-5">

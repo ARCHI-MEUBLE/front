@@ -30,9 +30,10 @@ type PartColor = { colorId: number | null; hex?: string | null; imageUrl?: strin
 // est ainsi celui que le backend recalcule en enregistrant
 export interface PricedConfiguration {
   dimensions: { width: number; height: number; depth: number };
-  styling: { materialKey: string; finish: string; socle: string; colorId?: number | null };
-  // installation : pose et montage chez le client, ajoutés au prix du meuble
-  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean };
+  // socleHeight : hauteur (mm) du caisson bois, 80 à 150 ; le prix du socle bois suit sa hauteur
+  styling: { materialKey: string; finish: string; socle: string; socleHeight?: number; colorId?: number | null };
+  // installation : pose et montage chez le client, ajoutés au prix du meuble ; worktop : plateau posé sur le dessus
+  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean; worktop?: boolean };
   advancedZones: Zone;
   // Poignée du meuble : prix des façades qui n'ont pas leur propre modèle
   handles: HandleDefaults;

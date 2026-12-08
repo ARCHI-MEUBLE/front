@@ -7,7 +7,7 @@
 
 
 import { useMemo, useState } from 'react';
-import { Archive, Box, ChevronDown, DoorClosed, Frame, PanelBottom, Rows3, type LucideIcon } from 'lucide-react';
+import { Archive, Box, ChevronDown, DoorClosed, Frame, PanelBottom, PanelTop, Rows3, type LucideIcon } from 'lucide-react';
 import type { SampleType, SampleColor } from '@/lib/apiClient';
 import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import ColorCheckBadge from './ColorCheckBadge';
@@ -81,10 +81,13 @@ export type ComponentColors = {
   shelves: { colorId: number | null; hex: string | null; imageUrl?: string | null };
   back: { colorId: number | null; hex: string | null; imageUrl?: string | null };
   base: { colorId: number | null; hex: string | null; imageUrl?: string | null };
+  // Plateau de meuble : absent des configurations d'avant l'option, et sans choix il prend la couleur de base de l'admin
+  // (voir worktopColorChoice dans lib/configurator/worktop.ts)
+  worktop?: { colorId: number | null; hex: string | null; imageUrl?: string | null };
 };
 
 export type ColorComponent = keyof ComponentColors;
-type ComponentColor = ComponentColors[ColorComponent];
+type ComponentColor = NonNullable<ComponentColors[ColorComponent]>;
 
 interface MaterialSelectorProps {
   materialsMap: Record<string, SampleType[]>;
@@ -107,7 +110,12 @@ const COMPONENT_DEFINITIONS: { key: ColorComponent; label: string; Icon: LucideI
   { key: 'shelves', label: 'Étagères', Icon: Rows3, desc: 'Tablettes et séparations' },
   { key: 'back', label: 'Fond', Icon: Frame, desc: 'Panneau arrière' },
   { key: 'base', label: 'Socle', Icon: PanelBottom, desc: 'Base du meuble' },
+  { key: 'worktop', label: 'Plateau', Icon: PanelTop, desc: 'Planche posée sur le dessus' },
 ];
+
+// Parties qui gardent leur couleur quand on choisit une couleur pour tout le meuble : le plateau a sa propre couleur
+// de base (réglée dans l'admin), il ne se change que dans « Personnaliser une partie »
+const OWN_COLOR_COMPONENTS: ColorComponent[] = ['worktop'];
 
 const isSameColor = (entry: ComponentColor | undefined, color: SampleColor) =>
   !!entry &&
@@ -181,13 +189,18 @@ export default function MaterialSelector({
     onComponentColorChange(key, color);
   };
 
-  const colorName = (entry: ComponentColor) =>
-    displayColorName((everyColor.find((c) => c.id === entry.colorId) ?? everyColor.find((c) => isSameColor(entry, c)))?.name) || 'Couleur par défaut';
+  const colorName = (entry: ComponentColor | undefined) =>
+    (entry && displayColorName((everyColor.find((c) => c.id === entry.colorId) ?? everyColor.find((c) => isSameColor(entry, c)))?.name)) ||
+    'Couleur par défaut';
 
   const components = COMPONENT_DEFINITIONS.filter(({ key }) => !hiddenComponents.includes(key));
   // Couleur commune du meuble : celle de la structure, si toutes les parties visibles la partagent
   const structureColor = everyColor.find((c) => isSameColor(componentColors.structure, c));
-  const wholeColor = structureColor && components.every(({ key }) => isSameColor(componentColors[key], structureColor)) ? structureColor : undefined;
+  const wholeColor =
+    structureColor &&
+    components.every(({ key }) => OWN_COLOR_COMPONENTS.includes(key) || isSameColor(componentColors[key], structureColor))
+      ? structureColor
+      : undefined;
   const partsOpen = showParts || !wholeColor;
 
   // Pastille de couleur : la couleur choisie est entourée de bleu et porte une coche, sans être assombrie.

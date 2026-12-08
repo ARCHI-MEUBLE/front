@@ -14,6 +14,8 @@ import { facadeColorLabel } from "@/components/facades/facadeColors";
 import { formatPrice } from "@/lib/format";
 import { handleModelsApi } from "@/lib/handleModelsApi";
 import { parseHandleDefaults, type HandleModel } from "@/lib/configurator/handles";
+import { parseWorktopJoint } from "@/lib/configurator/worktop";
+import { plinthHeightMm } from "@/lib/configurator/plinth";
 
 // Import dynamique du viewer 3D pour éviter les erreurs SSR
 const ThreeViewer = dynamic(() => import("@/components/configurator/ThreeViewer"), {
@@ -429,6 +431,9 @@ export default function OrderConfirmationPage() {
                               imageUrl={styling.colorImage}
                               hasSocle={styling.socle && styling.socle !== 'none'}
                               socle={styling.socle || 'none'}
+                              socleHeightMm={plinthHeightMm(styling.socle, styling.socleHeight)}
+                              hasWorktop={configData?.features?.worktop === true}
+                              worktopJoint={parseWorktopJoint(configData?.features?.worktopJoint)}
                               rootZone={advancedZones}
                               selectedZoneIds={[]}
                               componentColors={configData?.componentColors}

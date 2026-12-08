@@ -3,6 +3,7 @@ import {
   describeZone,
   dividerPercentAt,
   getDividers,
+  getCarcassHeightMm,
   getFurnitureBox,
   getFurnitureLayout,
   getZoneBox,
@@ -10,6 +11,7 @@ import {
   unionBoxes,
   PANEL_THICKNESS_M,
   PLINTH_HEIGHT_M,
+  WORKTOP_THICKNESS_M,
   type FurnitureLayout,
 } from './zoneBounds';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
@@ -19,7 +21,7 @@ function leaf(id: string, extra: Partial<Zone> = {}): Zone {
 }
 
 // Meuble 1,5 m × 0,73 m × 0,5 m sans socle, panneaux de 19 mm
-const layout: FurnitureLayout = { width: 1.5, declaredWidth: 1.5, depth: 0.5, sideHeight: 0.73, yOffset: 0, thickness: 0.019 };
+const layout: FurnitureLayout = { width: 1.5, declaredWidth: 1.5, depth: 0.5, sideHeight: 0.73, yOffset: 0, worktop: 0, thickness: 0.019 };
 
 describe('getZoneBox', () => {
   it('shares the interior between three equal columns', () => {
@@ -116,13 +118,33 @@ describe('describeZone', () => {
 
 describe('getFurnitureLayout', () => {
   it('converts millimetres to metres', () => {
-    expect(getFurnitureLayout(1500, 730, 500, false)).toEqual({ width: 1.5, declaredWidth: 1.5, depth: 0.5, sideHeight: 0.73, yOffset: 0, thickness: 0.019 });
+    expect(getFurnitureLayout(1500, 730, 500, false)).toEqual({ width: 1.5, declaredWidth: 1.5, depth: 0.5, sideHeight: 0.73, yOffset: 0, worktop: 0, thickness: 0.019 });
   });
 
   it('keeps the plinth inside the total height', () => {
     const layout = getFurnitureLayout(2000, 800, 400, true);
     expect(layout.sideHeight + layout.yOffset).toBeCloseTo(0.8, 6);
     expect(layout.yOffset).toBe(0.1);
+  });
+
+  it('takes the height of the plinth chosen for a wood box, still inside the total height', () => {
+    for (const plinthMm of [80, 100, 120, 150]) {
+      const layout = getFurnitureLayout(2000, 800, 400, true, 0, 0, false, plinthMm);
+      expect(layout.yOffset).toBeCloseTo(plinthMm / 1000, 6);
+      expect(layout.sideHeight + layout.yOffset).toBeCloseTo(0.8, 6);
+    }
+    // Sans socle, la hauteur choisie ne compte pas
+    expect(getFurnitureLayout(2000, 800, 400, false, 0, 0, false, 150)).toMatchObject({ yOffset: 0, sideHeight: 0.8 });
+  });
+
+  it('lays the worktop on the carcass, inside the total height', () => {
+    const layout = getFurnitureLayout(2000, 800, 400, true, 0, 0, true);
+    expect(layout.worktop).toBe(WORKTOP_THICKNESS_M);
+    expect(layout.sideHeight).toBeCloseTo(0.8 - 0.1 - WORKTOP_THICKNESS_M, 6);
+    expect(layout.yOffset + layout.sideHeight + layout.worktop).toBeCloseTo(0.8, 6);
+    // La caméra cadre le meuble entier, plateau compris
+    expect(getFurnitureBox(layout).size[1]).toBeCloseTo(0.8, 6);
+    expect(getFurnitureLayout(2000, 800, 400, true).worktop).toBe(0);
   });
 
   it('falls back to the default size when a dimension is missing', () => {
@@ -155,6 +177,21 @@ describe('getZoneInteriorSizeMm', () => {
   it('also deducts the plinth height when the furniture has a socle', () => {
     const size = getZoneInteriorSizeMm(leaf('root'), 'root', 1500, 730, true)!;
     expect(size.height).toBeCloseTo(730 - plinthMm - 2 * thicknessMm, 6);
+  });
+
+  it('deducts the chosen plinth height instead of the default one', () => {
+    const size = getZoneInteriorSizeMm(leaf('root'), 'root', 1500, 730, true, false, 150)!;
+    expect(size.height).toBeCloseTo(730 - 150 - 2 * thicknessMm, 6);
+    expect(getCarcassHeightMm(730, true, false, 80)).toBe(650);
+    expect(getCarcassHeightMm(730, false, false, 80)).toBe(730);
+  });
+
+  it('also deducts the worktop thickness when the furniture has one', () => {
+    const worktopMm = WORKTOP_THICKNESS_M * 1000;
+    expect(getZoneInteriorSizeMm(leaf('root'), 'root', 1500, 730, false, true)!.height).toBeCloseTo(730 - worktopMm - 2 * thicknessMm, 6);
+    expect(getZoneInteriorSizeMm(leaf('root'), 'root', 1500, 730, true, true)!.height).toBeCloseTo(730 - plinthMm - worktopMm - 2 * thicknessMm, 6);
+    // Le plateau ne change pas la largeur
+    expect(getZoneInteriorSizeMm(leaf('root'), 'root', 1500, 730, false, true)!.width).toBeCloseTo(1500 - 2 * thicknessMm, 6);
   });
 
   it('shares the interior between caissons, a double panel (2 × thickness) deducted at each limit', () => {

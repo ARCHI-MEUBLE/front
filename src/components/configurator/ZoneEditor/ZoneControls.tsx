@@ -7,6 +7,7 @@ import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirectio
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
+import { DoubleDoorIcon } from './DoubleDoorIcon';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
@@ -483,13 +484,15 @@ const STORAGE_OPTIONS = [
 // Les trois sens de porte : regroupés derrière une seule tuile « Porte » sur le menu d'un compartiment,
 // voir doorTypeOptionTiles. Utilisés directement (en tuiles individuelles) pour plusieurs compartiments à la fois.
 const DOOR_FAMILY_IDS: ZoneContent[] = ['door', 'door_right', 'door_double'];
+// Ordre d'essai de la tuile « Porte » : la double porte d'abord
+const DEFAULT_DOOR_ORDER: ZoneContent[] = ['door_double', 'door', 'door_right'];
 
 const SLIDING_DOOR_OPTION = { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' };
 
 const DOOR_OPTIONS = [
   { id: 'door' as ZoneContent, icon: DoorClosed, label: 'Porte gauche', desc: 'Une seule porte' },
   { id: 'door_right' as ZoneContent, icon: DoorClosed, label: 'Porte droite', desc: 'Une seule porte' },
-  { id: 'door_double' as ZoneContent, icon: DoorClosed, label: 'Double porte', desc: 'Deux portes' },
+  { id: 'door_double' as ZoneContent, icon: DoubleDoorIcon, label: 'Double porte', desc: 'Deux portes' },
   SLIDING_DOOR_OPTION,
 ];
 
@@ -597,10 +600,10 @@ export default function ZoneControls({
 
   // Sous-menu de la tuile « Porte » : le sens d'ouverture, une fois une porte posée
   const doorTypeOptionTiles = (width: number) =>
-    DOOR_OPTIONS.filter((option) => DOOR_FAMILY_IDS.includes(option.id)).map(({ id, label, desc }) => (
+    DOOR_OPTIONS.filter((option) => DOOR_FAMILY_IDS.includes(option.id)).map(({ id, icon, label, desc }) => (
       <OptionTile
         key={id}
-        icon={DoorClosed}
+        icon={icon}
         label={label}
         desc={desc}
         active={currentFacade === id}
@@ -615,6 +618,11 @@ export default function ZoneControls({
     const reasons = DOOR_FAMILY_IDS.map((id) => facadeReason(id, width));
     return reasons.every(Boolean) ? reasons[0] : undefined;
   };
+
+  // Porte posée par la tuile « Porte » : la double porte, ou à défaut le premier sens d'ouverture qui tient dans
+  // la largeur (un compartiment étroit n'a de place que pour une porte simple)
+  const defaultDoorFacade = (width: number): ZoneContent =>
+    DEFAULT_DOOR_ORDER.find((id) => !facadeReason(id, width)) ?? 'door_double';
 
   // Tiroirs & niches : uniquement sur un compartiment seul, ajoutés à la suite des portes dans le même menu
   const storageOptionTiles = () =>
@@ -725,7 +733,7 @@ export default function ZoneControls({
               active={DOOR_FAMILY_IDS.includes(currentFacade)}
               disabledReason={doorFamilyDisabledReason(zoneWidth)}
               onClick={() => {
-                if (!DOOR_FAMILY_IDS.includes(currentFacade)) applyFacade('door');
+                if (!DOOR_FAMILY_IDS.includes(currentFacade)) applyFacade(defaultDoorFacade(zoneWidth));
               }}
             />
             <OptionTile
@@ -748,7 +756,7 @@ export default function ZoneControls({
             )}
           </div>
 
-          {/* Sous-menu porte : le sens d'ouverture, une fois la tuile « Porte » posée */}
+          {/* Sous-menu porte : le sens d'ouverture, une fois la tuile « Porte » posée (double porte par défaut) */}
           {DOOR_FAMILY_IDS.includes(currentFacade) && (
             <div className="mt-3 space-y-2">
               <SectionLabel hint="Choisissez le sens d'ouverture de la porte.">Type de porte</SectionLabel>

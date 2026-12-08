@@ -19,6 +19,7 @@ import { goToSection } from './pricing/goToSection';
 import { MaterialPricesPanel } from './pricing/MaterialPricesPanel';
 import { ParamRow } from './pricing/ParamRow';
 import { PricingSimulation } from './pricing/PricingSimulation';
+import { WorktopPanel } from './pricing/WorktopPanel';
 
 export function DashboardPricingConfig() {
   const [params, setParams] = useState<PricingParam[]>([]);
@@ -143,6 +144,8 @@ export function DashboardPricingConfig() {
                           Aucun paramètre dans cette rubrique : la mise à jour de la base de données n&apos;a sans
                           doute pas encore été appliquée.
                         </p>
+                      ) : t.key === 'worktop' ? (
+                        <WorktopPanel params={tabParams} onSaveParam={saveParam} />
                       ) : (
                         <ul className="divide-y" aria-label={t.label}>
                           {tabParams.map((param) => (

@@ -89,6 +89,58 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('M1(1700,500,730)EbFSV3(H2(T,T2),P,N)');
   });
 
+  it('gives the height chosen for a wood box, and counts it in the compartments', () => {
+    const wood = (socleHeight?: number) => spec({ ...CONFIG, styling: { ...CONFIG.styling, socle: 'wood', socleHeight } });
+    expect(wood(120)).toContain('- Socle : caisson bois (plinthe) de 120 mm de haut');
+    // 730 - 120 (caisson bois) - 2 × 19 = 572 de haut intérieur
+    expect(wood(120)).toContain('572 mm de haut (intérieur)');
+    expect(wood(80)).toContain('- Socle : caisson bois (plinthe) de 80 mm de haut');
+    // Meubles d'avant le réglage, ou valeur illisible : 100 mm comme alors
+    expect(wood(undefined)).toContain('- Socle : caisson bois (plinthe) de 100 mm de haut');
+    expect(wood(95)).toContain('- Socle : caisson bois (plinthe) de 100 mm de haut');
+    // Les pieds métal restent à 100 mm, quelle que soit la hauteur enregistrée
+    const metal = spec({ ...CONFIG, styling: { ...CONFIG.styling, socle: 'metal', socleHeight: 150 } });
+    expect(metal).toContain('- Socle : pieds métal de 100 mm de haut');
+    expect(metal).toContain('592 mm de haut (intérieur)');
+  });
+
+  it('describes the worktop, counted in the total height like the base', () => {
+    const text = spec({ ...CONFIG, features: { ...CONFIG.features, worktop: true } });
+    expect(text).toContain('- Hauteur totale : 730 mm, socle et plateau compris');
+    expect(text).toContain('- Plateau : planche de 19 mm posée sur le dessus du caisson');
+    // Les compartiments perdent l'épaisseur du plateau : 730 - 100 (socle) - 2 × 19, puis - 19
+    expect(spec()).toContain('592 mm de haut (intérieur)');
+    expect(text).toContain('573 mm de haut (intérieur)');
+    expect(text).toContain('- Couleur du plateau : celle de la structure');
+    // En applique (ce meuble) : le plateau avance sur les portes, ou elles montent le couvrir
+    expect(text).toContain("- Jonction du plateau : il avance jusqu'à la face avant des portes et des tiroirs du haut");
+    expect(spec({ ...CONFIG, features: { ...CONFIG.features, worktop: true, worktopJoint: 'tall-doors' } })).toContain(
+      "les portes et tiroirs du haut montent jusqu'au dessus du plateau"
+    );
+    // En encastré, le plateau est au nu du caisson : aucune jonction à décrire
+    expect(spec({ ...CONFIG, features: { ...CONFIG.features, worktop: true, mountingStyle: 'encastre' } })).not.toContain('Jonction du plateau');
+    expect(spec()).not.toContain('- Plateau');
+    expect(spec()).not.toContain('Couleur du plateau');
+  });
+
+  it('gives the own colour and material of the worktop, even on a furniture of a single colour', () => {
+    const text = buildFurnitureSpec({
+      configData: {
+        ...CONFIG,
+        useMultiColor: false,
+        features: { ...CONFIG.features, worktop: true },
+        componentColors: { ...CONFIG.componentColors, worktop: { colorId: 3, hex: '#1F2A44' } },
+      },
+      colorNames: COLORS,
+      colorMaterials: new Map([
+        [1, 'Agglomere'],
+        [3, 'Plaque bois'],
+      ]),
+    });
+    expect(text).toContain('- Couleur du plateau : Bleu nuit (#1F2A44), en Plaqué bois');
+    expect(text).toMatch(/Plaqué bois : .*plateau/);
+  });
+
   it('gives the material of a part or a facade whose colour comes from another material', () => {
     const text = buildFurnitureSpec({
       configData: CONFIG,

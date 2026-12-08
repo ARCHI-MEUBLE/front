@@ -28,6 +28,10 @@ interface ZoneEditorProps {
   // Le meuble a des pieds/un socle : réduit la hauteur intérieure utile affichée dans chaque compartiment du plan,
   // et y ajoute une bande représentant le socle
   hasSocle?: boolean;
+  // Hauteur (mm) du socle quand il y en a un : la bande du plan et la hauteur intérieure suivent (100 mm sans valeur)
+  plinthHeightMm?: number;
+  // Plateau de meuble posé sur le caisson : même principe que le socle, une bande au-dessus du plan
+  hasWorktop?: boolean;
   // Bords avant arrondis actifs : affiche un repère schématique sur le bord gauche/droit du plan
   roundedLeft?: boolean;
   roundedLeftWidthMm?: number;
@@ -84,6 +88,8 @@ export default function ZoneEditor({
   height,
   depth,
   hasSocle,
+  plinthHeightMm,
+  hasWorktop,
   roundedLeft,
   roundedLeftWidthMm,
   roundedRight,
@@ -557,7 +563,7 @@ export default function ZoneEditor({
   const planEditing = useMemo<PlanDimensionEditing | undefined>(() => {
     if (!onFurnitureDimensionChange) return undefined;
     const roundedWidthMm = (roundedLeft ? roundedLeftWidthMm ?? 0 : 0) + (roundedRight ? roundedRightWidthMm ?? 0 : 0);
-    const frame = { usableWidthMm: width, heightMm: height, hasSocle: !!hasSocle, roundedWidthMm };
+    const frame = { usableWidthMm: width, heightMm: height, hasSocle: !!hasSocle, plinthHeightMm, hasWorktop: !!hasWorktop, roundedWidthMm };
     const notify = (notice: string | null) => {
       if (notice) toast(notice, { id: 'plan-dimension', duration: 5000 });
     };
@@ -578,7 +584,7 @@ export default function ZoneEditor({
         notify(notice);
       },
     };
-  }, [onFurnitureDimensionChange, roundedLeft, roundedLeftWidthMm, roundedRight, roundedRightWidthMm, width, height, hasSocle, rootZone, onRootZoneChange]);
+  }, [onFurnitureDimensionChange, roundedLeft, roundedLeftWidthMm, roundedRight, roundedRightWidthMm, width, height, hasSocle, plinthHeightMm, hasWorktop, rootZone, onRootZoneChange]);
 
   // Compteurs Colonnes / Étagères : la zone reste sélectionnée pour continuer à l'ajuster
   const setZoneDivisionCount = useCallback(
@@ -632,6 +638,8 @@ export default function ZoneEditor({
           maxCanvasHeight={canvasMaxHeight}
           deletedPanelIds={deletedPanelIds}
           hasSocle={hasSocle}
+          plinthHeightMm={plinthHeightMm}
+          hasWorktop={hasWorktop}
           roundedLeft={roundedLeft}
           roundedLeftWidthMm={roundedLeftWidthMm}
           roundedRight={roundedRight}

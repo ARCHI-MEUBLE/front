@@ -21,6 +21,7 @@ import { computeZoneStats } from './zoneStats';
 const BAR: HandleModel = { id: 1, name: 'Barre ronde noire', shape: 'bar', finish_hex: '#1C1C1C', length_mm: 160, image_url: null, position: 1 };
 const CUP: HandleModel = { id: 2, name: 'Cuvette LIVING noire', shape: 'cup', finish_hex: '#1C1C1C', length_mm: 92, image_url: null, position: 2 };
 const CUP_STEEL: HandleModel = { id: 3, name: 'Cuvette LIVING inox', shape: 'cup', finish_hex: '#C9CCCF', length_mm: 92, image_url: null, position: 3 };
+const RECESSED: HandleModel = { id: 4, name: 'Encastrée ronde noire', shape: 'recessed', finish_hex: '#1C1C1C', length_mm: null, image_url: null, position: 4 };
 const MODELS = [BAR, CUP, CUP_STEEL];
 const DEFAULTS = { modelId: BAR.id, doorOrientation: 'vertical' as const, drawerOrientation: 'horizontal' as const };
 
@@ -128,6 +129,23 @@ describe('poignée des portes coulissantes', () => {
     expect(resolveZoneHandle(slidingLeaf({ handleModelId: BAR.id }), 'door', MODELS, DEFAULTS)).toMatchObject({ model: CUP, customized: false });
     // Aucune cuvette dans l'admin : pas de poignée plutôt qu'une barre
     expect(resolveZoneHandle(slidingLeaf(), 'door', [BAR], DEFAULTS).model).toBeNull();
+  });
+
+  it('defaults to the round recessed handle when the catalogue has one', () => {
+    const models = [BAR, CUP, RECESSED];
+    expect(resolveZoneHandle(slidingLeaf(), 'door', models, DEFAULTS)).toMatchObject({ model: RECESSED, customized: false });
+    // Le modèle du meuble est rempli d'office avec le premier du catalogue : une cuvette ne passe pas devant la ronde
+    expect(resolveZoneHandle(slidingLeaf(), 'door', [CUP, RECESSED], { ...DEFAULTS, modelId: CUP.id }).model).toBe(RECESSED);
+    // Le choix propre à la porte reste prioritaire
+    expect(resolveZoneHandle(slidingLeaf({ handleModelId: CUP.id }), 'door', models, DEFAULTS)).toMatchObject({ model: CUP, customized: true });
+    // Les autres portes gardent le modèle du meuble
+    expect(resolveZoneHandle({ id: 'x', type: 'leaf', content: 'door' }, 'door', models, DEFAULTS).model).toBe(BAR);
+  });
+
+  it('keeps a recessed furniture model when several round handles exist', () => {
+    const recessedB: HandleModel = { ...RECESSED, id: 5, name: 'Encastrée ronde inox', position: 5 };
+    const defaults = { ...DEFAULTS, modelId: recessedB.id };
+    expect(resolveZoneHandle(slidingLeaf(), 'door', [RECESSED, recessedB], defaults).model).toBe(recessedB);
   });
 });
 

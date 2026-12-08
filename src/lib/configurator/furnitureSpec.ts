@@ -20,7 +20,9 @@ import {
   type HandleModel,
   type ResolvedHandle,
 } from './handles';
-import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
+import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, WORKTOP_THICKNESS_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
+import { parseWorktopJoint } from './worktop';
+import { parsePlinthHeight, plinthHeightMm } from './plinth';
 import { computeZoneStats, drawerPairs, getChildRatios, getZoneFacade, isDoorContent, isDrawerContent, isPushContent, listLeafZones } from './zoneStats';
 
 export interface FurnitureSpecInput {
@@ -46,12 +48,15 @@ type Json = Record<string, unknown>;
 
 const THICKNESS_MM = Math.round(PANEL_THICKNESS_M * 1000);
 const PLINTH_MM = Math.round(PLINTH_HEIGHT_M * 1000);
+const WORKTOP_MM = Math.round(WORKTOP_THICKNESS_M * 1000);
 
-const SOCLE_LABELS: Record<string, string> = {
-  none: 'aucun, le meuble est posé au sol',
-  wood: `caisson bois (plinthe) de ${PLINTH_MM} mm de haut`,
-  metal: `pieds métal de ${PLINTH_MM} mm de haut`,
-};
+// Le caisson bois a la hauteur choisie par le client (styling.socleHeight, 100 mm sans choix) ; les pieds métal, toujours 100 mm
+function socleLabel(socle: string, woodHeight: unknown): string {
+  if (socle === 'none') return 'aucun, le meuble est posé au sol';
+  if (socle === 'wood') return `caisson bois (plinthe) de ${parsePlinthHeight(woodHeight)} mm de haut`;
+  if (socle === 'metal') return `pieds métal de ${PLINTH_MM} mm de haut`;
+  return socle;
+}
 
 // Pièces qui peuvent avoir leur propre couleur (et donc leur matière). Les cloisons verticales suivent la structure,
 // les séparations horizontales les étagères : comme la scène 3D, le modèle généré et le prix.
@@ -62,6 +67,7 @@ const COMPONENT_LABELS: Array<[string, string, string]> = [
   ['shelves', 'Étagères (séparations horizontales)', 'étagères'],
   ['back', 'Fond', 'fond'],
   ['base', 'Socle', 'socle'],
+  ['worktop', 'Plateau', 'plateau'],
 ];
 
 function parseObject(value: unknown): Json | null {
@@ -175,8 +181,10 @@ function materialBreakdown(config: Json, root: Zone | null, colors: MaterialCont
   const components = obj(config.componentColors);
   for (const [key, , place] of COMPONENT_LABELS) {
     if ((key === 'doors' && plain.doors === 0) || (key === 'drawers' && plain.drawers === 0) || (key === 'base' && socle !== 'wood')) continue;
+    if (key === 'worktop' && obj(config.features).worktop !== true) continue;
     const part = obj(components[key]);
-    const own = config.useMultiColor === true && (text(part.hex) || num(part.colorId) !== null);
+    // Le plateau garde sa propre couleur même quand le reste du meuble est d'une seule couleur
+    const own = (config.useMultiColor === true || key === 'worktop') && (text(part.hex) || num(part.colorId) !== null);
     add(own ? ownMaterial(part) : colors.mainMaterial, place);
   }
 
@@ -234,6 +242,8 @@ interface TreeContext {
   usableWidth: number;
   height: number;
   hasSocle: boolean;
+  plinthMm: number;
+  hasWorktop: boolean;
   leafNumbers: Map<string, number>;
   models: HandleModel[];
   defaults: HandleDefaults;
@@ -260,7 +270,7 @@ function facadeNotes(zone: Zone, ctx: TreeContext): string[] {
 
 function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number, lines: string[]) {
   const indent = '  '.repeat(depth);
-  const size = getZoneInteriorSizeMm(ctx.root, zone.id, ctx.usableWidth, ctx.height, ctx.hasSocle);
+  const size = getZoneInteriorSizeMm(ctx.root, zone.id, ctx.usableWidth, ctx.height, ctx.hasSocle, ctx.hasWorktop, ctx.plinthMm);
   const sizeText = size ? `${mm(size.width)} de large × ${mm(size.height)} de haut (intérieur)` : null;
   const children = zone.children ?? [];
 
@@ -357,13 +367,28 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   const height = num(dimensions.height);
   const socle = text(styling.socle) ?? 'none';
   const hasSocle = socle !== 'none';
+  const hasWorktop = features.worktop === true;
+  const included = [hasSocle && 'socle', hasWorktop && 'plateau'].filter(Boolean).join(' et ');
 
   // Dimensions et structure
   lines.push('', 'DIMENSIONS EXTÉRIEURES');
   lines.push(`- Largeur : ${width !== null ? mm(width) : 'non précisée'}`);
   lines.push(`- Profondeur : ${depth !== null ? mm(depth) : 'non précisée'}`);
-  lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${hasSocle ? ', socle compris' : ''}`);
-  lines.push(`- Socle : ${SOCLE_LABELS[socle] ?? socle}`);
+  lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${included ? `, ${included} compris` : ''}`);
+  lines.push(`- Socle : ${socleLabel(socle, styling.socleHeight)}`);
+  if (hasWorktop) {
+    lines.push(
+      `- Plateau : planche de ${WORKTOP_MM} mm posée sur le dessus du caisson, sur toute sa largeur (entre les bords arrondis) et sa profondeur`
+    );
+    // La jonction avec les portes ne se choisit qu'en applique ; en encastré, le plateau est au nu du caisson
+    if (features.mountingStyle !== 'encastre') {
+      lines.push(
+        parseWorktopJoint(features.worktopJoint) === 'tall-doors'
+          ? "- Jonction du plateau : au nu du caisson, les portes et tiroirs du haut montent jusqu'au dessus du plateau pour en couvrir le côté"
+          : "- Jonction du plateau : il avance jusqu'à la face avant des portes et des tiroirs du haut, qu'il recouvre par le haut"
+      );
+    }
+  }
   lines.push(
     `- Montage des façades : ${features.mountingStyle === 'encastre' ? 'encastré (les façades affleurent dans le cadre)' : 'en applique (les façades recouvrent le cadre)'}`
   );
@@ -396,10 +421,16 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   if (config.useMultiColor === true) {
     const components = obj(config.componentColors);
     for (const [key, label] of COMPONENT_LABELS) {
+      if (key === 'worktop') continue;
       const part = obj(components[key]);
       const own = text(part.hex) || num(part.colorId) !== null;
       lines.push(`- ${label} : ${own ? partColorText(part.colorId, part.hex, colors) : 'couleur principale'}`);
     }
+  }
+  if (hasWorktop) {
+    const part = obj(obj(config.componentColors).worktop);
+    const own = text(part.hex) || num(part.colorId) !== null;
+    lines.push(`- Couleur du plateau : ${own ? partColorText(part.colorId, part.hex, colors) : 'celle de la structure'}`);
   }
   lines.push(...materialBreakdown(config, root, colors, socle));
 
@@ -459,7 +490,13 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
       "Arbre des divisions : chaque groupe se partage en niveaux (de haut en bas) ou en colonnes (de gauche à droite) selon les " +
         `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites (${2 * THICKNESS_MM} mm, deux planches, entre deux caissons ; aucune entre deux tiroirs voisins, sauf mention contraire). Les compartiments sont numérotés comme sur le plan.`
     );
-    describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colors }, 'Meuble entier', 0, lines);
+    describeZone(
+      root,
+      { root, usableWidth, height: height ?? 0, hasSocle, plinthMm: plinthHeightMm(socle, styling.socleHeight), hasWorktop, leafNumbers, models, defaults, colors },
+      'Meuble entier',
+      0,
+      lines
+    );
   }
 
   lines.push('', 'OPTIONS');

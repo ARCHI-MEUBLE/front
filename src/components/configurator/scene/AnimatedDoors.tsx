@@ -25,7 +25,7 @@ interface DoorProps {
 
 const DOOR_OPEN_ANGLE = Math.PI * 0.39;
 // Face avant du panneau (posé à z = 0.014, épais de 0.018), où se fixe la poignée
-const DOOR_FACE_Z = 0.023;
+export const DOOR_FACE_Z = 0.023;
 // Face arrière du même panneau : ce que la porte couvre doit rester derrière (porte encastrée, ThreeCanvas)
 export const DOOR_BACK_Z = DOOR_FACE_Z - 0.018;
 

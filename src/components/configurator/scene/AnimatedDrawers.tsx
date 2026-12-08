@@ -41,7 +41,7 @@ interface DrawerProps {
 // Un tiroir ouvert sort de 60 % de la profondeur du meuble
 const DRAWER_TRAVEL = 0.6;
 // Face avant de la façade (épaisse de 0.02, centrée), où se fixe la poignée
-const DRAWER_FACE_Z = 0.01;
+export const DRAWER_FACE_Z = 0.01;
 
 // Caisson du tiroir (système à coulisses type Legrabox/Merivox), indépendant de la couleur choisie pour la
 // façade — cette quincaillerie se vend dans ses propres finitions fixes. Comme sur les photos fabricant : le

@@ -127,9 +127,17 @@ export function hasSlidingDoor(zone: Zone): boolean {
   return isSlidingDoor(facadeOf(zone));
 }
 
-// Cuvette de repli d'une porte coulissante quand ni la porte ni le meuble n'ont de poignée encastrée
+// Première poignée encastrée de l'admin (cuvette ou ronde), dernier recours d'une porte coulissante
 export function firstFlushModel(models: HandleModel[]): HandleModel | null {
   return models.find(isFlushHandle) ?? null;
+}
+
+// Poignée de base d'une porte coulissante sans choix propre : l'encastrée ronde (forme 'recessed'). Celle du meuble
+// si c'en est une, sinon la première de l'admin. Le modèle du meuble est rempli d'office avec le premier modèle du
+// catalogue (voir [id].tsx), il ne prouve donc pas un choix : une cuvette ne passe devant qu'à défaut de ronde.
+export function defaultSlidingModel(models: HandleModel[], furnitureModel: HandleModel | null): HandleModel | null {
+  if (furnitureModel?.shape === 'recessed') return furnitureModel;
+  return models.find((model) => model.shape === 'recessed') ?? (isFlushHandle(furnitureModel) ? furnitureModel : null) ?? firstFlushModel(models);
 }
 
 // Façade de la zone, comme la dessine la vue 3D (contenu d'une feuille, ou porte posée sur un groupe)
@@ -193,14 +201,14 @@ export function resolveZoneHandle(
     return { model: null, legacyType: null, orientation: furnitureOrientation, customized: true, hidden: true };
   }
 
-  // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon celui du meuble s'il l'est,
-  // sinon la première cuvette de l'admin (aucune : pas de poignée, plutôt qu'une barre qui bloquerait le vantail)
+  // Porte coulissante : une poignée encastrée seulement. Son propre choix s'il l'est, sinon l'encastrée ronde de base
+  // (voir defaultSlidingModel ; aucune encastrée dans l'admin : pas de poignée, plutôt qu'une barre qui bloquerait
+  // le vantail)
   if (hasSlidingDoor(zone)) {
     if (!customized && defaults.noHandles) {
       return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
     }
-    const furnitureModel = defaultHandleModel(models, defaults);
-    const model = [ownModel, furnitureModel].find(isFlushHandle) ?? firstFlushModel(models);
+    const model = isFlushHandle(ownModel) ? ownModel : defaultSlidingModel(models, defaultHandleModel(models, defaults));
     return {
       model,
       legacyType: null,

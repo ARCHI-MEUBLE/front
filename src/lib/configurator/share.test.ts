@@ -44,6 +44,13 @@ describe('configDataToRestore', () => {
     expect(configDataToRestore({}).socle).toBe('none');
   });
 
+  it('restores the height of the wood box, 100 mm for a configuration saved before it could be chosen', () => {
+    expect(configDataToRestore({ styling: { socle: 'wood', socleHeight: 150 } }).socleHeight).toBe(150);
+    expect(configDataToRestore({ styling: { socle: 'wood' } }).socleHeight).toBe(100);
+    expect(configDataToRestore({ styling: { socle: 'wood', socleHeight: 95 } }).socleHeight).toBe(100);
+    expect(configDataToRestore({}).socleHeight).toBe(100);
+  });
+
   it('restores the installation only when it was chosen', () => {
     expect(configDataToRestore({ features: { installation: true } }).installation).toBe(true);
     expect(configDataToRestore({ features: { installation: false } }).installation).toBe(false);
@@ -51,6 +58,21 @@ describe('configDataToRestore', () => {
     expect(configDataToRestore({ features: { doorType: 'none' } }).installation).toBe(false);
     expect(configDataToRestore({}).installation).toBe(false);
     expect(configDataToRestore({ features: { installation: 'true' } }).installation).toBe(false);
+  });
+
+  it('restores the worktop only when it was chosen', () => {
+    expect(configDataToRestore({ features: { worktop: true } }).worktop).toBe(true);
+    expect(configDataToRestore({ features: { worktop: false } }).worktop).toBe(false);
+    // Configuration d'avant l'option : sans plateau
+    expect(configDataToRestore({ features: { doorType: 'none' } }).worktop).toBe(false);
+    expect(configDataToRestore({}).worktop).toBe(false);
+  });
+
+  it('restores how the worktop meets the doors, the overhang by default', () => {
+    expect(configDataToRestore({ features: { worktopJoint: 'tall-doors' } }).worktopJoint).toBe('tall-doors');
+    expect(configDataToRestore({ features: { worktopJoint: 'overhang' } }).worktopJoint).toBe('overhang');
+    expect(configDataToRestore({ features: { worktopJoint: 'autre' } }).worktopJoint).toBe('overhang');
+    expect(configDataToRestore({}).worktopJoint).toBe('overhang');
   });
 
   it('reads the handles chosen for the whole furniture', () => {
