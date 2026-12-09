@@ -138,6 +138,18 @@ describe('checkModelPrompt', () => {
     );
   });
 
+  it('reads the plinth and the worktop of the options, as the configurator counts them', () => {
+    // Deux casiers dans 350 mm : 106,5 mm chacun sur un caisson bois de 80 mm, 71,5 mm sur 150 mm
+    expect(checkModelPrompt('M1(1000,400,350)bFS2(80)H2(,)')).toEqual([]);
+    expect(checkModelPrompt('M1(1000,400,350)bFS2(150)H2(,)')).toContain('Compartiment de 7 cm de haut (min 10 cm).');
+    // « S2 » nu : 100 mm ; « S » : pieds métal de 100 mm
+    expect(checkModelPrompt('M1(1000,400,350)bFS2H2(,)')).toContain('Compartiment de 10 cm de haut (min 10 cm).');
+    expect(checkModelPrompt('M1(1000,400,350)bFSH2(,)')).toContain('Compartiment de 10 cm de haut (min 10 cm).');
+    expect(checkModelPrompt('M1(1000,400,350)bFH2(,)')).toEqual([]);
+    // Le plateau « W » prend 19 mm de plus : 350 - 80 - 19 - 38 - 19 = 194, soit 97 mm par casier
+    expect(checkModelPrompt('M1(1000,400,350)bFWS2(80)H2(,)')).toContain('Compartiment de 10 cm de haut (min 10 cm).');
+  });
+
   it('rejects the length mode, which the configurator cannot show', () => {
     expect(checkModelPrompt('M1(1000,400,2000)bFHL[500,1400](,)')[0]).toMatch(/mode longueur/);
   });

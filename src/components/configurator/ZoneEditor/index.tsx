@@ -7,6 +7,7 @@ import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { selectionSizeMm } from '@/lib/configurator/zoneSelection';
 import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM, rootInteriorSize } from '@/lib/configurator/constraints';
 import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
+import type { LedColor } from '@/lib/configurator/zoneLight';
 import { setDivisionCount, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
@@ -266,17 +267,17 @@ export default function ZoneEditor({
   // Taille intérieure utile (planches déduites) de la zone sélectionnée : c'est elle, et non la taille nominale,
   // qui sert à juger des limites physiques (façade, penderie, divisions possibles)
   const selectedInteriorMm = useMemo(
-    () => getZoneInteriorSizeMm(rootZone, selectedZone.id, width, height, !!hasSocle),
-    [rootZone, selectedZone.id, width, height, hasSocle]
+    () => getZoneInteriorSizeMm(rootZone, selectedZone.id, width, height, !!hasSocle, !!hasWorktop, plinthHeightMm),
+    [rootZone, selectedZone.id, width, height, hasSocle, hasWorktop, plinthHeightMm]
   );
 
   // Largeur couverte par plusieurs compartiments voisins (porte commune)
   const multiSelectionWidthMm = useMemo(() => {
     if (selectedZoneIds.length < 2) return undefined;
-    const interior = rootInteriorSize(width, height, !!hasSocle);
+    const interior = rootInteriorSize(width, height, !!hasSocle, !!hasWorktop, plinthHeightMm);
     const size = selectionSizeMm(rootZone, selectedZoneIds, interior.width, interior.height);
     return size ? Math.round(size.width) : undefined;
-  }, [selectedZoneIds, rootZone, width, height, hasSocle]);
+  }, [selectedZoneIds, rootZone, width, height, hasSocle, hasWorktop, plinthHeightMm]);
 
   // Diviser une zone
   const splitZone = useCallback(
@@ -461,6 +462,23 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange]
   );
 
+  // Couleur du boîtier du spot LED de ce compartiment (voir lib/configurator/zoneLight.ts)
+  const setLightColor = useCallback(
+    (zoneId: string, color: LedColor) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, lightColor: color };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
+
   // Poser la référence de tiroir choisie sur ce seul compartiment (voir lib/configurator/drawerModels.ts)
   const setDrawerModel = useCallback(
     (zoneId: string, modelKey: string) => {
@@ -492,6 +510,7 @@ export default function ZoneEditor({
             splitRatio: undefined,
             splitRatios: undefined,
             hasLight: false,
+            lightColor: undefined,
             hasCableHole: false,
           };
         }
@@ -824,6 +843,7 @@ export default function ZoneEditor({
             onApplyNoBack={onApplyNoBack || applyNoBack}
             onGroupZones={groupZones}
             onSetNicheOffset={setNicheOffset}
+            onSetLightColor={setLightColor}
             onSetDrawerModel={setDrawerModel}
             zoneHeightMm={selectedInteriorMm ? Math.round(selectedInteriorMm.height) : selectedZoneHeightMm}
             zoneWidthMm={selectedInteriorMm ? Math.round(selectedInteriorMm.width) : selectedZoneWidthMm}

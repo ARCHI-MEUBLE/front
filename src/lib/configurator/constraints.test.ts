@@ -125,6 +125,33 @@ describe('findConstraintIssues', () => {
     expect(findConstraintIssues(root, { width: 1100, height: 600, depth: 500 })).toEqual([]);
   });
 
+  describe('height of the plinth', () => {
+    // Deux casiers superposés : ils tiennent (plus de 10 cm chacun) ou non selon ce que le socle prend de la hauteur
+    const shelves: Zone = { id: 'root', type: 'horizontal', children: [leaf('top'), leaf('bottom')] };
+    const dims = { width: 1000, height: 350, depth: 400, hasSocle: true };
+    const tooSmall = (plinthMm?: number) =>
+      findConstraintIssues(shelves, { ...dims, plinthMm }).filter((issue) => /Compartiment de/.test(issue.message));
+
+    it('uses the height chosen for the wooden box', () => {
+      // 350 - socle - 2 × 19 - 19 de séparation, partagés en deux : 106,5 mm à 80, 96,5 à 100, 71,5 à 150
+      expect(tooSmall(80)).toEqual([]);
+      expect(tooSmall(100)).toHaveLength(2);
+      expect(tooSmall(150)).toHaveLength(2);
+    });
+
+    it('keeps 100 mm without a value, and nothing without a plinth', () => {
+      expect(tooSmall(undefined)).toHaveLength(2);
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false, plinthMm: 150 })).toEqual([]);
+    });
+
+    it('deducts the worktop as well', () => {
+      // Plateau seul : (350 - 19 - 2 × 19 - 19) / 2 = 137 mm par casier. Avec un socle de 80 mm en plus : 97 mm, trop peu
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false })).toEqual([]);
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false, hasWorktop: true })).toEqual([]);
+      expect(findConstraintIssues(shelves, { ...dims, plinthMm: 80, hasWorktop: true })).toHaveLength(2);
+    });
+  });
+
   it('reports a hanging rail in a compartment that is too shallow', () => {
     const root = leaf('root', { hasDressing: true });
     const issues = findConstraintIssues(root, { width: 900, height: 1800, depth: 350 });

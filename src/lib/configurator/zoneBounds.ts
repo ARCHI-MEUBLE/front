@@ -307,8 +307,16 @@ export interface ZoneDescription {
 
 // Texte affiché dans l'infobulle d'une zone survolée dans la vue 3D
 // `widthMm` : largeur utile (bords arrondis déduits), `heightMm` : hauteur totale (socle compris). La taille affichée est
-// la taille intérieure, la même que sur le plan 2D.
-export function describeZone(root: Zone, zoneId: string, widthMm: number, heightMm: number, hasSocle = false): ZoneDescription | null {
+// la taille intérieure, la même que sur le plan 2D : socle (de hauteur `plinthMm`) et plateau déduits comme là-bas.
+export function describeZone(
+  root: Zone,
+  zoneId: string,
+  widthMm: number,
+  heightMm: number,
+  hasSocle = false,
+  hasWorktop = false,
+  plinthMm = PLINTH_HEIGHT_M * 1000
+): ZoneDescription | null {
   const zone = findZoneById(root, zoneId);
   if (!zone) return null;
 
@@ -325,7 +333,7 @@ export function describeZone(root: Zone, zoneId: string, widthMm: number, height
     if (zone.doorContent && zone.doorContent !== 'empty') content = ZONE_CONTENT_META[zone.doorContent]?.label ?? null;
   }
 
-  const size = getZoneInteriorSizeMm(root, zoneId, widthMm, heightMm, hasSocle);
+  const size = getZoneInteriorSizeMm(root, zoneId, widthMm, heightMm, hasSocle, hasWorktop, plinthMm);
   const dimensions = size ? `${Math.round(size.width)} × ${Math.round(size.height)} mm` : null;
 
   return {

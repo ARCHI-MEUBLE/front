@@ -8,6 +8,7 @@
 
 import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
 import { findConstraintIssues } from './constraints';
+import { promptWoodPlinth } from './plinth';
 import { leafHandleFromPrompt, matchGroupDoor } from './promptHandles';
 import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM } from './zoneBounds';
 import { getChildRatios, isDrawerContent } from './zoneStats';
@@ -203,19 +204,22 @@ const FURNITURE_OPTION = /^(?:Z[gd]?(?:\([\d.]+,[\d.]+\))?|S(?:2(?:\(\d+\))?)?|[
 // parenthèses. « Pc », « Pm » et « Po » n'en sont jamais : ce sont des portes de case (coulissante, vitrée, push).
 const WHOLE_DOOR = /^(?:P2|P[gd])(?![\d(])|^P(?![2gdcmo\d(])/;
 
-// Texte de génération coupé en deux : la porte du meuble entier lue dans ses options, et sa structure (ce qui suit)
-function splitPrompt(prompt: string): { wholeDoor: string | null; structure: string } {
+// Texte de génération coupé en deux : les options du meuble (une par élément : « Zg(60,60) », « W », « S2(120) »...), la
+// porte du meuble entière lue parmi elles, et sa structure (ce qui suit)
+function splitPrompt(prompt: string): { wholeDoor: string | null; options: string[]; structure: string } {
   let rest = prompt.replace(/\s+/g, '').replace(/^M\d+\([^)]+\)/, '');
   let wholeDoor: string | null = null;
+  const options: string[] = [];
   for (;;) {
     const option = FURNITURE_OPTION.exec(rest);
     const door = option ? null : WHOLE_DOOR.exec(rest);
     const token = option ?? door;
     if (!token) break;
     if (door) wholeDoor = door[0];
+    else options.push(token[0]);
     rest = rest.slice(token[0].length);
   }
-  return { wholeDoor, structure: rest };
+  return { wholeDoor, options, structure: rest };
 }
 
 // Porte battante du meuble entier écrite dans les options du texte (anciens modèles). Une porte coulissante, vitrée ou
@@ -274,6 +278,18 @@ export function checkModelPrompt(prompt: string): string[] {
   const root = parsePromptRootZone(compact, issues);
   const [width, depth, height] = head.slice(1).map(Number);
   const [left, right] = roundedEdgeWidths(compact.slice(head[0].length));
-  const limits = findConstraintIssues(root, { width, height, depth, usableWidth: getUsableWidthMm(width, left, right) });
+  // Le socle (« S » : pieds métal de 100 mm, « S2(h) » : caisson bois de h mm) et le plateau (« W ») réduisent la hauteur
+  // du caisson, comme dans le configurateur
+  const { options } = splitPrompt(compact);
+  const socle = options.find((option) => option.startsWith('S'));
+  const limits = findConstraintIssues(root, {
+    width,
+    height,
+    depth,
+    usableWidth: getUsableWidthMm(width, left, right),
+    hasSocle: socle !== undefined,
+    hasWorktop: options.includes('W'),
+    plinthMm: socle === undefined || socle === 'S' ? undefined : promptWoodPlinth(socle) ?? undefined,
+  });
   return Array.from(new Set([...issues, ...limits.map((issue) => issue.message)]));
 }

@@ -4,6 +4,7 @@ import { Zone, ZoneContent } from './types';
 import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
 import { PANEL_THICKNESS_MM, facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
+import { LED_COLORS, LED_COLOR_LABELS, LED_HOUSING_HEX, LED_SIZE_MM, parseLedColor, type LedColor } from '@/lib/configurator/zoneLight';
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
@@ -40,6 +41,8 @@ interface ZoneControlsProps {
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
   onSetNicheOffset?: (zoneId: string, offsetMm: number | undefined) => void;
+  // Couleur du boîtier du spot LED (compartiment avec éclairage)
+  onSetLightColor?: (zoneId: string, color: LedColor) => void;
   onSetDrawerModel?: (zoneId: string, modelKey: string) => void;
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
@@ -344,6 +347,36 @@ function DrawerModelTile({
   );
 }
 
+// Couleur du boîtier du spot LED : blanc ou noir
+function LedColorChoice({ value, onChange }: { value: LedColor; onChange: (color: LedColor) => void }) {
+  return (
+    <div className="border-2 border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
+      <span id="led-color-label" className="block text-sm font-semibold">Couleur du boîtier</span>
+      <div role="radiogroup" aria-labelledby="led-color-label" className="mt-2 grid grid-cols-2 gap-2">
+        {LED_COLORS.map((color) => {
+          const selected = color === value;
+          return (
+            <button
+              key={color}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(color)}
+              className={`flex items-center gap-2 border-2 px-3 py-2 text-sm transition-all ${
+                selected ? 'border-am-navy bg-am-navy/5 font-semibold text-black' : 'border-black/10 bg-white text-black hover:border-am-navy'
+              }`}
+              style={{ borderRadius: '4px' }}
+            >
+              <span aria-hidden="true" className="h-4 w-4 flex-shrink-0 border border-black/30" style={{ backgroundColor: LED_HOUSING_HEX[color], borderRadius: '2px' }} />
+              {LED_COLOR_LABELS[color]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ToggleRow({
   icon: Icon,
   iconActiveClass,
@@ -513,6 +546,7 @@ export default function ZoneControls({
   onApplyNoBack,
   onGroupZones,
   onSetNicheOffset,
+  onSetLightColor,
   onSetDrawerModel,
   zoneHeightMm,
   zoneWidthMm,
@@ -850,10 +884,13 @@ export default function ZoneControls({
                 icon={Lightbulb}
                 iconActiveClass="fill-yellow-200 text-yellow-500"
                 label="Éclairage LED"
-                desc="Lumière intégrée"
+                desc={`Spot plat ${LED_SIZE_MM.width} × ${LED_SIZE_MM.depth} mm`}
                 active={!!selectedZone.hasLight}
                 onClick={() => onToggleLight?.(selectedZone.id)}
               />
+              {selectedZone.hasLight && onSetLightColor && (
+                <LedColorChoice value={parseLedColor(selectedZone.lightColor)} onChange={(color) => onSetLightColor(selectedZone.id, color)} />
+              )}
               <ToggleRow
                 icon={Plug}
                 iconActiveClass="text-blue-500"

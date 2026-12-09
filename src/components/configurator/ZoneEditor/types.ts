@@ -1,3 +1,5 @@
+import type { LedColor } from '@/lib/configurator/zoneLight';
+
 export type ZoneContent = 'empty' | 'drawer' | 'dressing' | 'shelf' | 'door' | 'door_right' | 'door_double' | 'sliding_door' | 'mirror_door' | 'mirror_door_right' | 'push_door' | 'push_door_right' | 'push_drawer' | 'niche';
 
 export type HandleType = 'vertical_bar' | 'horizontal_bar' | 'knob' | 'recessed';
@@ -19,6 +21,8 @@ export type Zone = {
   splitRatio?: number; // Pour 2 enfants (0-100 pour le premier)
   splitRatios?: number[]; // Pour 3+ enfants (pourcentages)
   hasLight?: boolean;
+  // Couleur du boîtier du spot LED, quand hasLight (voir lib/configurator/zoneLight.ts) ; absente : blanc
+  lightColor?: LedColor;
   hasCableHole?: boolean;
   hasDressing?: boolean;
   handleType?: HandleType; // Ancien type de poignée (configurations enregistrées avant les modèles de poignées)

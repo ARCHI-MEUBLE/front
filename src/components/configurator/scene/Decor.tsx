@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useRoomLights, WARM_LIGHT } from './roomLights';
+import { LED_HOUSING_HEX, LED_LIGHT_HEX, LED_LIT_SIZE_M, LED_SENSOR_SIZE_M, LED_SIZE_M, type LedColor } from '@/lib/configurator/zoneLight';
 
 export function Book({ position, color, rotation = [0, 0, 0], height = 0.22, thickness = 0.028, bookDepth = 0.14 }: any) {
     return (
@@ -369,13 +370,34 @@ export function Lamp({ position }: any) {
     );
 }
 
-export function CompartmentLight({ width, depth, position }: any) {
+// Spot LED d'un compartiment : un boîtier plat de 88 × 67 × 17 mm, blanc ou noir, collé sous le dessus du compartiment
+// (`position` : le milieu du dessus, voir lib/configurator/zoneLight.ts), avec son rectangle de lumière et son détecteur
+// sur la face du dessous. Des boîtes droites, sans bords arrondis.
+export function CompartmentLight({ depth, position, color = 'white' }: { depth: number; position: [number, number, number]; color?: LedColor }) {
+    const { width: w, depth: d, height: h } = LED_SIZE_M;
+    // Rectangle de lumière et détecteur : de fines boîtes posées sur la face du dessous du boîtier (l'une contre l'autre,
+    // sans faces confondues)
+    const lit = LED_LIT_SIZE_M;
+    const sensor = LED_SENSOR_SIZE_M;
+    const litThickness = 0.0004;
+    const sensorThickness = 0.002;
+
     return (
         <group position={position}>
-            <mesh position={[0, -0.005, depth / 4]}>
-                <boxGeometry args={[width * 0.9, 0.01, 0.01]} />
-                <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={2} />
-            </mesh>
+            <group position={[0, 0, depth / 4]}>
+                <mesh position={[0, -h / 2, 0]}>
+                    <boxGeometry args={[w, h, d]} />
+                    <meshStandardMaterial color={LED_HOUSING_HEX[color]} roughness={0.5} metalness={0} />
+                </mesh>
+                <mesh position={[lit.offsetX, -h - litThickness / 2, 0]}>
+                    <boxGeometry args={[lit.width, litThickness, lit.depth]} />
+                    <meshStandardMaterial color={LED_LIGHT_HEX} emissive={LED_LIGHT_HEX} emissiveIntensity={2} />
+                </mesh>
+                <mesh position={[sensor.offsetX, -h - sensorThickness / 2, 0]}>
+                    <boxGeometry args={[sensor.width, sensorThickness, sensor.depth]} />
+                    <meshStandardMaterial color="#1b1c1f" roughness={0.4} metalness={0} />
+                </mesh>
+            </group>
             <pointLight
                 position={[0, -0.1, depth / 4]}
                 intensity={0.4}

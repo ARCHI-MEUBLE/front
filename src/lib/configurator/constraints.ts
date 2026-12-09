@@ -1,6 +1,6 @@
 import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
 import { getChildRatios, isDoorContent, isDrawerContent, totalHorizontalGap, verticalGapAt } from './zoneStats';
-import { PLINTH_HEIGHT_M } from './zoneBounds';
+import { PLINTH_HEIGHT_M, getCarcassHeightMm } from './zoneBounds';
 import { SLIDING_DOOR, SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 
 /**
@@ -76,9 +76,16 @@ export function partSize(sizeMm: number, parts: number, gapMm = PANEL_THICKNESS_
 // Toutes les limites physiques se jugent sur la taille intérieure utile (planches déduites), jamais sur la taille
 // nominale : c'est la place réellement disponible pour la façade, le tiroir ou la penderie.
 
-// Taille intérieure du meuble entier : largeur utile et hauteur totale (socle compris), moins les planches extérieures
-export function rootInteriorSize(usableWidthMm: number, heightMm: number, hasSocle = false): { width: number; height: number } {
-  const sideHeight = hasSocle ? heightMm - PLINTH_HEIGHT_M * 1000 : heightMm;
+// Taille intérieure du meuble entier : largeur utile et hauteur totale (socle et plateau compris), moins le socle (de
+// hauteur `plinthMm`, 80 à 150 mm pour un caisson bois), le plateau et les planches extérieures
+export function rootInteriorSize(
+  usableWidthMm: number,
+  heightMm: number,
+  hasSocle = false,
+  hasWorktop = false,
+  plinthMm = PLINTH_HEIGHT_M * 1000
+): { width: number; height: number } {
+  const sideHeight = getCarcassHeightMm(heightMm, hasSocle, hasWorktop, plinthMm);
   return { width: usableWidthMm - 2 * PANEL_THICKNESS_MM, height: sideHeight - 2 * PANEL_THICKNESS_MM };
 }
 
@@ -182,8 +189,10 @@ export function findConstraintIssues(
     // cas échéant) : `width` reste la taille déclarée du meuble, utilisée pour les limites de
     // fabrication globales (largeur mini/maxi), distinctes de l'espace intérieur dispo.
     usableWidth?: number;
-    // Le socle réduit la hauteur du caisson
+    // Le socle et le plateau réduisent la hauteur du caisson ; `plinthMm` : hauteur du socle (100 mm sans valeur)
     hasSocle?: boolean;
+    hasWorktop?: boolean;
+    plinthMm?: number;
   }
 ): ConstraintIssue[] {
   const issues: ConstraintIssue[] = [];
@@ -238,7 +247,7 @@ export function findConstraintIssues(
     zone.children.forEach((child, i) => visit(child, zone, sizes[i].width, sizes[i].height));
   };
 
-  const interior = rootInteriorSize(dims.usableWidth ?? dims.width, dims.height, dims.hasSocle);
+  const interior = rootInteriorSize(dims.usableWidth ?? dims.width, dims.height, dims.hasSocle, dims.hasWorktop, dims.plinthMm);
   visit(root, null, interior.width, interior.height);
   return issues;
 }

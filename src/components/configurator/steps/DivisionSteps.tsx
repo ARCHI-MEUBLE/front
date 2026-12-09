@@ -19,8 +19,10 @@ interface DivisionStepsProps {
   selectedZoneIds: string[];
   width: number;
   height: number;
-  // Le socle réduit la hauteur du caisson
+  // Le socle (de hauteur `plinthHeightMm`, 100 mm sans valeur) et le plateau réduisent la hauteur du caisson
   hasSocle?: boolean;
+  plinthHeightMm?: number;
+  hasWorktop?: boolean;
   onRootZoneChange: (zone: Zone) => void;
   onSelectedZoneIdsChange: (ids: string[]) => void;
   // Volet ouvert (1 à 4) : il détermine le type d'élément sélectionnable sur le meuble
@@ -115,6 +117,8 @@ export default function DivisionSteps({
   width,
   height,
   hasSocle = false,
+  plinthHeightMm,
+  hasWorktop = false,
   onRootZoneChange,
   onSelectedZoneIdsChange,
   openStep,
@@ -124,8 +128,8 @@ export default function DivisionSteps({
   useEffect(() => () => setActiveDimension(null), []);
 
   // Toutes les limites se jugent sur la taille intérieure (planches déduites)
-  const rootInterior = rootInteriorSize(width, height, hasSocle);
-  const sizeOf = (zone: Zone) => getZoneInteriorSizeMm(rootZone, zone.id, width, height, hasSocle) ?? rootInterior;
+  const rootInterior = rootInteriorSize(width, height, hasSocle, hasWorktop, plinthHeightMm);
+  const sizeOf = (zone: Zone) => getZoneInteriorSizeMm(rootZone, zone.id, width, height, hasSocle, hasWorktop, plinthHeightMm) ?? rootInterior;
   // Caissons : double planche entre chacun
   const caissonGap = PANEL_THICKNESS_MM * 2;
   const caissonSize = sizeOf(caisson);

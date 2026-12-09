@@ -1127,8 +1127,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Mêmes dimensions pour la vérification et pour le bouton « Corriger » (largeur intérieure : bords arrondis déduits)
   const roundedWidthMm = (roundedLeft ? roundedLeftWidth : 0) + (roundedRight ? roundedRightWidth : 0);
   const constraintDims = useMemo(
-    () => ({ width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm, hasSocle: socle !== 'none' }),
-    [width, height, depth, usableWidthMm, roundedWidthMm, socle]
+    () => ({
+      width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm,
+      hasSocle: socle !== 'none', hasWorktop: worktop, plinthMm: plinthHeightMm(socle, socleHeight),
+    }),
+    [width, height, depth, usableWidthMm, roundedWidthMm, socle, socleHeight, worktop]
   );
   const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
   const hasZoneIssues = constraintIssues.length > 0;
@@ -1201,12 +1204,12 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
     return {
       title,
-      size: isMulti ? null : getZoneInteriorSizeMm(rootZone, selectedZone.id, usableWidthMm, height, socle !== 'none'),
+      size: isMulti ? null : getZoneInteriorSizeMm(rootZone, selectedZone.id, usableWidthMm, height, socle !== 'none', worktop, plinthHeightMm(socle, socleHeight)),
       neighbours,
       parentId: parent?.id ?? null,
       canDelete: !isMulti && !!parent,
     };
-  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height, socle]);
+  }, [selectedZone, selectedZoneIds, leafZones, rootZone, usableWidthMm, height, socle, socleHeight, worktop]);
 
   // Menu de la planche choisie dans la vue 3D : son nom et de quoi la retirer (ou la remettre)
   const panelMenu = useMemo(() => {
@@ -3133,6 +3136,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                         width={usableWidthMm}
                         height={height}
                         hasSocle={socle !== 'none'}
+                        plinthHeightMm={plinthHeightMm(socle, socleHeight)}
+                        hasWorktop={worktop}
                         onRootZoneChange={setRootZone}
                         onSelectedZoneIdsChange={setSelectedZoneIds}
                         openStep={divisionLevel}
