@@ -113,7 +113,7 @@ export function Header() {
           className="mx-auto flex h-[68px] max-w-[1360px] items-center justify-between gap-3 px-[clamp(20px,4vw,48px)] sm:gap-6"
         >
           <Link href="/" className="flex items-center gap-2.5 py-2" aria-label="ArchiMeuble, accueil">
-            <Image src="/images/logo site .png" alt="ArchiMeuble" width={320} height={113} className="h-8 w-auto" priority />
+            <Image src="/images/logo site .png" alt="ArchiMeuble" width={320} height={113} sizes="91px" className="h-8 w-auto" loading="eager" />
             <span className="font-mono text-[11px] text-black/70 max-[359px]:hidden">Lille</span>
           </Link>
 

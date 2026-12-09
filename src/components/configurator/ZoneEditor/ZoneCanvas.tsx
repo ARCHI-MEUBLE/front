@@ -702,11 +702,11 @@ export default function ZoneCanvas({
         />
     );
     const plinthMm = hasSocle ? plinthHeightMm : 0;
-    // Les bords arrondis montent jusqu'en haut du meuble : le plateau se pose entre eux, sur le caisson
+    // Les bords arrondis ont la hauteur du caisson : le plateau, d'une seule pièce, passe par-dessus eux et le caisson
     const roundedBand = (side: 'left' | 'right', widthMm: number, canvasWidthPx: number) => (
         <div
             className="flex flex-col items-center justify-center gap-0.5 overflow-hidden border border-black/15 bg-am-mist/50"
-            style={{ width: canvasWidthPx, height: carcassCanvasHeight + worktopCanvasHeight }}
+            style={{ width: canvasWidthPx, height: carcassCanvasHeight }}
             title={`Bord ${side === 'left' ? 'gauche' : 'droit'} arrondi : ${Math.round(widthMm)} mm`}
         >
             <span className="whitespace-nowrap font-semibold leading-tight text-black/65" style={{ fontSize: 18 }}>
@@ -716,9 +716,9 @@ export default function ZoneCanvas({
                 {bandValue(widthMm, `Largeur de l'arrondi ${side === 'left' ? 'gauche' : 'droit'}`, undefined, locked.rounded)}
                 {' × '}
                 {bandValue(
-                    sideHeightMm + worktopMm,
-                    hasWorktop ? 'Hauteur du caisson, plateau compris' : 'Hauteur du caisson',
-                    editing ? (valueMm) => editing.onFurnitureDimensionChange('height', valueMm + plinthMm) : undefined
+                    sideHeightMm,
+                    'Hauteur du caisson',
+                    editing ? (valueMm) => editing.onFurnitureDimensionChange('height', valueMm + plinthMm + worktopMm) : undefined
                 )}
                 {' mm'}
             </span>
@@ -801,21 +801,20 @@ export default function ZoneCanvas({
                             <DimensionChain orientation="vertical" length={canvasHeight} items={chainItems(heightChain, 'height')} />
                         )}
                         <div className="flex flex-col">
+                            {/* Plateau : bande sur toute la largeur du meuble, bords arrondis compris, à l'échelle du plan */}
+                            {hasWorktop && (
+                                <div
+                                    role="img"
+                                    aria-label={`Plateau de ${WORKTOP_THICKNESS_MM} mm`}
+                                    className="bg-am-navy/70"
+                                    style={{ width: canvasWidth, height: worktopCanvasHeight }}
+                                    title={`Plateau : ${WORKTOP_THICKNESS_MM} mm`}
+                                />
+                            )}
                             {/* Caisson, flanqué des bandes de bord arrondi actives : même principe que le socle,
                                 juste des rectangles à l'échelle, de part et d'autre plutôt qu'en dessous */}
-                            <div className="flex" style={{ height: carcassCanvasHeight + worktopCanvasHeight }}>
+                            <div className="flex" style={{ height: carcassCanvasHeight }}>
                                 {roundedLeft && roundedBand('left', roundedLeftWidthMm, roundedLeftCanvasWidth)}
-                                <div className="flex flex-col">
-                                {/* Plateau : bande pleine largeur du caisson, posée dessus, à l'échelle du plan */}
-                                {hasWorktop && (
-                                    <div
-                                        role="img"
-                                        aria-label={`Plateau de ${WORKTOP_THICKNESS_MM} mm`}
-                                        className="bg-am-navy/70"
-                                        style={{ width: carcassCanvasWidth, height: worktopCanvasHeight }}
-                                        title={`Plateau : ${WORKTOP_THICKNESS_MM} mm`}
-                                    />
-                                )}
                                 <div
                                     className="relative"
                                     style={{
@@ -846,7 +845,6 @@ export default function ZoneCanvas({
                                             hiddenSides={removedPerimeterSides(deletedPanelIds)}
                                         />
                                     )}
-                                </div>
                                 </div>
                                 {roundedRight && roundedBand('right', roundedRightWidthMm, roundedRightCanvasWidth)}
                             </div>

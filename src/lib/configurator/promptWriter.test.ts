@@ -86,12 +86,12 @@ describe('buildFurniturePromptText', () => {
     expect(text).toBe('M1(1800,600,2000)Zg(60,60)EbFS2');
   });
 
-  it('writes the worktop (W) after the rounded edges and the height of the wood box (S2(height))', () => {
+  it('writes the worktop (W) before the rounded edges, which go under it, and the height of the wood box (S2(height))', () => {
     const root: Zone = { id: 'root', type: 'leaf', content: 'empty' };
     const text = buildFurniturePromptText(
       furniture(root, { roundedLeft: { width: 60, depth: 60 }, worktop: true, socle: 'wood', socleHeight: 120 })
     );
-    expect(text).toBe('M1(1800,600,2000)Zg(60,60)WEbFS2(120)');
+    expect(text).toBe('M1(1800,600,2000)WZg(60,60)EbFS2(120)');
     expect(buildFurniturePromptText(furniture(root, { socle: 'wood', socleHeight: 100 }))).toBe('M1(1800,600,2000)EbFS2(100)');
     // Pieds métal : toujours « S », sans hauteur
     expect(buildFurniturePromptText(furniture(root, { socle: 'metal', socleHeight: 150 }))).toBe('M1(1800,600,2000)EbFS');

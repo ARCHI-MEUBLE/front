@@ -6,6 +6,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { sendProjectRequest } from '@/lib/configurator/share';
+import {
+  EMPTY_QUOTE_ADDRESSES,
+  QUOTE_ADDRESS_MAX_LENGTH,
+  quoteAddressError,
+  quoteAddressFields,
+  type QuoteAddresses,
+} from '@/lib/quoteAddresses';
 
 interface ProjectRequestDialogProps {
   open: boolean;
@@ -25,6 +32,7 @@ const CONTACT_EMAIL = 'pro.archimeuble@gmail.com';
 // avec le lien du meuble. Le menuisier y répond par un devis envoyé par e-mail, que le client accepte et règle en ligne.
 export default function ProjectRequestDialog({ open, onOpenChange, getShare, price, unavailableReason = null }: ProjectRequestDialogProps) {
   const [form, setForm] = useState(EMPTY_FORM);
+  const [addresses, setAddresses] = useState<QuoteAddresses>(EMPTY_QUOTE_ADDRESSES);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentLink, setSentLink] = useState<string | null>(null);
@@ -33,6 +41,10 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
   // Le message d'erreur disparaît dès que le client corrige le formulaire
   const update = (field: keyof typeof EMPTY_FORM) => (event: { target: { value: string } }) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
+    setError(null);
+  };
+  const updateAddresses = (change: Partial<QuoteAddresses>) => {
+    setAddresses((current) => ({ ...current, ...change }));
     setError(null);
   };
 
@@ -44,6 +56,11 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
     }
     if (!form.email.trim()) {
       setError('Indiquez votre e-mail : le devis vous y est envoyé.');
+      return;
+    }
+    const addressError = quoteAddressError(addresses);
+    if (addressError) {
+      setError(addressError);
       return;
     }
     // La demande porte le prix que le client voit : jamais un ancien prix ni un prix faux
@@ -59,10 +76,12 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
     setError(null);
     try {
       const share = await getShare();
-      await sendProjectRequest({ ...form, shareCode: share.code, price });
+      const { installation_address, customer_address } = quoteAddressFields(addresses);
+      await sendProjectRequest({ ...form, installationAddress: installation_address, customerAddress: customer_address, shareCode: share.code, price });
       setSentLink(share.link);
       setSentTo(form.email.trim());
       setForm(EMPTY_FORM);
+      setAddresses(EMPTY_QUOTE_ADDRESSES);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Votre demande n'a pas pu être envoyée.");
     } finally {
@@ -152,6 +171,40 @@ export default function ProjectRequestDialog({ open, onOpenChange, getShare, pri
               <Label htmlFor="request-phone">Téléphone (facultatif)</Label>
               <Input id="request-phone" type="tel" value={form.phone} onChange={update('phone')} autoComplete="tel" maxLength={30} />
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="request-installation">Où sera posé le meuble ?</Label>
+              <Input
+                id="request-installation"
+                value={addresses.installation}
+                onChange={(event) => updateAddresses({ installation: event.target.value })}
+                placeholder="Adresse, ou au moins la ville"
+                maxLength={QUOTE_ADDRESS_MAX_LENGTH}
+                required
+              />
+              <label className="flex items-center gap-2 text-[13px] text-black/80">
+                <input
+                  type="checkbox"
+                  checked={addresses.livesElsewhere}
+                  onChange={(event) => updateAddresses({ livesElsewhere: event.target.checked })}
+                  className="h-4 w-4 accent-am-navy"
+                />
+                J&apos;habite à une autre adresse
+              </label>
+            </div>
+            {addresses.livesElsewhere && (
+              <div className="grid gap-2">
+                <Label htmlFor="request-home">Votre adresse</Label>
+                <Input
+                  id="request-home"
+                  value={addresses.home}
+                  onChange={(event) => updateAddresses({ home: event.target.value })}
+                  autoComplete="street-address"
+                  placeholder="Rue, code postal, ville"
+                  maxLength={QUOTE_ADDRESS_MAX_LENGTH}
+                  required
+                />
+              </div>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="request-message">Vos questions (facultatif)</Label>
               <Textarea

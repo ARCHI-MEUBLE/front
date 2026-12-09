@@ -74,7 +74,9 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          // Pas en développement : Next 16 y sert _clientMiddlewareManifest.js avec un type JSON, que nosniff fait bloquer
+          // (erreur dans la console à chaque page). En production ce fichier a le bon type.
+          ...(isDev ? [] : [{ key: 'X-Content-Type-Options', value: 'nosniff' }]),
           // Empêche d'afficher le site (dont l'admin) dans une iframe d'un autre site
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },

@@ -57,7 +57,7 @@ export default function Confidentialite() {
                   <li><strong className="text-black">Données d&apos;identification :</strong> nom, prénom, adresse email, numéro de téléphone</li>
                   <li><strong className="text-black">Données de livraison :</strong> adresse postale</li>
                   <li><strong className="text-black">Données de commande :</strong> historique des commandes, configurations de meubles</li>
-                  <li><strong className="text-black">Demandes de devis et de contact :</strong> votre message, les photos ou plans que vous joignez, le meuble configuré, et les échanges qui suivent (devis envoyés, vos réponses)</li>
+                  <li><strong className="text-black">Demandes de devis et de contact :</strong> votre message, le lieu de pose du meuble et votre adresse, les photos ou plans que vous joignez, le meuble configuré, et les échanges qui suivent (devis envoyés, vos réponses)</li>
                   <li><strong className="text-black">Acceptation d&apos;un devis :</strong> le nom que vous tapez pour signer, la date, l&apos;heure et l&apos;adresse IP de votre accord, conservés comme preuve avec la commande</li>
                   <li><strong className="text-black">Avis :</strong> le nom et le texte que vous publiez, visibles par tous les visiteurs</li>
                   <li><strong className="text-black">Données techniques :</strong> adresse IP, utilisée pour limiter les abus (essais de connexion, envois répétés de formulaires) et, quand vous acceptez un devis, comme preuve de votre accord</li>
