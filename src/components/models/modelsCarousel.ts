@@ -1,50 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMotionValue, useMotionValueEvent, useReducedMotion, useSpring, type MotionValue } from "framer-motion";
-import type { ModelCardData } from "@/components/models/ModelCard";
-import type { Category } from "@/lib/apiClient";
 
-export type CategoryGroup = { slug: string; label: string; models: ModelCardData[] };
+// Regroupement des modèles par catégorie : dans modelGroups.ts, sans animation, pour que la page d'accueil le partage
+export { groupModelsByCategory, type CategoryGroup } from "@/components/models/modelGroups";
 
 // Modulo toujours positif : la roulette des catégories boucle et son index « virtuel » peut devenir négatif
 export function mod(n: number, m: number): number {
   return ((n % m) + m) % m;
-}
-
-// Libellés des slugs devinés par la page modèles (inferCategorySlug) quand la catégorie n'existe pas en base
-const FALLBACK_LABELS: Record<string, string> = {
-  autres: "Autres",
-  dressing: "Dressings",
-  bibliotheque: "Bibliothèques",
-  buffet: "Buffets",
-  bureau: "Bureaux",
-  "meuble-tv": "Meubles TV",
-  "sous-escalier": "Sous-escalier",
-  "tete-de-lit": "Têtes de lit",
-};
-
-// Une entrée par catégorie (ordre d'affichage de l'admin), même vide, pour que le carrousel des catégories reste stable.
-// Les modèles dont la catégorie n'existe pas en base sont regroupés à la fin pour ne pas disparaître de la page.
-export function groupModelsByCategory(models: ModelCardData[], categories: Category[]): CategoryGroup[] {
-  const groups: CategoryGroup[] = [...categories]
-    .sort((a, b) => a.display_order - b.display_order)
-    .map((category) => ({
-      slug: category.slug,
-      label: category.name,
-      models: models.filter((model) => model.categorySlug === category.slug),
-    }));
-
-  for (const model of models) {
-    // « all » est le slug de repli de la page (catégorie non devinée) et aussi la valeur « aucun filtre » de l'URL
-    const slug = model.categorySlug === "all" ? "autres" : model.categorySlug;
-    let group = groups.find((g) => g.slug === slug);
-    if (!group) {
-      group = { slug, label: FALLBACK_LABELS[slug] ?? model.categoryLabel, models: [] };
-      groups.push(group);
-    }
-    if (!group.models.includes(model)) group.models.push(model);
-  }
-
-  return groups;
 }
 
 // Positions rendues autour de la fenêtre visible (carrousel fini, sans boucle). Les positions hors champ (-1 et

@@ -1,19 +1,43 @@
 import { describe, expect, it } from "vitest";
-import { projectLink } from "./ProjectTypes";
+import { buildProjectTiles } from "./ProjectTypes";
+import type { Category, FurnitureModel } from "@/lib/apiClient";
 import { columnsFor, wallLabel } from "./SurMesureTry";
 import { inferCategorySlug, modelCategorySlug } from "@/lib/modelCategory";
 
+const model = (id: number, category: string | null, name = `Modèle ${id}`, image: string | null = null) =>
+  ({ id, name, description: "", category, image_url: image, hover_image_url: null }) as unknown as FurnitureModel;
+const category = (slug: string, name: string, order: number, image: string | null = null) =>
+  ({ id: order, slug, name, display_order: order, image_url: image, description: null, is_active: 1 }) as unknown as Category;
+
 describe("tuiles « Que voulez-vous aménager ? »", () => {
-  it("ouvre les modèles de la catégorie quand il y en a", () => {
-    expect(projectLink("dressing", ["dressing"])).toEqual({ href: "/models?category=dressing", action: "Dessiner en 3D →" });
+  it("montre une tuile par catégorie du carrousel qui a un modèle, dans l'ordre et sous le nom de l'admin", () => {
+    const tiles = buildProjectTiles(
+      [model(1, "buffet"), model(2, "dressing"), model(3, "dressing")],
+      [category("dressing", "Dressings", 1), category("bureau", "Bureaux", 2), category("buffet", "Buffets", 3)],
+    );
+    // « Bureaux » n'a aucun modèle : pas de tuile
+    expect(tiles.map((tile) => [tile.slug, tile.name])).toEqual([
+      ["dressing", "Dressings"],
+      ["buffet", "Buffets"],
+    ]);
   });
 
-  it("propose le devis plutôt qu'une liste vide", () => {
-    expect(projectLink("bibliotheque", ["dressing"])).toEqual({ href: "/demande-devis", action: "Demander un devis →" });
+  it("prend l'image de la catégorie, sinon la photo de l'atelier, sinon celle d'un modèle", () => {
+    const tiles = buildProjectTiles(
+      [model(1, "dressing"), model(2, "buffet"), model(3, "console", "Console", "/uploads/console.jpg")],
+      [category("dressing", "Dressings", 1, "/uploads/dressing.jpg"), category("buffet", "Buffets", 2), category("console", "Consoles", 3)],
+    );
+    expect(tiles.map((tile) => tile.image)).toEqual([
+      "/uploads/dressing.jpg",
+      "/images/accueil image/buffet.jpg",
+      "/uploads/console.jpg",
+    ]);
   });
 
-  it("renvoie vers tous les modèles si le backend n'a pas répondu", () => {
-    expect(projectLink("bureau", null).href).toBe("/models");
+  it("garde les modèles rangés par le carrousel hors des catégories de l'admin, sauf « Autres »", () => {
+    // « Meuble TV » est deviné d'après le nom, comme dans le carrousel ; « Console » ne se devine pas : « Autres »
+    const tiles = buildProjectTiles([model(1, null, "Meuble TV bas"), model(2, null, "Console")], []);
+    expect(tiles.map((tile) => [tile.slug, tile.name])).toEqual([["meuble-tv", "Meubles TV"]]);
   });
 });
 

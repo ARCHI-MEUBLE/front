@@ -10,20 +10,7 @@ import { ModelsHero } from "@/components/models/ModelsHero";
 import { ModelsCollectionSection } from "@/components/models/ModelsCollectionSection";
 import { ModelsCta } from "@/components/models/ModelsCta";
 import { ModelCardData } from "@/components/models/ModelCard";
-import { modelCategorySlug } from "@/lib/modelCategory";
-
-function toCardData(model: FurnitureModel): ModelCardData {
-  const categorySlug = modelCategorySlug(model);
-  return {
-    id: model.id,
-    name: model.name,
-    description: model.description || "",
-    imagePath: model.image_url || null,
-    hoverImagePath: model.hover_image_url || null,
-    categorySlug,
-    categoryLabel: categorySlug,
-  };
-}
+import { toModelCardData as toCardData } from "@/components/models/modelGroups";
 
 interface ModelsPageProps {
   // Lus par le serveur : les modèles (noms, descriptions, photos) arrivent dans la page, lisibles par Google, qui ne
