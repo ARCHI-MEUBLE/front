@@ -83,6 +83,8 @@ export interface ThreeViewerProps {
   handleDefaults?: HandleDefaults;
   // 3D indisponible sur l'appareil (WebGL bloqué ou absent) ou scène plantée : le configurateur passe au plan 2D
   onWebGLUnavailable?: () => void;
+  // Vue cachée (plan 2D affiché) : la scène n'est plus dessinée, mais reste prête pour le retour en 3D
+  paused?: boolean;
 }
 
 // Export du type pour utilisation externe

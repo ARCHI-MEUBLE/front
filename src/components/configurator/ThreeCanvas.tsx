@@ -127,6 +127,8 @@ interface ThreeViewerProps {
     // Modèles de poignées de l'admin et choix pour tout le meuble (config_data.handles) ; sans eux, barres par défaut
     handleModels?: HandleModel[];
     handleDefaults?: HandleDefaults;
+    // Vue cachée (plan 2D affiché) : la scène n'est plus dessinée
+    paused?: boolean;
 }
 
 interface DividerEvents {
@@ -2015,6 +2017,8 @@ const ThreeCanvas = forwardRef<ThreeCanvasHandle, ThreeViewerProps>((props, ref)
                 shadows
                 dpr={[1, 2]}
                 camera={{ position: [4, 2.5, 5], fov: 35, near: 0.05 }}
+                // Cachée derrière le plan 2D : plus aucune image calculée, le contexte WebGL et les textures restent
+                frameloop={props.paused ? 'never' : 'always'}
                 onPointerMissed={() => onSelectZone?.(null)}
                 onCreated={({ gl }) => {
                     gl.setClearColor('#FAFAF9');

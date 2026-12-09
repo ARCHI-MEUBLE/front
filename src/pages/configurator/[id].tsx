@@ -45,7 +45,7 @@ import InstallationToggle from '@/components/configurator/InstallationToggle';
 import WorktopToggle from '@/components/configurator/WorktopToggle';
 import MaterialSelector, { ComponentColors, type ColorComponent } from '@/components/configurator/MaterialSelector';
 import PriceDisplay from '@/components/configurator/PriceDisplay';
-import { fetchPriceEstimate, formatPriceRange, savedQuoteFrom, type PriceEstimate } from '@/lib/pricing';
+import { cachedPriceEstimate, fetchPriceEstimate, formatPriceRange, savedQuoteFrom, type PriceEstimate, type PricedConfiguration } from '@/lib/pricing';
 import { formatPrice } from '@/lib/format';
 import ShareButton from '@/components/configurator/ShareButton';
 import ProjectRequestDialog from '@/components/configurator/ProjectRequestDialog';
@@ -1339,23 +1339,28 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // changement ; la requête précédente est annulée pour qu'une réponse lente n'écrase pas une plus récente. On envoie
   // tout ce que config_data enregistre et qui compte dans le prix : la couleur de chaque partie (chaque partie est
   // comptée au prix de sa matière), le montage, les panneaux retirés. En cas d'échec, le prix précédent est effacé.
+  // Configuration déjà estimée (annuler, rétablir, retour à un réglage déjà essayé) : prix réaffiché sans requête.
   useEffect(() => {
     if (!initialConfigApplied) return;
+    const pricedConfig: PricedConfiguration = {
+      dimensions: { width, height, depth },
+      styling: { materialKey: selectedMaterialKey, finish, socle, socleHeight: parsePlinthHeight(socleHeight), colorId: selectedColorId },
+      features: { doorType, mountingStyle, installation, worktop },
+      advancedZones: rootZone,
+      handles: handleDefaults,
+      useMultiColor,
+      componentColors: componentColorsWithWorktop,
+      deletedPanelIds: Array.from(deletedPanelIds),
+    };
+    const cached = cachedPriceEstimate(pricedConfig);
+    if (cached) {
+      setPriceEstimate(cached);
+      setPriceError(null);
+      return;
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetchPriceEstimate(
-        {
-          dimensions: { width, height, depth },
-          styling: { materialKey: selectedMaterialKey, finish, socle, socleHeight: parsePlinthHeight(socleHeight), colorId: selectedColorId },
-          features: { doorType, mountingStyle, installation, worktop },
-          advancedZones: rootZone,
-          handles: handleDefaults,
-          useMultiColor,
-          componentColors: componentColorsWithWorktop,
-          deletedPanelIds: Array.from(deletedPanelIds),
-        },
-        controller.signal,
-      )
+      fetchPriceEstimate(pricedConfig, controller.signal)
         .then((estimate) => {
           setPriceEstimate(estimate);
           setPriceError(null);
@@ -2637,7 +2642,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           <div className="sticky top-0 z-30 flex flex-col bg-am-paper lg:static lg:z-auto lg:flex-1">
             <div className="relative h-[40vh] min-h-[260px] lg:h-auto lg:flex-1">
               <div className="absolute inset-0">
-                {!show3DView ? (
+                {!show3DView && (
                   <div ref={planViewportRef} className="h-full w-full overflow-auto bg-am-paper px-3 pb-3 pt-14 sm:px-8 sm:pb-8 sm:pt-20">
                     {webglUnavailable && (
                       <p role="status" className="m-0 mb-3 text-center text-xs leading-snug text-black/70 sm:text-sm">
@@ -2666,54 +2671,63 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       deletedPanelIds={deletedPanelIds}
                     />
                   </div>
-                ) : (
-                  <ThreeViewer
-                    onWebGLUnavailable={handleWebGLUnavailable}
-                    width={width}
-                    height={height}
-                    depth={depth}
-                    color={color}
-                    imageUrl={selectedColorImage}
-                    hasSocle={socle !== 'none'}
-                    socle={socle}
-                    socleHeightMm={plinthHeightMm(socle, socleHeight)}
-                    hasWorktop={worktop}
-                    worktopJoint={worktopJoint}
-                    roundedLeft={roundedLeft}
-                    roundedLeftWidth={roundedLeftWidth}
-                    roundedLeftDepth={roundedLeftDepth}
-                    roundedRight={roundedRight}
-                    roundedRightWidth={roundedRightWidth}
-                    roundedRightDepth={roundedRightDepth}
-                    rootZone={rootZone}
-                    selectedZoneIds={highlightedZoneIds}
-                    selectionTint={activeStep !== STEP.MATERIALS}
-                    neighborZoneIds={neighborZoneIds}
-                    onAddNeighbor={isViewMode ? undefined : handleAddNeighbor}
-                    removableZoneIds={removableZoneIds}
-                    onRemoveFromSelection={isViewMode ? undefined : handleRemoveFromSelection}
-                    onSelectZone={isViewMode ? undefined : handleZoneSelect3D}
-                    isBuffet={furnitureStructure?.isBuffet}
-                    doorsOpen={doorsOpen}
-                    showDecorations={showDecorations}
-                    hideFacades={hideFacades}
-                    roomScene={roomScene}
-                    roomLightsOn={roomLightsOn}
-                    onToggleDoors={isViewMode ? undefined : handleToggleDoors}
-                    componentColors={componentColorsWithWorktop}
-                    useMultiColor={useMultiColor}
-                    doorType={doorType}
-                    doorSide={doorSide}
-                    mountingStyle={mountingStyle}
-                    selectedPanelIds={isViewMode ? new Set<string>() : selectedPanelIds}
-                    onSelectPanel={isViewMode || !wideViewer ? undefined : handlePanelSelect}
-                    deletedPanelIds={deletedPanelIds}
-                    // Poignées de glissement des planches : à l'étape Division seulement
-                    onResizeDivider={!isViewMode && activeStep === STEP.DIVISION ? handleDividerResize : undefined}
-                    onResizeZoneInterior={isViewMode ? undefined : handleZoneInteriorResize}
-                    handleModels={handleModels}
-                    handleDefaults={handleDefaults}
-                  />
+                )}
+                {/* La vue 3D reste montée pendant le plan 2D, cachée et en pause : y revenir ne recrée pas le contexte
+                    WebGL (textures, ombres, shaders), ce qui faisait ramer chaque passage et perdre le contexte */}
+                {!webglUnavailable && (
+                  <div
+                    className={show3DView ? 'h-full w-full' : 'pointer-events-none invisible absolute inset-0'}
+                    aria-hidden={!show3DView || undefined}
+                  >
+                    <ThreeViewer
+                      paused={!show3DView}
+                      onWebGLUnavailable={handleWebGLUnavailable}
+                      width={width}
+                      height={height}
+                      depth={depth}
+                      color={color}
+                      imageUrl={selectedColorImage}
+                      hasSocle={socle !== 'none'}
+                      socle={socle}
+                      socleHeightMm={plinthHeightMm(socle, socleHeight)}
+                      hasWorktop={worktop}
+                      worktopJoint={worktopJoint}
+                      roundedLeft={roundedLeft}
+                      roundedLeftWidth={roundedLeftWidth}
+                      roundedLeftDepth={roundedLeftDepth}
+                      roundedRight={roundedRight}
+                      roundedRightWidth={roundedRightWidth}
+                      roundedRightDepth={roundedRightDepth}
+                      rootZone={rootZone}
+                      selectedZoneIds={highlightedZoneIds}
+                      selectionTint={activeStep !== STEP.MATERIALS}
+                      neighborZoneIds={neighborZoneIds}
+                      onAddNeighbor={isViewMode ? undefined : handleAddNeighbor}
+                      removableZoneIds={removableZoneIds}
+                      onRemoveFromSelection={isViewMode ? undefined : handleRemoveFromSelection}
+                      onSelectZone={isViewMode ? undefined : handleZoneSelect3D}
+                      isBuffet={furnitureStructure?.isBuffet}
+                      doorsOpen={doorsOpen}
+                      showDecorations={showDecorations}
+                      hideFacades={hideFacades}
+                      roomScene={roomScene}
+                      roomLightsOn={roomLightsOn}
+                      onToggleDoors={isViewMode ? undefined : handleToggleDoors}
+                      componentColors={componentColorsWithWorktop}
+                      useMultiColor={useMultiColor}
+                      doorType={doorType}
+                      doorSide={doorSide}
+                      mountingStyle={mountingStyle}
+                      selectedPanelIds={isViewMode ? new Set<string>() : selectedPanelIds}
+                      onSelectPanel={isViewMode || !wideViewer ? undefined : handlePanelSelect}
+                      deletedPanelIds={deletedPanelIds}
+                      // Poignées de glissement des planches : à l'étape Division seulement
+                      onResizeDivider={!isViewMode && activeStep === STEP.DIVISION ? handleDividerResize : undefined}
+                      onResizeZoneInterior={isViewMode ? undefined : handleZoneInteriorResize}
+                      handleModels={handleModels}
+                      handleDefaults={handleDefaults}
+                    />
+                  </div>
                 )}
                 <div className="absolute right-3 top-3 z-20 flex overflow-hidden border border-black/10 bg-white shadow-sm lg:right-4 lg:top-4" style={{ borderRadius: '2px' }}>
                   <button

@@ -73,18 +73,55 @@ export function installationLabel(chosen: boolean, amount: number | null): strin
     : 'Posé par un artisan, compris dans le prix';
 }
 
+// Estimations déjà reçues, par configuration envoyée : annuler / rétablir ou revenir à un réglage déjà essayé
+// réaffiche le prix aussitôt, sans requête. Limité en nombre et en durée (2 min), pour suivre un prix modifié dans
+// l'admin ; l'admin de la grille le vide aussi à chaque modification (pricingAdminApi).
+const ESTIMATE_CACHE_SIZE = 50;
+const ESTIMATE_CACHE_TTL_MS = 2 * 60 * 1000;
+const estimateCache = new Map<string, { estimate: PriceEstimate; at: number }>();
+
+function estimateRequestBody(config: PricedConfiguration): string {
+  return JSON.stringify({ config_data: config });
+}
+
+// Estimation déjà reçue pour cette configuration, ou undefined
+export function cachedPriceEstimate(config: PricedConfiguration, now = Date.now()): PriceEstimate | undefined {
+  const key = estimateRequestBody(config);
+  const entry = estimateCache.get(key);
+  if (!entry) return undefined;
+  if (now - entry.at > ESTIMATE_CACHE_TTL_MS) {
+    estimateCache.delete(key);
+    return undefined;
+  }
+  // Remise en fin de file : les plus anciennes sont oubliées en premier
+  estimateCache.delete(key);
+  estimateCache.set(key, entry);
+  return entry.estimate;
+}
+
+export function clearPriceEstimateCache(): void {
+  estimateCache.clear();
+}
+
 export async function fetchPriceEstimate(config: PricedConfiguration, signal?: AbortSignal): Promise<PriceEstimate> {
+  const requestBody = estimateRequestBody(config);
   const response = await fetch('/backend/api/pricing/estimate.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ config_data: config }),
+    body: requestBody,
     signal,
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body?.success) {
     throw new Error(body?.error || `Estimation du prix impossible (${response.status})`);
   }
-  return parsePriceEstimate(body.data);
+  const estimate = parsePriceEstimate(body.data);
+  estimateCache.delete(requestBody);
+  estimateCache.set(requestBody, { estimate, at: Date.now() });
+  while (estimateCache.size > ESTIMATE_CACHE_SIZE) {
+    estimateCache.delete(estimateCache.keys().next().value!);
+  }
+  return estimate;
 }
 
 // 1290, 1460 -> « 1 290 – 1 460 € »
