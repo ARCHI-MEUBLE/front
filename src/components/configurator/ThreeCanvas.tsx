@@ -38,7 +38,8 @@ import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import { topPanelJoints } from '@/lib/configurator/constraints';
 import { RoundedCorner } from './scene/RoundedCorner';
-import { roundedFootPositions, roundedPlinthProfile, type RoundedSide } from './scene/roundedBase';
+import { roundedFootPositions, roundedPlinthProfile, worktopOutline, type RoundedSide } from './scene/roundedBase';
+import { WorktopPanel } from './scene/WorktopPanel';
 import {
     DEFAULT_HANDLE_DEFAULTS,
     defaultHandleModel,
@@ -358,6 +359,18 @@ export function Furniture({
     // En applique, le plateau peut avancer jusqu'à la face avant des façades du haut, qu'il recouvre (voir worktopOverhangM)
     const worktopOverhang = worktopOverhangM(mountingStyle, worktopJoint, topRowFacadeFrontM(rootZone, DOOR_FACE_Z, DRAWER_FRONT_M));
     const finalWorktopImageUrl = resolvePartImageUrl(componentColors?.worktop, finalStructureImageUrl);
+    // Contour du plateau : toute la largeur du meuble, angles avant arrondis comme les joues qu'il recouvre
+    const worktopShape = useMemo(
+        () =>
+            worktopOutline({
+                declaredWidth: declaredW,
+                furnitureDepth: d,
+                overhangM: worktopOverhang,
+                left: roundedLeft ? { width: radiusLeft, depth: roundedLeftDepth / 1000 } : null,
+                right: roundedRight ? { width: radiusRight, depth: roundedRightDepth / 1000 } : null,
+            }),
+        [declaredW, d, worktopOverhang, roundedLeft, radiusLeft, roundedLeftDepth, roundedRight, radiusRight, roundedRightDepth]
+    );
 
     const separatorColor = finalStructureColor;
     const separatorImageUrl = finalStructureImageUrl;
@@ -1490,18 +1503,6 @@ export function Furniture({
                 />
             ))}
 
-            {/* Plateau de meuble : une planche de plus, posée sur le dessus du caisson, sur toute sa largeur (entre les
-                bords arrondis) et sa profondeur, dans sa propre couleur. Jamais retiré par l'outil planches :
-                il s'enlève avec son bouton, à l'étape Portes & tiroirs. */}
-            {worktop > 0 && (
-                <StructuralPanel
-                    position={[0, yOffset + sideHeight + worktop / 2, worktopOverhang / 2]}
-                    size={[w, worktop, d + worktopOverhang]}
-                    hexColor={finalWorktopColor}
-                    imageUrl={finalWorktopImageUrl}
-                />
-            )}
-
             {showDecorations && h <= 1.5 && (
                 <group position={[0, h, 0]}>
                     {w > 0.6 && (
@@ -1835,11 +1836,24 @@ export function Furniture({
                 />
             )}
         </group>
+        {/* Plateau de meuble : une planche de plus, posée sur le caisson et les bords arrondis, d'une seule pièce sur
+            toute la largeur, dans sa propre couleur. Hors du groupe du caisson (recentré entre les arrondis) : il est
+            centré sur le meuble entier. Jamais retiré par l'outil planches : il s'enlève avec son bouton, à l'étape
+            Portes & tiroirs. */}
+        {worktop > 0 && (
+            <WorktopPanel
+                outline={worktopShape}
+                bottomY={yOffset + sideHeight}
+                thickness={worktop}
+                hexColor={finalWorktopColor}
+                imageUrl={finalWorktopImageUrl}
+            />
+        )}
         {roundedLeft && (
             <RoundedSideWithBase
                 side={{ outerX: -declaredW / 2, innerX: -declaredW / 2 + radiusLeft, furnitureDepth: d, roundDepth: roundedLeftDepth / 1000 }}
                 bottomY={yOffset}
-                topY={yOffset + sideHeight + worktop}
+                topY={yOffset + sideHeight}
                 base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
                 structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
                 plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}
@@ -1849,7 +1863,7 @@ export function Furniture({
             <RoundedSideWithBase
                 side={{ outerX: declaredW / 2, innerX: declaredW / 2 - radiusRight, furnitureDepth: d, roundDepth: roundedRightDepth / 1000 }}
                 bottomY={yOffset}
-                topY={yOffset + sideHeight + worktop}
+                topY={yOffset + sideHeight}
                 base={hasSocle ? (socle === 'metal' ? 'metal' : 'wood') : null}
                 structure={{ hexColor: finalStructureColor, imageUrl: finalStructureImageUrl }}
                 plinth={{ hexColor: finalBaseColor, imageUrl: finalBaseImageUrl }}

@@ -22,13 +22,16 @@ export interface SharedConfiguration {
   config_data: ConfigData;
 }
 
-// Demande de devis : le prénom et le nom figurent sur le devis, l'e-mail reçoit le devis et le lien pour l'accepter
+// Demande de devis : le prénom et le nom figurent sur le devis, l'e-mail reçoit le devis et le lien pour l'accepter.
+// Le lieu de pose et l'adresse du client (vide : la même) viennent de lib/quoteAddresses.ts.
 export interface ProjectRequest {
   firstName: string;
   lastName: string;
   phone: string;
   email: string;
   message: string;
+  installationAddress: string;
+  customerAddress: string;
   shareCode: string;
   price: number;
 }
@@ -69,6 +72,8 @@ export async function sendProjectRequest(request: ProjectRequest): Promise<void>
       phone: request.phone,
       email: request.email,
       message: request.message,
+      installation_address: request.installationAddress,
+      customer_address: request.customerAddress,
       share_code: request.shareCode,
       price: request.price,
     }),

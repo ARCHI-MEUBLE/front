@@ -1,11 +1,12 @@
-// Plateau de meuble : une planche posée sur le dessus du meuble, comme un plan de travail de cuisine. Il couvre toute la
-// largeur utile (entre les bords arrondis) et toute la profondeur, et compte dans la hauteur totale comme le socle : le
-// caisson perd son épaisseur (voir WORKTOP_THICKNESS_M dans zoneBounds.ts). Il se règle à l'étape Portes & tiroirs, avec
-// le montage des façades : en applique, le client choisit comment le plateau rejoint les portes (WorktopJoint).
+// Plateau de meuble : une planche posée sur le dessus du meuble, comme un plan de travail de cuisine. D'une seule pièce,
+// il couvre toute la largeur, bords arrondis compris (ses angles avant suivent leur courbe, voir worktopOutline dans
+// scene/roundedBase.ts), et toute la profondeur. Il compte dans la hauteur totale comme le socle : le caisson et les bords
+// arrondis perdent son épaisseur (voir WORKTOP_THICKNESS_M dans zoneBounds.ts). Il se règle à l'étape Portes & tiroirs,
+// avec le montage des façades : en applique, le client choisit comment le plateau rejoint les portes (WorktopJoint).
 //
 // Enregistré dans config_data.features.worktop, que le backend compte dans le prix (Worktop.php). Texte de génération :
-// « W » (voir char=="W" dans procedure_real.py), juste après les bords arrondis (« Zg(…) », « Zd(…) ») et avant
-// l'enveloppe (« E ») : le générateur pose le plateau, puis les côtés et le dessus du caisson en dessous.
+// « W » (voir char=="W" dans procedure_real.py), juste après les cotes, avant les bords arrondis (« Zg(…) », « Zd(…) »)
+// et l'enveloppe (« E ») : le générateur pose le plateau, puis les bords arrondis, les côtés et le dessus en dessous.
 
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { getZoneFacade, isDrawerContent, isSlidingDoor } from './zoneStats';

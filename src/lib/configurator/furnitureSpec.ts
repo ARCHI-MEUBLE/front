@@ -466,6 +466,8 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   const socle = text(styling.socle) ?? 'none';
   const hasSocle = socle !== 'none';
   const hasWorktop = features.worktop === true;
+  const leftRounded = features.roundedLeft === true;
+  const rightRounded = features.roundedRight === true;
   const included = [hasSocle && 'socle', hasWorktop && 'plateau'].filter(Boolean).join(' et ');
   const root = isZone(config.advancedZones) ? config.advancedZones : null;
   const leafNumbers = new Map(root ? listLeafZones(root).map((leaf, index) => [leaf.id, index + 1] as const) : []);
@@ -477,8 +479,11 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${included ? `, ${included} compris` : ''}`);
   lines.push(`- Socle : ${socleLabel(socle, styling.socleHeight)}`);
   if (hasWorktop) {
+    // Une seule pièce sur tout le dessus : avec des bords arrondis, ses angles avant sont découpés comme eux
     lines.push(
-      `- Plateau : planche de ${WORKTOP_MM} mm posée sur le dessus du caisson, sur toute sa largeur (entre les bords arrondis) et sa profondeur`
+      leftRounded || rightRounded
+        ? `- Plateau : planche de ${WORKTOP_MM} mm d'une seule pièce, posée sur le caisson et les bords arrondis, sur toute la largeur et la profondeur du meuble ; ses angles avant arrondis suivent la courbe des bords arrondis`
+        : `- Plateau : planche de ${WORKTOP_MM} mm d'une seule pièce, posée sur le dessus du caisson, sur toute sa largeur et sa profondeur`
     );
     // La jonction avec les portes ne se choisit qu'en applique ; en encastré, le plateau est au nu du caisson
     if (features.mountingStyle !== 'encastre') {
@@ -492,15 +497,13 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   lines.push(
     `- Montage des façades : ${features.mountingStyle === 'encastre' ? 'encastré (les façades affleurent dans le cadre)' : 'en applique (les façades recouvrent le cadre)'}`
   );
-  const leftRounded = features.roundedLeft === true;
-  const rightRounded = features.roundedRight === true;
   if (leftRounded || rightRounded) {
     const edge = (side: string, w: unknown, d: unknown) => `${side} ${num(w) ?? '?'} mm de large × ${num(d) ?? '?'} mm de profondeur`;
     const edges = [
       leftRounded ? edge('gauche', features.roundedLeftWidth, features.roundedLeftDepth) : null,
       rightRounded ? edge('droit', features.roundedRightWidth, features.roundedRightDepth) : null,
     ].filter(Boolean);
-    lines.push(`- Bords avant arrondis : ${edges.join(' ; ')} (compris dans la largeur)`);
+    lines.push(`- Bords avant arrondis : ${edges.join(' ; ')} (compris dans la largeur${hasWorktop ? ', sous le plateau' : ''})`);
   }
   const globalDoor = globalDoorText(features, root);
   if (globalDoor) lines.push(`- Porte du meuble entier : ${globalDoor}`);
