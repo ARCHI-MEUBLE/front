@@ -54,6 +54,7 @@ describe('FurnitureSpecCopy', () => {
       fireEvent.click(screen.getByRole('button', { name: /Copier/ }));
     });
     expect(writeText).toHaveBeenCalledWith(field.value);
+    expect(field.value).toContain('M1(1200,400,700)EbFV2(T,)');
     expect(screen.getByRole('button', { name: /Copiée/ })).toBeInTheDocument();
   });
 

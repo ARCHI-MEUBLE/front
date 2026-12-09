@@ -10,6 +10,7 @@ import {
   type PriceEstimate,
   type SavedQuote,
 } from '@/lib/pricing';
+import { parsePlinthHeight } from '@/lib/configurator/plinth';
 import {
   DEFAULT_HANDLE_DEFAULTS,
   handleFacadeKind,
@@ -130,7 +131,7 @@ function QuotePrice({
 }
 
 export function ConfigurationSummary({
-  width, height, depth, finish, color, socle, rootZone, priceEstimate, priceError = null, savedQuote = null, modelName,
+  width, height, depth, finish, color, socle, socleHeight, worktop = false, rootZone, priceEstimate, priceError = null, savedQuote = null, modelName,
   isAdmin, onEdit, mountingStyle, colorLabel, isOwner, onEditOwn,
   handleModels = [], handleDefaults = DEFAULT_HANDLE_DEFAULTS, installation = false
 }: any) {
@@ -218,8 +219,12 @@ export function ConfigurationSummary({
           <div className="flex justify-between py-1.5 border-b border-black/10">
             <span className="text-black/65">Socle</span>
             <span className="font-medium">
-              {socle === 'metal' ? 'Métal noir' : socle === 'wood' ? 'Plinthe bois' : 'Sans socle'}
+              {socle === 'metal' ? 'Métal noir' : socle === 'wood' ? `Plinthe bois, ${parsePlinthHeight(socleHeight)} mm` : 'Sans socle'}
             </span>
+          </div>
+          <div className="flex justify-between py-1.5 border-b border-black/10">
+            <span className="text-black/65">Plateau</span>
+            <span className="font-medium">{worktop ? 'Oui' : 'Sans'}</span>
           </div>
           <div className="flex justify-between py-1.5 border-b border-black/10">
             <span className="text-black/65">Poignées</span>
@@ -228,8 +233,8 @@ export function ConfigurationSummary({
             </span>
           </div>
           <div className="flex justify-between gap-2 py-1.5 border-b border-black/10">
-            <span className="text-black/65">Pose et montage</span>
-            <span className="text-right font-medium">{installation ? 'Comprise' : 'Non comprise'}</span>
+            <span className="text-black/65">Kit ou pose</span>
+            <span className="text-right font-medium">{installation ? 'Posé par un artisan' : 'En kit'}</span>
           </div>
         </div>
 

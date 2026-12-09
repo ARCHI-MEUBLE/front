@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { getSafeColor } from './utils';
 
-export function TexturedMaterial({ hexColor, imageUrl, side }: { hexColor: string; imageUrl?: string | null; side?: THREE.Side }) {
+// realScale : la géométrie (PanelGeometry) donne des coordonnées en mètres ; l'image se répète à sa taille réelle,
+// en gardant ses proportions, au lieu de s'étirer sur chaque face
+export function TexturedMaterial({ hexColor, imageUrl, side, realScale = false }: { hexColor: string; imageUrl?: string | null; side?: THREE.Side; realScale?: boolean }) {
     const [texture, setTexture] = useState<THREE.Texture | null>(null);
     const textureRef = useRef<THREE.Texture | null>(null);
     const currentImageUrlRef = useRef<string | null>(null);
@@ -41,7 +43,9 @@ export function TexturedMaterial({ hexColor, imageUrl, side }: { hexColor: strin
                 }
 
                 loadedTexture.wrapS = loadedTexture.wrapT = THREE.RepeatWrapping;
-                loadedTexture.repeat.set(1, 1);
+                const image = loadedTexture.image as { width?: number; height?: number } | undefined;
+                const aspect = image?.width && image?.height ? image.width / image.height : 1;
+                loadedTexture.repeat.set(1, realScale ? aspect : 1);
                 loadedTexture.minFilter = THREE.LinearMipmapLinearFilter;
                 loadedTexture.magFilter = THREE.LinearFilter;
                 loadedTexture.anisotropy = 16;
@@ -60,7 +64,7 @@ export function TexturedMaterial({ hexColor, imageUrl, side }: { hexColor: strin
 
         return () => {
         };
-    }, [imageUrl]);
+    }, [imageUrl, realScale]);
 
     useEffect(() => {
         return () => {

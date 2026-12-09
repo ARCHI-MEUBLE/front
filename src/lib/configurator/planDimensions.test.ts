@@ -31,7 +31,9 @@ const twoColumns = (): Zone => ({
 });
 
 const interior = (root: Zone, id: string, frame = FRAME) =>
-  getZoneInteriorSizeMm(root, id, frame.usableWidthMm, frame.heightMm, frame.hasSocle)!;
+  getZoneInteriorSizeMm(root, id, frame.usableWidthMm, frame.heightMm, frame.hasSocle, frame.hasWorktop)!;
+// Même meuble avec un plateau de 19 mm sur le caisson
+const WITH_WORKTOP: PlanFrame = { ...FRAME, hasWorktop: true };
 
 describe('parsePlanLength', () => {
   it('reads millimetres, centimetres and metres, with a comma or a dot', () => {
@@ -96,6 +98,15 @@ describe('resizeFromPlan', () => {
     expect(width).toMatchObject({ kind: 'furniture', axis: 'width', furnitureMm: 1000 + 38 + 330 });
   });
 
+  it('adds the worktop to the furniture height, and keeps shelves inside the carcass under it', () => {
+    const height = resizeFromPlan(twoColumns(), 'root-0', 'height', 900, WITH_WORKTOP);
+    expect(height).toMatchObject({ kind: 'furniture', axis: 'height', furnitureMm: 900 + 38 + 100 + 19, appliedMm: 900 });
+
+    const shelf = resizeFromPlan(twoColumns(), 'root-1-1', 'height', 300, WITH_WORKTOP);
+    if (shelf?.kind !== 'zone') throw new Error('zone attendue');
+    expect(interior(shelf.root, 'root-1-1', WITH_WORKTOP).height).toBeCloseTo(300, 0);
+  });
+
   it('keeps the minimum size of the neighbour and says why', () => {
     const result = resizeFromPlan(twoColumns(), 'root-0', 'width', 1400, FRAME);
     if (result?.kind !== 'zone') throw new Error('zone attendue');
@@ -113,9 +124,9 @@ describe('resizeFromPlan', () => {
 
   it('keeps the furniture within its limits', () => {
     const single: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-    const result = resizeFromPlan(single, 'root', 'width', 5000, FRAME);
-    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 2800, appliedMm: 2800 - 38 - 330 });
-    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 2432 mm : le meuble entier mesure au plus 2800 mm.');
+    const result = resizeFromPlan(single, 'root', 'width', 6000, FRAME);
+    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 5000, appliedMm: 5000 - 38 - 330 });
+    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 4632 mm : le meuble entier mesure au plus 5000 mm.');
   });
 
   it('ignores an unknown zone or a value that is not a length', () => {
@@ -153,6 +164,28 @@ describe('planChain', () => {
     expect(chain).toHaveLength(2);
     expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 960, valueMm: 922, zoneId: 'root' });
     expect(chain[1]).toMatchObject({ key: 'socle', startMm: 960, endMm: 1060, valueMm: 100, locked: 'socle' });
+  });
+
+  it('measures the base at the plinth height chosen for a wood box, the carcass losing it', () => {
+    const chain = planChain(twoColumns(), 'height', { ...FRAME, plinthHeightMm: 150 });
+    expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 910, valueMm: 872 });
+    expect(chain[1]).toMatchObject({ key: 'socle', startMm: 910, endMm: 1060, valueMm: 150, locked: 'socle' });
+  });
+
+  it('sets the furniture height from the inside height with the chosen plinth', () => {
+    // Aucune division horizontale : la hauteur du caisson change celle du meuble entier, socle de 80 mm compris
+    const result = resizeFromPlan(twoColumns(), 'root-0', 'height', 900, { ...FRAME, plinthHeightMm: 80 });
+    expect(result).toMatchObject({ kind: 'furniture', axis: 'height', furnitureMm: 900 + 2 * 19 + 80 });
+  });
+
+  it('measures the worktop above the carcass, which loses its thickness', () => {
+    const chain = planChain(twoColumns(), 'height', WITH_WORKTOP);
+    expect(chain.map((segment) => segment.key)).toEqual(['worktop', 'carcass', 'socle']);
+    expect(chain[0]).toMatchObject({ startMm: 0, endMm: 19, valueMm: 19, locked: 'worktop' });
+    expect(chain[1]).toMatchObject({ startMm: 19, endMm: 960, valueMm: 922 - 19, zoneId: 'root' });
+    expect(chain[2]).toMatchObject({ startMm: 960, endMm: 1060, valueMm: 100 });
+    // Le plateau ne compte pas dans la largeur
+    expect(planChain(twoColumns(), 'width', WITH_WORKTOP).map((segment) => segment.key)).toEqual(['root-0', 'root-1']);
   });
 
   it('has a single segment when nothing divides that side', () => {

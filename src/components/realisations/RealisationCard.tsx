@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { RealisationCarousel } from "@/components/facades/RealisationCarousel";
 
 export type RealisationImage = { id: number; image_url: string; legende?: string; ordre: number };
@@ -9,6 +10,8 @@ export type RealisationData = {
   date_projet: string;
   lieu: string;
   categorie: string;
+  description?: string | null;
+  dimensions?: string | null;
   featured?: boolean;
 };
 
@@ -40,7 +43,10 @@ export function RealisationCard({
         )}
       </div>
       <figcaption className="flex items-baseline justify-between gap-3">
-        <span className="text-card-title text-black">{realisation.titre}</span>
+        {/* Chaque projet a sa page (photos, lieu, dimensions) : lien lisible par Google et par le visiteur */}
+        <Link href={`/realisations/${realisation.id}`} className="text-card-title text-black underline-offset-4 hover:underline">
+          {realisation.titre}
+        </Link>
         <span className="whitespace-nowrap eyebrow text-black/70">
           {realisation.lieu} · {projectYear(realisation.date_projet)}
         </span>

@@ -15,25 +15,25 @@ const screenshotFurniture = (): Zone => ({
 });
 
 describe('Corriger : mêmes dimensions que la vérification', () => {
-  it('fixes the 28 cm double doors of a furniture with a rounded side', () => {
+  it('fixes the 26 cm double doors of a furniture with a rounded side', () => {
     const root = screenshotFurniture();
     expect(findConstraintIssues(root, ROUNDED).map((issue) => issue.message)).toEqual([
-      'Double porte de 28 cm de large : Min 30 cm.',
-      'Double porte de 28 cm de large : Min 30 cm.',
+      'Double porte de 26 cm de large : Min 30 cm.',
+      'Double porte de 26 cm de large : Min 30 cm.',
     ]);
 
     const fix = fixConstraintIssues(root, ROUNDED);
 
     expect(fix.root.children!.map((child) => child.content)).toEqual(['door', 'door', 'empty', 'empty']);
-    expect(fix.changes).toEqual(['Double porte de 28 cm remplacée par une porte simple.']);
+    expect(fix.changes).toEqual(['Double porte de 26 cm remplacée par une porte simple.']);
     expect(fix.remaining).toEqual([]);
     // La page revérifie avec les dimensions corrigées : plus rien à signaler
     expect(findConstraintIssues(fix.root, fix.dims)).toEqual([]);
   });
 
   it('keeps the width of the rounded sides when the overall width is brought back within limits', () => {
-    const fix = fixConstraintIssues(leaf('root'), { width: 3000, height: 1000, depth: 400, usableWidth: 2670 });
-    expect(fix.dims).toMatchObject({ width: 2800, usableWidth: 2470 });
+    const fix = fixConstraintIssues(leaf('root'), { width: 5200, height: 1000, depth: 400, usableWidth: 4870 });
+    expect(fix.dims).toMatchObject({ width: 5000, usableWidth: 4670 });
   });
 
   it('widens the furniture when its rounded sides leave no room for a compartment', () => {
@@ -43,8 +43,8 @@ describe('Corriger : mêmes dimensions que la vérification', () => {
 
     const fix = fixConstraintIssues(leaf('root'), dims);
 
-    expect(fix.dims).toMatchObject({ width: 860, usableWidth: 200 });
-    expect(fix.changes).toEqual(['Largeur portée à 86 cm : les bords arrondis laissent la place d\'un compartiment.']);
+    expect(fix.dims).toMatchObject({ width: 898, usableWidth: 238 });
+    expect(fix.changes).toEqual(['Largeur portée à 90 cm : les bords arrondis laissent la place d\'un compartiment.']);
     expect(fix.remaining).toEqual([]);
   });
 });
@@ -58,7 +58,7 @@ describe('Corriger : porte trop large sur un groupe de colonnes', () => {
       children: [leaf('a'), leaf('b', { content: 'dressing' }), leaf('c', { content: 'drawer' })],
     };
     const dims = { width: 1800, height: 2000, depth: 600 };
-    expect(findConstraintIssues(root, dims).map((issue) => issue.message)).toEqual(['Porte de 180 cm de large : Max 60 cm : double porte.']);
+    expect(findConstraintIssues(root, dims).map((issue) => issue.message)).toEqual(['Porte de 176 cm de large : Max 60 cm : double porte.']);
 
     const fix = fixConstraintIssues(root, dims);
 
@@ -67,7 +67,7 @@ describe('Corriger : porte trop large sur un groupe de colonnes', () => {
     expect(fix.root.children!.map((child) => child.content)).toEqual(['door', 'door', 'drawer']);
     // La penderie reste dans sa colonne, derrière la porte
     expect(fix.root.children![1].hasDressing).toBe(true);
-    expect(fix.changes[0]).toBe('Porte de 180 cm de large remplacée par une porte par colonne.');
+    expect(fix.changes[0]).toBe('Porte de 176 cm de large remplacée par une porte par colonne.');
   });
 
   it('opens the doors of the right half to the right', () => {

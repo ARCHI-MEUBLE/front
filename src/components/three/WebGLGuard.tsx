@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { isWebGLAvailable, WebGLUnavailableError } from '@/lib/webgl';
 
 // Scène 3D protégée : sans WebGL, ou si la scène plante, seule la scène est remplacée par `fallback`. Avant, l'exception
@@ -33,8 +33,17 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   }
 }
 
+// Contexte graphique perdu (processeur graphique planté ou à court de mémoire, onglet remis au premier plan…) : three.js
+// attend que le navigateur le rende. Quand il ne revient jamais (Chrome le refuse au site après des plantages
+// répétés), la scène restait blanche, sans message ni plan 2D. Passé ce délai, la scène est remontée sur un canvas neuf,
+// et après MAX_SCENE_REMOUNTS essais la 3D est déclarée indisponible.
+export const CONTEXT_RESTORE_WAIT_MS = 3000;
+export const MAX_SCENE_REMOUNTS = 2;
+
 export function WebGLGuard({ children, fallback = null, onUnavailable }: WebGLGuardProps) {
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [remounts, setRemounts] = useState(0);
+  const exhausted = remounts > MAX_SCENE_REMOUNTS;
 
   useEffect(() => {
     const ok = isWebGLAvailable();
@@ -44,12 +53,48 @@ export function WebGLGuard({ children, fallback = null, onUnavailable }: WebGLGu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (exhausted) onUnavailable?.(new WebGLUnavailableError('Le navigateur a coupé la 3D sur cet appareil.'));
+    // Prévenu une fois, quand les essais sont épuisés
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exhausted]);
+
+  // Les événements de contexte ne remontent pas : on les écoute en phase de capture, sur un parent du canvas
+  const watchContext = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const remountIfStillLost = () => {
+      // Onglet en arrière-plan : le navigateur rend souvent le contexte au retour, on attend
+      if (document.hidden) {
+        timer = setTimeout(remountIfStillLost, CONTEXT_RESTORE_WAIT_MS);
+        return;
+      }
+      console.warn('Scène 3D : contexte graphique perdu et jamais rendu, nouvel essai sur un canvas neuf');
+      setRemounts((count) => count + 1);
+    };
+    const onLost = () => {
+      clearTimeout(timer);
+      timer = setTimeout(remountIfStillLost, CONTEXT_RESTORE_WAIT_MS);
+    };
+    const onRestored = () => clearTimeout(timer);
+    node.addEventListener('webglcontextlost', onLost, true);
+    node.addEventListener('webglcontextrestored', onRestored, true);
+    return () => {
+      clearTimeout(timer);
+      node.removeEventListener('webglcontextlost', onLost, true);
+      node.removeEventListener('webglcontextrestored', onRestored, true);
+    };
+  }, []);
+
   if (available === null) return null;
-  if (!available) return <>{fallback}</>;
+  if (!available || exhausted) return <>{fallback}</>;
   return (
-    <SceneBoundary fallback={fallback} onError={(error) => onUnavailable?.(error)}>
-      {children}
-    </SceneBoundary>
+    // display: contents : ce parent n'existe que pour écouter le canvas, il ne change pas la mise en page
+    <div key={remounts} ref={watchContext} style={{ display: 'contents' }}>
+      <SceneBoundary fallback={fallback} onError={(error) => onUnavailable?.(error)}>
+        {children}
+      </SceneBoundary>
+    </div>
   );
 }
 

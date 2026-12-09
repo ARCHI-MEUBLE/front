@@ -6,7 +6,9 @@ import {
   IconExternalLink,
   IconFileText,
   IconLoader2,
+  IconHome,
   IconMail,
+  IconMapPin,
   IconNote,
   IconPhone,
   IconRefresh,
@@ -17,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FurnitureSpecCopy } from '@/components/admin/FurnitureSpecCopy';
+import { adminShareViewUrl } from '@/lib/adminConfiguratorUrl';
 import { formatPrice } from '@/lib/format';
 import { formatDate, quoteAdminApi, type RequestAction, type RequestDetail } from '@/lib/quoteApi';
 import { QuoteEditorDialog } from './QuoteEditorDialog';
@@ -107,6 +110,8 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
   const name = `${request.first_name} ${request.last_name}`.trim() || request.email;
   const locked = order !== null;
   const ended = ['refused', 'closed', 'declined'].includes(request.status);
+  const installationAddress = request.installation_address?.trim() ?? '';
+  const customerAddress = request.customer_address?.trim() ?? '';
 
   return (
     <div className="flex flex-col gap-4">
@@ -186,6 +191,24 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
               <IconPhone className="h-4 w-4" /> {request.phone}
             </a>
           )}
+          {installationAddress && (
+            <p className="flex items-start gap-2">
+              <IconMapPin className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                <span className="text-muted-foreground">Lieu de pose : </span>
+                {installationAddress}
+              </span>
+            </p>
+          )}
+          {customerAddress && (
+            <p className="flex items-start gap-2">
+              <IconHome className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                <span className="text-muted-foreground">Habite : </span>
+                {customerAddress === installationAddress ? 'au même endroit' : customerAddress}
+              </span>
+            </p>
+          )}
           {request.description && <p className="whitespace-pre-wrap rounded-md bg-muted/60 p-3">{request.description}</p>}
           {detail.files.length > 0 && (
             <ul className="flex flex-wrap gap-2">
@@ -211,7 +234,7 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
             {request.estimated_price !== null && <p className="text-muted-foreground">Estimation du configurateur à l&apos;envoi : {formatPrice(request.estimated_price)}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" asChild>
-                <a href={furniture.path} target="_blank" rel="noreferrer">
+                <a href={adminShareViewUrl(furniture.path)} target="_blank" rel="noreferrer" title="Vue 3D en lecture seule, avec un bouton Modifier">
                   <IconExternalLink /> Ouvrir le meuble
                 </a>
               </Button>

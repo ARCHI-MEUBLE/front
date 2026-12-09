@@ -32,10 +32,18 @@ describe('zoneFacadeCodes', () => {
     expect(codes(group)).toEqual({ door: 'Pd2', leaf: '' });
   });
 
-  it('never writes a digit on push fronts or on the door of the whole furniture', () => {
+  it('never writes a digit on push fronts', () => {
     expect(codes(leaf('a', { content: 'push_door', handleOrientation: 'vertical' }))).toEqual({ door: 'Po', leaf: '' });
     expect(codes(leaf('a', { content: 'push_drawer', handleOrientation: 'vertical' }))).toEqual({ door: '', leaf: 'To' });
-    expect(codes(leaf('root', { content: 'door', handleOrientation: 'vertical' }))).toEqual({ door: '', leaf: '' });
+  });
+
+  it('writes the door posed on the whole division tree, with its handle (it was lost)', () => {
+    expect(codes(leaf('root', { content: 'door', handleOrientation: 'vertical' }))).toEqual({ door: 'Pg1', leaf: '' });
+  });
+
+  it('writes 0 for a front set without handle on its own', () => {
+    expect(codes(leaf('a', { content: 'drawer', handleHidden: true }))).toEqual({ door: '', leaf: 'T0' });
+    expect(codes(leaf('a', { content: 'door_right', handleHidden: true }))).toEqual({ door: 'Pd0', leaf: '' });
   });
 });
 

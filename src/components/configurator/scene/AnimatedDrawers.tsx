@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import * as THREE from 'three';
 import { getSafeColor } from './utils';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 import { Handle } from './StructuralElements';
 import { useSmoothedPositionZ } from './useSmoothed';
 import type { ResolvedHandle } from '@/lib/configurator/handles';
@@ -41,7 +42,7 @@ interface DrawerProps {
 // Un tiroir ouvert sort de 60 % de la profondeur du meuble
 const DRAWER_TRAVEL = 0.6;
 // Face avant de la façade (épaisse de 0.02, centrée), où se fixe la poignée
-const DRAWER_FACE_Z = 0.01;
+export const DRAWER_FACE_Z = 0.01;
 
 // Caisson du tiroir (système à coulisses type Legrabox/Merivox), indépendant de la couleur choisie pour la
 // façade — cette quincaillerie se vend dans ses propres finitions fixes. Comme sur les photos fabricant : le
@@ -204,8 +205,8 @@ export function AnimatedPushDrawer({ position, width, height, boxWidth, boxCente
     return (
         <group ref={groupRef} position={[position[0], position[1], initialZ]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.005, height, 0.02]} />
-                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.005, height, 0.02]} grain="horizontal" />
+                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} realScale />
             </mesh>
             <DrawerBox width={boxWidth} centerX={boxCenterX} bottomY={boxBottomY} depth={boxDepth} sideHeight={sideHeight} topStyle={topStyle} />
         </group>
@@ -220,8 +221,8 @@ export function AnimatedDrawer({ position, width, height, boxWidth, boxCenterX, 
     return (
         <group ref={groupRef} position={[position[0], position[1], initialZ]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.005, height, 0.02]} />
-                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.005, height, 0.02]} grain="horizontal" />
+                <TexturedMaterial hexColor={safeHexColor} imageUrl={imageUrl} realScale />
             </mesh>
             <Handle handle={handle} facade={{ kind: 'drawer', width, height }} origin={[0, 0, DRAWER_FACE_Z]} />
             <DrawerBox width={boxWidth} centerX={boxCenterX} bottomY={boxBottomY} depth={boxDepth} sideHeight={sideHeight} topStyle={topStyle} />

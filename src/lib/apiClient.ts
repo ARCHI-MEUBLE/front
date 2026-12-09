@@ -288,7 +288,15 @@ export interface SampleColor {
   unit_price: number;
   // Prix au m² propre à cette couleur pour le calcul des meubles ; null : celui de son matériau
   furniture_price_per_m2?: string | null;
+  // Existe en panneau de fond (8 mm) ; absent : permise
+  back_allowed?: boolean;
+  // Fond par défaut : pris par le fond quand il doit quitter une couleur qui n'existe pas en fond (une seule couleur)
+  back_default?: boolean;
 }
+
+// Une couleur peut servir de fond sauf si l'admin a décoché « Disponible en fond »
+export const isBackAllowed = (color: Pick<SampleColor, 'back_allowed'> | null | undefined): boolean =>
+  color?.back_allowed !== false;
 
 export interface SampleType {
   id: number;
@@ -354,6 +362,7 @@ export const samplesApi = {
     position?: number;
     price_per_m2?: number;
     unit_price?: number;
+    back_allowed?: boolean;
   }): Promise<{ success: boolean; id: number }> {
     return apiRequest('/api/admin/samples', {
       method: 'POST',
@@ -361,7 +370,7 @@ export const samplesApi = {
     });
   },
 
-  async updateColor(id: number, payload: Partial<Pick<SampleColor, 'name'|'hex'|'image_url'|'active'|'position'|'price_per_m2'|'unit_price'>> & { furniture_price_per_m2?: number | null }): Promise<{ success: boolean }> {
+  async updateColor(id: number, payload: Partial<Pick<SampleColor, 'name'|'hex'|'image_url'|'active'|'position'|'price_per_m2'|'unit_price'|'back_allowed'|'back_default'>> & { furniture_price_per_m2?: number | null }): Promise<{ success: boolean }> {
     return apiRequest('/api/admin/samples', {
       method: 'POST',
       body: JSON.stringify({ action: 'update_color', id, ...payload }),
@@ -516,6 +525,7 @@ export interface FurnitureColors {
   base?: string;       // Socle/base
   shelves?: string;    // Étagères
   back?: string;       // Fond
+  worktop?: string;    // Plateau (absent : couleur de la structure)
 }
 
 /**

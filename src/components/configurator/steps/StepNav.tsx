@@ -35,6 +35,7 @@ export default function StepNav({ steps, activeStep, visited, onSelect }: StepNa
         </span>
 
         {steps.map((step) => {
+          const Icon = step.icon;
           const isActive = step.id === activeStep;
           const isDone = !isActive &&  visited.has(step.id);
 
@@ -56,13 +57,15 @@ export default function StepNav({ steps, activeStep, visited, onSelect }: StepNa
                   }`}
                   style={{ borderRadius: '50%' }}
                 >
-                  {step.id}
+                  {Icon ? <Icon aria-hidden="true" className="h-[15px] w-[15px]" strokeWidth={1.75} /> : step.id}
                 </span>
                 <span
                   className={`text-center text-[10px] leading-tight transition-colors sm:text-[11px] ${
                     isActive ? 'font-semibold text-black' : 'font-medium text-black/65 group-hover:text-black'
                   }`}
                 >
+                  {/* Le numéro reste dit aux lecteurs d'écran : le pictogramme ne le montre plus */}
+                  {Icon && <span className="sr-only">Étape {step.id} : </span>}
                   {step.label}
                 </span>
               </button>

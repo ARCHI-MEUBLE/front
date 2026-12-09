@@ -5,6 +5,7 @@ import { Zone } from './ZoneEditor/types';
 import { ComponentColors } from './MaterialSelector';
 import type { ThreeCanvasHandle } from './types';
 import type { RoomScene } from './scene/Room';
+import type { WorktopJoint } from '@/lib/configurator/worktop';
 import type { HandleDefaults, HandleModel } from '@/lib/configurator/handles';
 import { WebGLFallbackMessage, WebGLGuard } from '@/components/three/WebGLGuard';
 
@@ -29,6 +30,12 @@ export interface ThreeViewerProps {
   imageUrl?: string | null;
   hasSocle: boolean;
   socle?: string;
+  // Hauteur (mm) du caisson bois, 80 à 150 (voir lib/configurator/plinth.ts) ; absente : 100 mm
+  socleHeightMm?: number;
+  // Plateau de meuble (plan de travail) posé sur le caisson, compris dans la hauteur totale
+  hasWorktop?: boolean;
+  // Jonction du plateau avec les portes, en applique seulement
+  worktopJoint?: WorktopJoint;
   rootZone: Zone | null;
   selectedZoneIds?: string[];
   // false : la zone sélectionnée n'est soulignée que par un contour, sans voile orangé
@@ -69,11 +76,15 @@ export interface ThreeViewerProps {
   deletedPanelIds?: Set<string>;
   // Fourni : les cloisons et étagères portent une poignée qu'on fait glisser, comme dans le plan 2D
   onResizeDivider?: (zoneId: string, ratios: number[]) => void;
+  // Fourni : la partie sélectionnée affiche ses cotes intérieures, qu'on peut saisir (mêmes règles que le plan 2D)
+  onResizeZoneInterior?: (zoneId: string, axis: 'width' | 'height', interiorMm: number) => void;
   // Modèles de poignées de l'admin et choix pour tout le meuble (config_data.handles) ; sans eux, barres par défaut
   handleModels?: HandleModel[];
   handleDefaults?: HandleDefaults;
   // 3D indisponible sur l'appareil (WebGL bloqué ou absent) ou scène plantée : le configurateur passe au plan 2D
   onWebGLUnavailable?: () => void;
+  // Vue cachée (plan 2D affiché) : la scène n'est plus dessinée, mais reste prête pour le retour en 3D
+  paused?: boolean;
 }
 
 // Export du type pour utilisation externe

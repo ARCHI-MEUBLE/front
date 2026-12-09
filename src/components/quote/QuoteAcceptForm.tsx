@@ -12,15 +12,20 @@ import { quotePublicApi, type PublicQuote } from '@/lib/quoteApi';
 export function QuoteAcceptForm({ token, data, onAccepted }: { token: string; data: PublicQuote; onAccepted: () => void }) {
   const router = useRouter();
   const { customer, quote } = data;
+  // Point de départ : les adresses données avec la demande de devis (souvent une ville seule, à compléter). Un lieu de
+  // pose différent de l'adresse du client devient l'adresse de livraison.
+  const home = customer.address?.trim() ?? '';
+  const installation = customer.installation_address?.trim() ?? '';
+  const deliversElsewhere = installation !== '' && home !== '' && installation !== home;
   const [form, setForm] = useState({
     first_name: customer.first_name,
     last_name: customer.last_name,
     phone: customer.phone,
-    billing_address: '',
-    shipping_address: '',
+    billing_address: home || installation,
+    shipping_address: deliversElsewhere ? installation : '',
     signature: '',
   });
-  const [otherAddress, setOtherAddress] = useState(false);
+  const [otherAddress, setOtherAddress] = useState(deliversElsewhere);
   const [terms, setTerms] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);

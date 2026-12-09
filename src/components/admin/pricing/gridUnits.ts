@@ -65,6 +65,9 @@ export function unitSpec(param: Pick<PricingParam, 'category' | 'item_type' | 'p
     spec = { suffix: 'mm', min: 1, max: 5000, step: 1, integer: false, factor: 1, describe: (v) => `${number(v, 0)} mm` };
   } else if (unit === 'count') {
     spec = { suffix: '', min: 0, max: 20, step: 1, integer: true, factor: 1, describe: (v) => number(v, 0) };
+  } else if (unit === 'color') {
+    // Identifiant d'une couleur des échantillons (0 = aucune), choisi dans une palette : voir WorktopPanel
+    spec = { suffix: '', min: 0, max: 999_999, step: 1, integer: true, factor: 1, describe: (v) => String(v) };
   } else {
     // Unité inconnue : on laisse saisir un nombre positif, le serveur tranchera
     spec = { suffix: unit, min: 0, max: MONEY_MAX, step: 0.01, integer: false, factor: 1, describe: (v) => `${number(v)} ${unit}`.trim() };
@@ -117,5 +120,6 @@ export function formatParamValue(param: Pick<PricingParam, 'category' | 'item_ty
   if (unit === 'coefficient') return `× ${number(value, 3)}`;
   if (unit === 'mm') return `${number(value, 0)} mm`;
   if (unit === 'count') return number(value, 0);
+  if (unit === 'color') return value > 0 ? `couleur n° ${value}` : 'aucune';
   return `${number(value)} ${unit}`.trim();
 }

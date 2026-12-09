@@ -1,5 +1,6 @@
 import React from 'react';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 
 export function BackPanelWithOpenings({
                                    totalWidth,
@@ -43,8 +44,8 @@ export function BackPanelWithOpenings({
             const panelWidth = ex.left - leftEdge;
             panels.push(
                 <mesh key="back-left" position={[leftEdge + panelWidth/2, yOffset, zOffset]} receiveShadow>
-                    <boxGeometry args={[panelWidth, totalHeight, 0.004]} />
-                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                    <PanelGeometry args={[panelWidth, totalHeight, 0.004]} />
+                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                 </mesh>
             );
         }
@@ -53,8 +54,8 @@ export function BackPanelWithOpenings({
             const panelWidth = rightEdge - ex.right;
             panels.push(
                 <mesh key="back-right" position={[rightEdge - panelWidth/2, yOffset, zOffset]} receiveShadow>
-                    <boxGeometry args={[panelWidth, totalHeight, 0.004]} />
-                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                    <PanelGeometry args={[panelWidth, totalHeight, 0.004]} />
+                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                 </mesh>
             );
         }
@@ -64,8 +65,8 @@ export function BackPanelWithOpenings({
             const panelWidth = ex.right - ex.left;
             panels.push(
                 <mesh key="back-top" position={[(ex.left + ex.right)/2, topEdge - panelHeight/2, zOffset]} receiveShadow>
-                    <boxGeometry args={[panelWidth, panelHeight, 0.004]} />
-                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                    <PanelGeometry args={[panelWidth, panelHeight, 0.004]} />
+                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                 </mesh>
             );
         }
@@ -75,8 +76,8 @@ export function BackPanelWithOpenings({
             const panelWidth = ex.right - ex.left;
             panels.push(
                 <mesh key="back-bottom" position={[(ex.left + ex.right)/2, bottomEdge + panelHeight/2, zOffset]} receiveShadow>
-                    <boxGeometry args={[panelWidth, panelHeight, 0.004]} />
-                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                    <PanelGeometry args={[panelWidth, panelHeight, 0.004]} />
+                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                 </mesh>
             );
         }
@@ -91,8 +92,8 @@ export function BackPanelWithOpenings({
                 const panelWidth = ex.left - currentX;
                 panels.push(
                     <mesh key={`back-seg-${i}-left`} position={[currentX + panelWidth/2, yOffset, zOffset]} receiveShadow>
-                        <boxGeometry args={[panelWidth, totalHeight, 0.004]} />
-                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                        <PanelGeometry args={[panelWidth, totalHeight, 0.004]} />
+                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                     </mesh>
                 );
             }
@@ -102,8 +103,8 @@ export function BackPanelWithOpenings({
                 const panelWidth = ex.right - ex.left;
                 panels.push(
                     <mesh key={`back-seg-${i}-top`} position={[(ex.left + ex.right)/2, topEdge - panelHeight/2, zOffset]} receiveShadow>
-                        <boxGeometry args={[panelWidth, panelHeight, 0.004]} />
-                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                        <PanelGeometry args={[panelWidth, panelHeight, 0.004]} />
+                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                     </mesh>
                 );
             }
@@ -113,8 +114,8 @@ export function BackPanelWithOpenings({
                 const panelWidth = ex.right - ex.left;
                 panels.push(
                     <mesh key={`back-seg-${i}-bottom`} position={[(ex.left + ex.right)/2, bottomEdge + panelHeight/2, zOffset]} receiveShadow>
-                        <boxGeometry args={[panelWidth, panelHeight, 0.004]} />
-                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                        <PanelGeometry args={[panelWidth, panelHeight, 0.004]} />
+                        <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                     </mesh>
                 );
             }
@@ -126,8 +127,8 @@ export function BackPanelWithOpenings({
             const panelWidth = rightEdge - currentX;
             panels.push(
                 <mesh key="back-seg-final" position={[currentX + panelWidth/2, yOffset, zOffset]} receiveShadow>
-                    <boxGeometry args={[panelWidth, totalHeight, 0.004]} />
-                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                    <PanelGeometry args={[panelWidth, totalHeight, 0.004]} />
+                    <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
                 </mesh>
             );
         }

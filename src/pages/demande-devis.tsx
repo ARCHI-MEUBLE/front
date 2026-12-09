@@ -8,6 +8,13 @@ import { DevisFurnitureTypePicker } from "@/components/devis/DevisFurnitureTypeP
 import { DevisInterlocutorCard } from "@/components/devis/DevisInterlocutorCard";
 import { DevisChecklist } from "@/components/devis/DevisChecklist";
 import { FileDropzone, fileKey, isMediaFile, withMediaType } from "@/components/shared/FileDropzone";
+import {
+  EMPTY_QUOTE_ADDRESSES,
+  QUOTE_ADDRESS_MAX_LENGTH,
+  quoteAddressError,
+  quoteAddressFields,
+  type QuoteAddresses,
+} from "@/lib/quoteAddresses";
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 // Tous les fichiers partent dans une seule requête : au-delà, le serveur la refuse en bloc
@@ -31,7 +38,9 @@ export default function DemandeDevisPage() {
   const [error, setError] = useState("");
   const [furnitureType, setFurnitureType] = useState("Dressing");
   const [files, setFiles] = useState<File[]>([]);
-  const [formData, setFormData] = useState({ name: "", email: "", phone: "", city: "", message: "" });
+  const [formData, setFormData] = useState({ name: "", email: "", phone: "", message: "" });
+  const [addresses, setAddresses] = useState<QuoteAddresses>(EMPTY_QUOTE_ADDRESSES);
+  const updateAddresses = (change: Partial<QuoteAddresses>) => setAddresses((prev) => ({ ...prev, ...change }));
 
   const addFiles = (incoming: File[]) => {
     let rejection = "";
@@ -77,6 +86,11 @@ export default function DemandeDevisPage() {
       setError("Veuillez remplir tous les champs obligatoires");
       return;
     }
+    const addressError = quoteAddressError(addresses);
+    if (addressError) {
+      setError(addressError);
+      return;
+    }
     if (files.length === 0) {
       setError("Veuillez ajouter au moins une photo ou vidéo");
       return;
@@ -86,7 +100,6 @@ export default function DemandeDevisPage() {
     try {
       const { firstName, lastName } = splitName(formData.name);
       const descriptionLines = [`Type de meuble : ${furnitureType}`];
-      if (formData.city) descriptionLines.push(`Ville : ${formData.city}`);
       if (formData.message) descriptionLines.push("", formData.message);
 
       const body = new FormData();
@@ -95,6 +108,7 @@ export default function DemandeDevisPage() {
       body.append("email", formData.email);
       body.append("phone", formData.phone);
       body.append("description", descriptionLines.join("\n"));
+      Object.entries(quoteAddressFields(addresses)).forEach(([key, value]) => body.append(key, value));
       files.forEach((file) => body.append("files[]", withMediaType(file)));
 
       const response = await fetch("/backend/api/quote-request/index.php", { method: "POST", body });
@@ -196,18 +210,48 @@ export default function DemandeDevisPage() {
                     />
                   </label>
                   <label className="flex flex-col gap-1.5">
-                    <span className={HOME_MONO}>Ville</span>
+                    <span className={HOME_MONO}>Lieu de pose du meuble</span>
                     <input
-                      name="city"
+                      name="installation_address"
                       type="text"
-                      autoComplete="address-level2"
-                      value={formData.city}
-                      onChange={(e) => setFormData((prev) => ({ ...prev, city: e.target.value }))}
+                      required
+                      placeholder="Adresse, ou au moins la ville"
+                      maxLength={QUOTE_ADDRESS_MAX_LENGTH}
+                      value={addresses.installation}
+                      onChange={(e) => updateAddresses({ installation: e.target.value })}
                       disabled={isSubmitting}
                       className={INPUT_CLASS}
                     />
                   </label>
                 </div>
+
+                <label className="flex items-center gap-2 text-[15px] text-black">
+                  <input
+                    type="checkbox"
+                    checked={addresses.livesElsewhere}
+                    onChange={(e) => updateAddresses({ livesElsewhere: e.target.checked })}
+                    disabled={isSubmitting}
+                    className="h-4 w-4 accent-am-navy"
+                  />
+                  J&apos;habite à une autre adresse
+                </label>
+                {addresses.livesElsewhere && (
+                  <label className="flex flex-col gap-1.5">
+                    <span className={HOME_MONO}>Votre adresse</span>
+                    <input
+                      name="customer_address"
+                      type="text"
+                      required
+                      autoComplete="street-address"
+                      placeholder="Rue, code postal, ville"
+                      maxLength={QUOTE_ADDRESS_MAX_LENGTH}
+                      value={addresses.home}
+                      onChange={(e) => updateAddresses({ home: e.target.value })}
+                      disabled={isSubmitting}
+                      className={INPUT_CLASS}
+                    />
+                  </label>
+                )}
 
                 <div className="flex flex-col gap-1.5">
                   <span id="devis-files-label" className={HOME_MONO}>
