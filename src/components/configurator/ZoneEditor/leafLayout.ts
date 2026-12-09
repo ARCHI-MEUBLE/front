@@ -36,9 +36,9 @@ export function layoutLeafText({ pxWidth, pxHeight, label, widthMm, heightMm, ha
   const layout: LeafLayout = { icon: 0, label: null, dims: null };
   let remaining = pxHeight - PADDING;
 
-  // Cote au format « hauteur × largeur », hauteur en premier (convention meuble)
-  const fullDims = `${heightMm} × ${widthMm} mm`;
-  const shortDims = `${heightMm}×${widthMm}`;
+  // Cote au format « largeur × hauteur » (même ordre que l'infobulle de la vue 3D)
+  const fullDims = `${widthMm} × ${heightMm} mm`;
+  const shortDims = `${widthMm}×${heightMm}`;
   const dimsOptions: TextRow[] = [
     { text: fullDims, size: 16 },
     { text: fullDims, size: 12 },

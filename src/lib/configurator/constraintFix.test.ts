@@ -30,7 +30,7 @@ describe('fixConstraintIssues', () => {
       expect(column.type).toBe('horizontal');
       expect(column.children!.map((drawer) => drawer.content)).toEqual(['drawer', 'drawer']);
     }
-    expect(fix.changes).toEqual(['Partie de 138 cm de large partagée en 2 colonnes de 69 cm (tiroirs : 1,2 m max).']);
+    expect(fix.changes).toEqual(['Partie de 134 cm de large partagée en 2 colonnes de 67 cm (tiroirs : 1,2 m max).']);
   });
 
   it('fixes a too-wide drawer column inside a larger furniture without touching the other columns', () => {

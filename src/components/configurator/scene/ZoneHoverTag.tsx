@@ -7,7 +7,7 @@ interface ZoneHoverTagProps {
   rootZone: Zone;
   zoneId: string;
   layout: FurnitureLayout;
-  // Dimensions extérieures du meuble en mm (pour la taille affichée de la zone)
+  // Largeur utile et hauteur totale du meuble en mm (pour la taille intérieure affichée de la zone)
   widthMm: number;
   heightMm: number;
   // En mode consultation un simple clic ouvre ou ferme ; sinon c'est un double-clic
@@ -16,7 +16,13 @@ interface ZoneHoverTagProps {
 
 // Infobulle au-dessus de la zone survolée : de quoi s'agit-il, quelle taille, et comment l'ouvrir
 export function ZoneHoverTag({ rootZone, zoneId, layout, widthMm, heightMm, clickToOpen }: ZoneHoverTagProps) {
-  const description = useMemo(() => describeZone(rootZone, zoneId, widthMm, heightMm), [rootZone, zoneId, widthMm, heightMm]);
+  // Le socle (sa hauteur varie de 80 à 150 mm pour un caisson bois) et le plateau se lisent dans la disposition de la scène
+  const plinthMm = layout.yOffset * 1000;
+  const hasWorktop = layout.worktop > 0;
+  const description = useMemo(
+    () => describeZone(rootZone, zoneId, widthMm, heightMm, plinthMm > 0, hasWorktop, plinthMm),
+    [rootZone, zoneId, widthMm, heightMm, plinthMm, hasWorktop]
+  );
   const box = useMemo(() => getZoneBox(rootZone, zoneId, layout), [rootZone, zoneId, layout]);
   if (!description || !box) return null;
 

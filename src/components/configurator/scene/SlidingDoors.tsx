@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import type * as THREE from 'three';
 import { getSafeColor } from './utils';
 import { TexturedMaterial } from './TexturedMaterial';
+import { PanelGeometry } from './panelGeometry';
 import { Handle } from './StructuralElements';
 import { useSmoothedPositionX } from './useSmoothed';
 import { useSlidingDirection } from './useSlidingDirection';
@@ -56,19 +57,20 @@ function SlidingPanelMesh({
 
     const width = mm(panel.widthMm);
     const thickness = mm(SLIDING_DOOR.panelThicknessMm);
-    // Cuvette près du bord extérieur pour les vantaux du bout (on les tire vers le milieu), au centre pour celui du milieu
+    // Cuvette près du bord extérieur pour les vantaux du bout (on les tire vers le milieu), au centre pour celui du milieu ;
+    // à mi-hauteur (sliding), à portée de main sur un vantail de toute hauteur
     const facade =
         panel.index === 0
-            ? { kind: 'door' as const, hingeSide: 'right' as const, width, height }
+            ? { kind: 'door' as const, hingeSide: 'right' as const, width, height, sliding: true }
             : panel.index === panelCount - 1
-              ? { kind: 'door' as const, hingeSide: 'left' as const, width, height }
-              : { kind: 'drawer' as const, width, height };
+              ? { kind: 'door' as const, hingeSide: 'left' as const, width, height, sliding: true }
+              : { kind: 'drawer' as const, width, height, sliding: true };
 
     return (
         <group ref={ref} position={[restX, 0, -mm(slidingTrackDepthMm(panel.track))]}>
             <mesh castShadow>
-                <boxGeometry args={[width - 0.001, height, thickness]} />
-                <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} />
+                <PanelGeometry args={[width - 0.001, height, thickness]} grain="vertical" />
+                <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
             </mesh>
             {handle?.model && <Handle handle={handle} facade={facade} origin={[0, 0, thickness / 2]} />}
         </group>

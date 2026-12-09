@@ -113,7 +113,7 @@ function RoundedEdgePresets({
     <div className="border border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
       <div className="mb-2 text-sm font-semibold text-black">{title}</div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-3 gap-2">
         {ROUNDED_EDGE_PRESETS.map((preset) => {
           const presetWidth = preset.width(furnitureDepthMm);
           const presetDepth = preset.depth(furnitureDepthMm);

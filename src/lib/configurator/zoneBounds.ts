@@ -1,5 +1,5 @@
 import { ZONE_CONTENT_META, type Zone } from '@/components/configurator/ZoneEditor/types';
-import { findZoneById, getChildRatios, getZoneFacade, getZoneSize, horizontalGapAt, listLeafZones, totalHorizontalGap } from './zoneStats';
+import { findZoneById, getChildRatios, getZoneFacade, horizontalGapAt, listLeafZones, totalHorizontalGap, verticalGapAt } from './zoneStats';
 
 // Position des zones dans la scène 3D (mètres). Reproduit le découpage fait par la scène : l'intérieur du
 // meuble se partage entre les compartiments selon leurs proportions.
@@ -22,16 +22,27 @@ export interface FurnitureLayout {
   // à utiliser seulement pour l'enveloppe extérieure visuelle (caméra, boîte englobante).
   declaredWidth: number;
   depth: number;
-  // Hauteur du caisson, socle exclu, et hauteur du socle
+  // Hauteur du caisson, socle et plateau exclus, et hauteur du socle
   sideHeight: number;
   yOffset: number;
+  // Épaisseur du plateau posé sur le caisson (0 sans plateau)
+  worktop: number;
   // Épaisseur des panneaux
   thickness: number;
 }
 
-// Épaisseur des panneaux et hauteur du socle de la scène 3D
+// Épaisseur des panneaux et hauteur d'origine du socle de la scène 3D. Un caisson bois a la hauteur choisie par la
+// personne (80 à 150 mm, voir plinth.ts) : les fonctions ci-dessous la reçoivent en `plinthMm` ; sans elle, c'est celle-ci.
 export const PANEL_THICKNESS_M = 0.019;
 export const PLINTH_HEIGHT_M = 0.1;
+// Plateau de meuble (plan de travail) : une planche de l'épaisseur des panneaux posée sur le dessus du caisson, comme
+// le « W » de procedure_real.py (matière extérieure, 19 mm)
+export const WORKTOP_THICKNESS_M = PANEL_THICKNESS_M;
+
+// Hauteur (mm) du caisson : la hauteur totale, moins le socle (de hauteur `plinthMm`) et le plateau quand ils sont posés
+export function getCarcassHeightMm(heightMm: number, hasSocle: boolean, hasWorktop = false, plinthMm = PLINTH_HEIGHT_M * 1000): number {
+  return heightMm - (hasSocle ? plinthMm : 0) - (hasWorktop ? WORKTOP_THICKNESS_M * 1000 : 0);
+}
 
 // Largeur (mm) par défaut d'un bord avant arrondi quand on l'active (voir ThreeCanvas RoundedCorner
 // / char=="Z" dans procedure_real.py — les deux doivent rester synchronisés), avant que la personne
@@ -46,15 +57,24 @@ export function getUsableWidthMm(widthMm: number, leftExtensionMm = 0, rightExte
   return Math.max(100, declared - leftExtensionMm - rightExtensionMm);
 }
 
-// Dimensions du meuble dans la scène : le socle est compris dans la hauteur totale
-export function getFurnitureLayout(widthMm: number, heightMm: number, depthMm: number, hasSocle: boolean, leftExtensionMm = 0, rightExtensionMm = 0): FurnitureLayout {
-  const height = (heightMm || 730) / 1000;
+// Dimensions du meuble dans la scène : le socle et le plateau sont compris dans la hauteur totale
+export function getFurnitureLayout(
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+  hasSocle: boolean,
+  leftExtensionMm = 0,
+  rightExtensionMm = 0,
+  hasWorktop = false,
+  plinthMm = PLINTH_HEIGHT_M * 1000
+): FurnitureLayout {
   return {
     width: getUsableWidthMm(widthMm, leftExtensionMm, rightExtensionMm) / 1000,
     declaredWidth: (widthMm || 1500) / 1000,
     depth: (depthMm || 500) / 1000,
-    sideHeight: hasSocle ? height - PLINTH_HEIGHT_M : height,
-    yOffset: hasSocle ? PLINTH_HEIGHT_M : 0,
+    sideHeight: getCarcassHeightMm(heightMm || 730, hasSocle, hasWorktop, plinthMm) / 1000,
+    yOffset: hasSocle ? plinthMm / 1000 : 0,
+    worktop: hasWorktop ? WORKTOP_THICKNESS_M : 0,
     thickness: PANEL_THICKNESS_M,
   };
 }
@@ -67,19 +87,23 @@ export function getZoneBox(root: Zone, zoneId: string, layout: FurnitureLayout):
     const children = zone.children;
     if (!children?.length) return null;
 
+    // Séparateurs déduits comme dans la scène : la boîte d'une zone est son intérieur, sans les planches autour
     const ratios = getChildRatios(zone);
+    const sep = verticalGapAt(zone, layout.thickness);
+    const availableWidth = width - (children.length - 1) * sep;
+    const availableHeight = height - totalHorizontalGap(zone, layout.thickness);
     let position = 0;
     for (let i = 0; i < children.length; i++) {
       const share = ratios[i] / 100;
       let found: Box | null;
       if (zone.type === 'horizontal') {
-        const childHeight = height * share;
+        const childHeight = availableHeight * share;
         found = visit(children[i], cx, cy + height / 2 - position - childHeight / 2, width, childHeight);
-        position += childHeight;
+        position += childHeight + (i < children.length - 1 ? horizontalGapAt(zone, i, layout.thickness) : 0);
       } else {
-        const childWidth = width * share;
+        const childWidth = availableWidth * share;
         found = visit(children[i], cx - width / 2 + position + childWidth / 2, cy, childWidth, height);
-        position += childWidth;
+        position += childWidth + sep;
       }
       if (found) return found;
     }
@@ -118,16 +142,18 @@ export function verticalSeparatorMm(zone: Zone): number {
 // comprises. Reproduit le découpage de collectGridCells (ThreeCanvas) : chaque niveau de division
 // retire l'épaisseur des séparateurs entre ses enfants avant de répartir au prorata.
 // `usableWidthMm` est déjà réduite des bords arrondis actifs (voir getUsableWidthMm) ; `heightMm` est
-// la hauteur totale déclarée (socle compris), réduite ici de la hauteur du socle s'il y en a un.
+// la hauteur totale déclarée (socle et plateau compris), réduite ici du socle et du plateau quand ils sont posés.
 export function getZoneInteriorSizeMm(
   root: Zone,
   zoneId: string,
   usableWidthMm: number,
   heightMm: number,
-  hasSocle: boolean
+  hasSocle: boolean,
+  hasWorktop = false,
+  plinthMm = PLINTH_HEIGHT_M * 1000
 ): { width: number; height: number } | null {
   const thicknessMm = PANEL_THICKNESS_M * 1000;
-  const sideHeightMm = hasSocle ? (heightMm || 730) - PLINTH_HEIGHT_M * 1000 : heightMm || 730;
+  const sideHeightMm = getCarcassHeightMm(heightMm || 730, hasSocle, hasWorktop, plinthMm);
 
   const visit = (zone: Zone, width: number, height: number): { width: number; height: number } | null => {
     if (zone.id === zoneId) return { width, height };
@@ -137,7 +163,7 @@ export function getZoneInteriorSizeMm(
 
     const ratios = getChildRatios(zone);
     const isVertical = zone.type === 'vertical';
-    const gap = isVertical ? (children.length - 1) * verticalSeparatorMm(zone) : totalHorizontalGap(zone, thicknessMm);
+    const gap = isVertical ? (children.length - 1) * verticalGapAt(zone, thicknessMm) : totalHorizontalGap(zone, thicknessMm);
     const available = (isVertical ? width : height) - gap;
 
     for (let i = 0; i < children.length; i++) {
@@ -168,9 +194,9 @@ export function unionBoxes(boxes: Box[]): Box | null {
   };
 }
 
-// Enveloppe extérieure du meuble, socle et bords arrondis compris (du sol à sa hauteur totale)
+// Enveloppe extérieure du meuble, socle, plateau et bords arrondis compris (du sol à sa hauteur totale)
 export function getFurnitureBox(layout: FurnitureLayout): Box {
-  const height = layout.sideHeight + layout.yOffset;
+  const height = layout.sideHeight + layout.yOffset + layout.worktop;
   return { center: [0, height / 2, 0], size: [layout.declaredWidth, height, layout.depth] };
 }
 
@@ -218,7 +244,8 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
 
     const ratios = getChildRatios(zone);
     if (zone.type === 'vertical') {
-      const available = width - (children.length - 1) * t;
+      const sep = verticalGapAt(zone, t);
+      const available = width - (children.length - 1) * sep;
       const left = cx - width / 2;
       let x = left;
       children.forEach((child, i) => {
@@ -226,13 +253,13 @@ export function getDividers(root: Zone, layout: FurnitureLayout): Divider[] {
         if (i < children.length - 1) {
           dividers.push({
             zoneId: zone.id, index: i, axis: 'x',
-            center: [x + childWidth + t / 2, cy, layout.depth / 2],
-            length: height, start: left, available, thickness: t, before: i * t,
+            center: [x + childWidth + sep / 2, cy, layout.depth / 2],
+            length: height, start: left, available, thickness: sep, before: i * sep,
             panelId: `separator-v-${path}v${i}-0`, behindDoor,
           });
         }
         visit(child, x + childWidth / 2, cy, childWidth, height, `${path}c${i}-`, behindDoor);
-        x += childWidth + t;
+        x += childWidth + sep;
       });
     } else if (zone.type === 'horizontal') {
       // Deux tiroirs voisins : pas de planche, la limite n'a pas d'épaisseur (la poignée de glissement reste utilisable)
@@ -279,7 +306,17 @@ export interface ZoneDescription {
 }
 
 // Texte affiché dans l'infobulle d'une zone survolée dans la vue 3D
-export function describeZone(root: Zone, zoneId: string, widthMm: number, heightMm: number): ZoneDescription | null {
+// `widthMm` : largeur utile (bords arrondis déduits), `heightMm` : hauteur totale (socle compris). La taille affichée est
+// la taille intérieure, la même que sur le plan 2D : socle (de hauteur `plinthMm`) et plateau déduits comme là-bas.
+export function describeZone(
+  root: Zone,
+  zoneId: string,
+  widthMm: number,
+  heightMm: number,
+  hasSocle = false,
+  hasWorktop = false,
+  plinthMm = PLINTH_HEIGHT_M * 1000
+): ZoneDescription | null {
   const zone = findZoneById(root, zoneId);
   if (!zone) return null;
 
@@ -296,7 +333,7 @@ export function describeZone(root: Zone, zoneId: string, widthMm: number, height
     if (zone.doorContent && zone.doorContent !== 'empty') content = ZONE_CONTENT_META[zone.doorContent]?.label ?? null;
   }
 
-  const size = getZoneSize(root, zoneId, widthMm, heightMm);
+  const size = getZoneInteriorSizeMm(root, zoneId, widthMm, heightMm, hasSocle, hasWorktop, plinthMm);
   const dimensions = size ? `${Math.round(size.width)} × ${Math.round(size.height)} mm` : null;
 
   return {

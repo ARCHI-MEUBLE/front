@@ -1,19 +1,24 @@
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { DIMENSION_LIMITS, PANEL_THICKNESS_MM, clampDimension, type DimensionKey } from './constraints';
-import { getZoneInteriorSizeMm, PLINTH_HEIGHT_M, verticalSeparatorMm } from './zoneBounds';
+import { getCarcassHeightMm, getZoneInteriorSizeMm, PLINTH_HEIGHT_M, verticalSeparatorMm, WORKTOP_THICKNESS_M } from './zoneBounds';
 import { applySplitRatios, moveDivider, type ResizeAxis } from './zoneResize';
-import { findParentZone, findZoneById, getChildRatios, getZoneSize, totalHorizontalGap } from './zoneStats';
+import { findParentZone, findZoneById, getChildRatios, getZoneSize, totalHorizontalGap, verticalGapAt } from './zoneStats';
 
 // Saisie d'une cote dans le plan 2D (double-clic sur un nombre). Les cases affichent leur taille intérieure utile
 // (planches déduites, voir getZoneInteriorSizeMm) : la valeur saisie est donc une taille intérieure.
 
 const PLINTH_HEIGHT_MM = PLINTH_HEIGHT_M * 1000;
+const WORKTOP_THICKNESS_MM = WORKTOP_THICKNESS_M * 1000;
 
-// Cadre du plan : largeur utile (entre les bords arrondis), hauteur totale (socle compris)
+// Cadre du plan : largeur utile (entre les bords arrondis), hauteur totale (socle et plateau compris)
 export interface PlanFrame {
   usableWidthMm: number;
   heightMm: number;
   hasSocle: boolean;
+  // Hauteur du socle (mm) quand il est posé ; absente : celle d'origine (100 mm)
+  plinthHeightMm?: number;
+  // Plateau posé sur le dessus du caisson (absent : pas de plateau)
+  hasWorktop?: boolean;
   // Largeur des bords arrondis actifs, gauche et droite additionnées
   roundedWidthMm: number;
 }
@@ -39,12 +44,18 @@ function resizableAncestor(root: Zone, zoneId: string, axis: ResizeAxis): { targ
   return target && parent ? { target, parent } : null;
 }
 
+const plinthMm = (frame: PlanFrame) => frame.plinthHeightMm ?? PLINTH_HEIGHT_MM;
+
 // Tout ce qui s'ajoute à l'intérieur pour faire la cote extérieure du meuble
 function furnitureExtraMm(axis: ResizeAxis, frame: PlanFrame): number {
   const sides = 2 * PANEL_THICKNESS_MM;
   if (axis === 'width') return sides + frame.roundedWidthMm;
-  return sides + (frame.hasSocle ? PLINTH_HEIGHT_MM : 0);
+  return sides + (frame.hasSocle ? plinthMm(frame) : 0) + (frame.hasWorktop ? WORKTOP_THICKNESS_MM : 0);
 }
+
+const carcassHeightMm = (frame: PlanFrame) => getCarcassHeightMm(frame.heightMm, frame.hasSocle, frame.hasWorktop, plinthMm(frame));
+const interiorSize = (root: Zone, zoneId: string, frame: PlanFrame) =>
+  getZoneInteriorSizeMm(root, zoneId, frame.usableWidthMm, frame.heightMm, frame.hasSocle, frame.hasWorktop, plinthMm(frame));
 
 // Fixe la taille intérieure (mm) d'une zone dans un axe, comme si l'on glissait sa cloison ou son étagère.
 // La dernière zone d'un groupe pousse la limite qui la précède.
@@ -68,13 +79,12 @@ export function resizeFromPlan(
   const { target, parent } = holder;
   const children = parent.children ?? [];
   const index = children.findIndex((child) => child.id === target.id);
-  const sideHeightMm = frame.hasSocle ? frame.heightMm - PLINTH_HEIGHT_MM : frame.heightMm;
-  const interior = getZoneInteriorSizeMm(root, parent.id, frame.usableWidthMm, frame.heightMm, frame.hasSocle);
-  const nominal = getZoneSize(root, parent.id, frame.usableWidthMm, sideHeightMm);
+  const interior = interiorSize(root, parent.id, frame);
+  const nominal = getZoneSize(root, parent.id, frame.usableWidthMm, carcassHeightMm(frame));
   if (!interior || !nominal || index < 0) return null;
 
   // Longueur que se partagent les enfants, séparations déduites (même calcul que la scène 3D)
-  const gap = axis === 'height' ? totalHorizontalGap(parent, PANEL_THICKNESS_MM) : (children.length - 1) * verticalSeparatorMm(parent);
+  const gap = axis === 'height' ? totalHorizontalGap(parent, PANEL_THICKNESS_MM) : (children.length - 1) * verticalGapAt(parent, PANEL_THICKNESS_MM);
   const available = interior[axis] - gap;
   if (!(available > 0)) return null;
 
@@ -130,11 +140,11 @@ export interface ChainSegment {
   // Zone à redimensionner quand on saisit la valeur (taille intérieure)
   zoneId?: string;
   // Partie qui ne se règle pas dans le plan
-  locked?: 'rounded' | 'socle';
+  locked?: 'rounded' | 'socle' | 'worktop';
 }
 
 // Chaîne de cotes d'un axe : les colonnes (largeur) ou les niveaux (hauteur) du premier découpage, en taille
-// intérieure comme dans les cases, puis les bords arrondis ou le socle
+// intérieure comme dans les cases, entre les bords arrondis ou entre le plateau (en haut) et le socle (en bas)
 export function planChain(
   root: Zone,
   axis: ResizeAxis,
@@ -142,14 +152,17 @@ export function planChain(
   rounded: { leftMm: number; rightMm: number } = { leftMm: 0, rightMm: 0 }
 ): ChainSegment[] {
   const isWidth = axis === 'width';
-  const carcassStart = isWidth ? rounded.leftMm : 0;
-  const carcassLength = isWidth ? frame.usableWidthMm : frame.hasSocle ? frame.heightMm - PLINTH_HEIGHT_MM : frame.heightMm;
-  const interior = (zoneId: string) =>
-    getZoneInteriorSizeMm(root, zoneId, frame.usableWidthMm, frame.heightMm, frame.hasSocle)?.[axis] ?? 0;
+  const worktopMm = !isWidth && frame.hasWorktop ? WORKTOP_THICKNESS_MM : 0;
+  const carcassStart = isWidth ? rounded.leftMm : worktopMm;
+  const carcassLength = isWidth ? frame.usableWidthMm : carcassHeightMm(frame);
+  const interior = (zoneId: string) => interiorSize(root, zoneId, frame)?.[axis] ?? 0;
 
   const segments: ChainSegment[] = [];
   if (isWidth && rounded.leftMm > 0) {
     segments.push({ key: 'rounded-left', startMm: 0, endMm: rounded.leftMm, valueMm: Math.round(rounded.leftMm), name: "Largeur de l'arrondi gauche", locked: 'rounded' });
+  }
+  if (worktopMm > 0) {
+    segments.push({ key: 'worktop', startMm: 0, endMm: worktopMm, valueMm: Math.round(worktopMm), name: 'Épaisseur du plateau', locked: 'worktop' });
   }
 
   const children = root.children ?? [];
@@ -184,7 +197,7 @@ export function planChain(
     segments.push({ key: 'rounded-right', startMm: end, endMm: end + rounded.rightMm, valueMm: Math.round(rounded.rightMm), name: "Largeur de l'arrondi droit", locked: 'rounded' });
   }
   if (!isWidth && frame.hasSocle) {
-    segments.push({ key: 'socle', startMm: end, endMm: frame.heightMm, valueMm: PLINTH_HEIGHT_MM, name: 'Hauteur du socle', locked: 'socle' });
+    segments.push({ key: 'socle', startMm: end, endMm: frame.heightMm, valueMm: plinthMm(frame), name: 'Hauteur du socle', locked: 'socle' });
   }
   return segments;
 }

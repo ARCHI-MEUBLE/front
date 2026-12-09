@@ -14,9 +14,9 @@ import {
 afterEach(() => setActiveDimension(null));
 
 describe('splitDimsText', () => {
-  it('splits the height × width text of a 2D plan cell, in its full and short forms', () => {
-    expect(splitDimsText('313 × 513 mm')).toEqual({ height: '313', separator: ' × ', width: '513', suffix: ' mm' });
-    expect(splitDimsText('313×513')).toEqual({ height: '313', separator: '×', width: '513', suffix: '' });
+  it('splits the width × height text of a 2D plan cell, in its full and short forms', () => {
+    expect(splitDimsText('313 × 513 mm')).toEqual({ width: '313', separator: ' × ', height: '513', suffix: ' mm' });
+    expect(splitDimsText('313×513')).toEqual({ width: '313', separator: '×', height: '513', suffix: '' });
   });
 
   it('leaves any other text whole', () => {

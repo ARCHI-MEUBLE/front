@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DIMENSION_LIMITS } from '@/lib/configurator/constraints';
+import { DIMENSION_LIMITS, PANEL_MAX_LENGTH_MM } from '@/lib/configurator/constraints';
 import { dimensionFieldHandlers, setActiveDimension, type DimensionAxis } from '@/lib/configurator/activeDimension';
 
 /* ****************************************
@@ -175,7 +175,7 @@ export default function DimensionsPanel({
         max={DIMENSION_LIMITS.width.max}
         step={10}
         unit="mm"
-        hint={`De ${DIMENSION_LIMITS.width.min} à ${DIMENSION_LIMITS.width.max} mm : le dessus et le dessous sont d'un seul tenant.`}
+        hint={`De ${DIMENSION_LIMITS.width.min} à ${DIMENSION_LIMITS.width.max} mm. Au-delà de ${PANEL_MAX_LENGTH_MM} mm, le dessus et le dessous sont en deux panneaux, joints au-dessus d'une séparation.`}
       />
 
       <DimensionInput

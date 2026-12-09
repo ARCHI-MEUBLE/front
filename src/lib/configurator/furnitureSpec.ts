@@ -1,9 +1,10 @@
 // Fiche texte d'un meuble commandé, à copier dans l'admin pour la donner à une IA (ou à un menuisier) : tout ce que
 // contient la configuration enregistrée (config_data), rédigé en clair, cotes en millimètres.
 
-import { PANEL_META, ZONE_CONTENT_META, stringToPanelId, type Zone, type ZoneContent } from '@/components/configurator/ZoneEditor/types';
+import { ZONE_CONTENT_META, type Zone, type ZoneContent } from '@/components/configurator/ZoneEditor/types';
 import { displayColorName, displayMaterialName } from '@/lib/displayNames';
 import { formatPrice } from '@/lib/format';
+import { resolveZoneDrawerModel, type DrawerModel } from './drawerModels';
 import {
   HANDLE_ORIENTATION_LABELS,
   HANDLE_SHAPE_LABELS,
@@ -20,8 +21,23 @@ import {
   type HandleModel,
   type ResolvedHandle,
 } from './handles';
-import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, getUsableWidthMm, getZoneInteriorSizeMm } from './zoneBounds';
-import { computeZoneStats, drawerPairs, getChildRatios, getZoneFacade, isDoorContent, isDrawerContent, isPushContent, listLeafZones } from './zoneStats';
+import { describeRemovedPanels } from './removedPanels';
+import { SLIDING_DOOR, slidingPanels } from './slidingDoor';
+import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, WORKTOP_THICKNESS_M, getUsableWidthMm, getZoneInteriorSizeMm, isCaissonSplit } from './zoneBounds';
+import { parseWorktopJoint } from './worktop';
+import { parsePlinthHeight, plinthHeightMm } from './plinth';
+import { LED_COLOR_LABELS, LED_SIZE_MM, parseLedColor } from './zoneLight';
+import {
+  computeZoneStats,
+  drawerPairs,
+  getChildRatios,
+  getZoneFacade,
+  isDoorContent,
+  isDrawerContent,
+  isPushContent,
+  isSlidingDoor,
+  listLeafZones,
+} from './zoneStats';
 
 export interface FurnitureSpecInput {
   // config_data de la ligne de commande : objet, ou texte JSON (parfois encodé deux fois)
@@ -46,12 +62,15 @@ type Json = Record<string, unknown>;
 
 const THICKNESS_MM = Math.round(PANEL_THICKNESS_M * 1000);
 const PLINTH_MM = Math.round(PLINTH_HEIGHT_M * 1000);
+const WORKTOP_MM = Math.round(WORKTOP_THICKNESS_M * 1000);
 
-const SOCLE_LABELS: Record<string, string> = {
-  none: 'aucun, le meuble est posé au sol',
-  wood: `caisson bois (plinthe) de ${PLINTH_MM} mm de haut`,
-  metal: `pieds métal de ${PLINTH_MM} mm de haut`,
-};
+// Le caisson bois a la hauteur choisie par le client (styling.socleHeight, 100 mm sans choix) ; les pieds métal, toujours 100 mm
+function socleLabel(socle: string, woodHeight: unknown): string {
+  if (socle === 'none') return 'aucun, le meuble est posé au sol';
+  if (socle === 'wood') return `caisson bois (plinthe) de ${parsePlinthHeight(woodHeight)} mm de haut`;
+  if (socle === 'metal') return `pieds métal de ${PLINTH_MM} mm de haut`;
+  return socle;
+}
 
 // Pièces qui peuvent avoir leur propre couleur (et donc leur matière). Les cloisons verticales suivent la structure,
 // les séparations horizontales les étagères : comme la scène 3D, le modèle généré et le prix.
@@ -62,6 +81,15 @@ const COMPONENT_LABELS: Array<[string, string, string]> = [
   ['shelves', 'Étagères (séparations horizontales)', 'étagères'],
   ['back', 'Fond', 'fond'],
   ['base', 'Socle', 'socle'],
+  ['worktop', 'Plateau', 'plateau'],
+];
+
+// Sens du bois, les mêmes règles que la vue 3D (scene/panelGeometry.tsx) et le générateur de plans (python/lib/geometry_model.py)
+const GRAIN_LINES = [
+  'SENS DU BOIS',
+  "- Structure (côtés, dessus, dessous, séparations, étagères, fond, socle, plateau) : fibres dans la plus grande dimension de chaque panneau ; un panneau carré a ses fibres à la verticale",
+  '- Portes (battantes et coulissantes) : fibres à la verticale, quelles que soient les proportions de la porte',
+  "- Façades de tiroir : fibres à l'horizontale, quelles que soient les proportions de la façade",
 ];
 
 function parseObject(value: unknown): Json | null {
@@ -96,6 +124,47 @@ function mm(value: number): string {
 
 function percent(value: number): string {
   return `${String(Math.round(value * 10) / 10).replace('.', ',')} %`;
+}
+
+// « 68,5 » : décimale à la française
+function decimal(value: number): string {
+  return String(value).replace('.', ',');
+}
+
+// Porte du meuble entier (features.doorType, anciens modèles) : seulement quand aucun compartiment n'a sa propre
+// porte, comme la scène 3D et le texte de génération (hasZoneSpecificDoors du configurateur)
+const ZONE_DOORS: ZoneContent[] = ['door', 'door_right', 'door_double', 'sliding_door'];
+
+function hasZoneSpecificDoors(zone: Zone | null): boolean {
+  if (!zone) return false;
+  if (zone.type === 'leaf' && zone.content && ZONE_DOORS.includes(zone.content)) return true;
+  return (zone.children ?? []).some(hasZoneSpecificDoors);
+}
+
+function globalDoorText(features: Json, root: Zone | null): string | null {
+  if (hasZoneSpecificDoors(root)) return null;
+  if (features.doorType === 'double') return 'double porte (deux vantaux) sur toute la façade du meuble';
+  if (features.doorType === 'single') {
+    return `porte simple sur toute la façade du meuble, ouverture à ${features.doorSide === 'right' ? 'droite' : 'gauche'}`;
+  }
+  return null;
+}
+
+// Porte coulissante : nombre et largeur des vantaux, d'après la largeur de l'ouverture (mêmes règles que la scène 3D)
+function slidingDoorText(openingWidthMm: number): string {
+  const panels = slidingPanels(openingWidthMm);
+  return (
+    `${panels.length} vantaux de ${mm(panels[0].widthMm)} (${SLIDING_DOOR.panelThicknessMm} mm d'épaisseur, ` +
+    `chevauchement ${SLIDING_DOOR.overlapMm} mm) sur rail noir à deux voies encastré dans le dessus et le dessous, ` +
+    `porte toujours posée à l'intérieur du meuble ; elle prend ${SLIDING_DOOR.depthMm} mm de profondeur à l'avant`
+  );
+}
+
+function drawerModelText(model: DrawerModel): string {
+  return (
+    `${model.name} (parois de ${decimal(model.sideHeightMm)} mm de haut, glissières de ` +
+    `${model.availableDepthsMm.join(', ')} mm)`
+  );
 }
 
 // Texte brut à coller ailleurs : espaces ordinaires plutôt que les espaces insécables d'Intl (« 1 060 € »)
@@ -154,14 +223,23 @@ function facadesWithoutOwnColor(root: Zone | null, globalDoor: boolean): { doors
   return counts;
 }
 
-// « Plaqué bois : structure et cloisons verticales, fond ; MDF : façades de tiroirs, compartiment 3 (porte gauche) ».
-// Seulement quand le meuble mélange plusieurs matières (et qu'on connaît la matière des teintes).
-function materialBreakdown(config: Json, root: Zone | null, colors: MaterialContext, socle: string): string[] {
+interface MaterialUse {
+  name: string;
+  // Faux pour les pièces dont la teinte n'a pas de matière connue (« matière non précisée »)
+  known: boolean;
+  // Pièces fabriquées dans cette matière : « structure et cloisons verticales », « compartiment 3 (porte gauche) »…
+  places: string[];
+}
+
+// Matières du meuble, la principale d'abord, avec les pièces faites dans chacune (« Plaqué bois : structure et cloisons
+// verticales, fond ; MDF : façades de tiroirs, compartiment 3 (porte gauche) »). Vide quand on ne connaît pas la
+// matière des teintes : seule la matière principale est alors connue.
+function materialBreakdown(config: Json, root: Zone | null, colors: MaterialContext, socle: string): MaterialUse[] {
   if (!colors.colorMaterials) return [];
-  const byMaterial = new Map<string, { name: string; places: string[] }>();
+  const byMaterial = new Map<string, MaterialUse>();
   const add = (material: string | null | undefined, place: string) => {
     const key = material ? materialKey(material) : '';
-    const entry = byMaterial.get(key) ?? { name: material ? displayMaterialName(material) : 'matière non précisée', places: [] };
+    const entry = byMaterial.get(key) ?? { name: material ? displayMaterialName(material) : 'matière non précisée', known: !!material, places: [] };
     entry.places.push(place);
     byMaterial.set(key, entry);
   };
@@ -175,8 +253,10 @@ function materialBreakdown(config: Json, root: Zone | null, colors: MaterialCont
   const components = obj(config.componentColors);
   for (const [key, , place] of COMPONENT_LABELS) {
     if ((key === 'doors' && plain.doors === 0) || (key === 'drawers' && plain.drawers === 0) || (key === 'base' && socle !== 'wood')) continue;
+    if (key === 'worktop' && obj(config.features).worktop !== true) continue;
     const part = obj(components[key]);
-    const own = config.useMultiColor === true && (text(part.hex) || num(part.colorId) !== null);
+    // Le plateau garde sa propre couleur même quand le reste du meuble est d'une seule couleur
+    const own = (config.useMultiColor === true || key === 'worktop') && (text(part.hex) || num(part.colorId) !== null);
     add(own ? ownMaterial(part) : colors.mainMaterial, place);
   }
 
@@ -194,11 +274,29 @@ function materialBreakdown(config: Json, root: Zone | null, colors: MaterialCont
     visit(root);
   }
 
-  if (byMaterial.size < 2) return [];
-  return [
-    `- Répartition des matières (${byMaterial.size} matières dans ce meuble) :`,
-    ...Array.from(byMaterial.values(), ({ name, places }) => `  - ${name} : ${places.join(', ')}`),
-  ];
+  const mainKey = colors.mainMaterial ? materialKey(colors.mainMaterial) : null;
+  return Array.from(byMaterial.entries())
+    .sort(([a], [b]) => Number(b === mainKey) - Number(a === mainKey))
+    .map(([, use]) => use);
+}
+
+// « Matière » quand le meuble n'en a qu'une ; sinon la liste de toutes ses matières. Puis les pièces faites dans
+// chacune, dès qu'il y a plus d'une matière ou des pièces de matière inconnue.
+function materialLines(main: string | null, uses: MaterialUse[]): string[] {
+  const known = uses.filter((use) => use.known);
+  const lines: string[] = [];
+  if (known.length < 2) {
+    const only = known[0]?.name ?? (main ? displayMaterialName(main) : null);
+    lines.push(`- Matière : ${only ?? 'non précisée'}`);
+  } else {
+    const mainName = main ? displayMaterialName(main) : null;
+    const names = known.map(({ name }) => (name === mainName ? `${name} (matière principale)` : name));
+    lines.push(`- Matières (${known.length} dans ce meuble) : ${names.join(', ')}`);
+  }
+  if (uses.length > 1) {
+    lines.push('- Répartition des matières :', ...uses.map(({ name, places }) => `  - ${name} : ${places.join(', ')}`));
+  }
+  return lines;
 }
 
 function modelText(model: HandleModel): string {
@@ -234,6 +332,8 @@ interface TreeContext {
   usableWidth: number;
   height: number;
   hasSocle: boolean;
+  plinthMm: number;
+  hasWorktop: boolean;
   leafNumbers: Map<string, number>;
   models: HandleModel[];
   defaults: HandleDefaults;
@@ -260,7 +360,7 @@ function facadeNotes(zone: Zone, ctx: TreeContext): string[] {
 
 function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number, lines: string[]) {
   const indent = '  '.repeat(depth);
-  const size = getZoneInteriorSizeMm(ctx.root, zone.id, ctx.usableWidth, ctx.height, ctx.hasSocle);
+  const size = getZoneInteriorSizeMm(ctx.root, zone.id, ctx.usableWidth, ctx.height, ctx.hasSocle, ctx.hasWorktop, ctx.plinthMm);
   const sizeText = size ? `${mm(size.width)} de large × ${mm(size.height)} de haut (intérieur)` : null;
   const children = zone.children ?? [];
 
@@ -269,8 +369,10 @@ function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number
     const parts = [contentLabel(zone.content)];
     if (sizeText) parts.push(sizeText);
     if (zone.type === 'leaf' && zone.doorContent && zone.doorContent !== 'empty') parts.push(`porte posée devant : ${contentLabel(zone.doorContent)}`);
+    if (size && (isSlidingDoor(zone.content) || isSlidingDoor(zone.doorContent))) parts.push(slidingDoorText(size.width));
+    if (isDrawerContent(zone.content)) parts.push(`caisson de tiroir ${resolveZoneDrawerModel(zone).name}`);
     if (zone.hasDressing && zone.content !== 'dressing') parts.push('tringle de penderie');
-    if (zone.hasLight) parts.push('éclairage LED');
+    if (zone.hasLight) parts.push(`éclairage LED (spot plat ${LED_SIZE_MM.width} × ${LED_SIZE_MM.depth} mm, ${LED_SIZE_MM.height} mm d'épaisseur, boîtier ${LED_COLOR_LABELS[parseLedColor(zone.lightColor)].toLowerCase()})`);
     if (zone.hasCableHole) parts.push('passe-câble');
     if (zone.isOpenSpace) parts.push('espace ouvert : ni fond ni dessus, le mur reste visible');
     else if (zone.noBack) parts.push('sans fond');
@@ -299,6 +401,7 @@ function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number
     );
   }
   if (zone.doorContent && zone.doorContent !== 'empty') parts.push(`façade sur tout ce groupe : ${contentLabel(zone.doorContent)}`);
+  if (size && isSlidingDoor(zone.doorContent)) parts.push(slidingDoorText(size.width));
   parts.push(...facadeNotes(zone, ctx));
   lines.push(`${indent}- ${label} : ${parts.join(' ; ')}`);
 
@@ -311,18 +414,24 @@ function plural(count: number, singular: string, pluralForm = `${singular}s`): s
   return `${count} ${count > 1 ? pluralForm : singular}`;
 }
 
-// Panneaux extérieurs retirés (« panel-left-0 », « panel-back-c1- »…), regroupés par type
-function removedPanels(value: unknown): string | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  const counts = new Map<string, number>();
-  for (const id of value) {
-    if (typeof id !== 'string') continue;
-    const panel = stringToPanelId(id);
-    const label = panel ? PANEL_META[panel.type].label : id;
-    counts.set(label, (counts.get(label) ?? 0) + 1);
+// Caissons de tiroirs : chaque référence posée, ses compartiments
+function drawerModelLines(root: Zone, leafNumbers: ReadonlyMap<string, number>): string[] {
+  const byModel = new Map<string, { model: DrawerModel; numbers: number[] }>();
+  for (const leaf of listLeafZones(root)) {
+    if (!isDrawerContent(leaf.content)) continue;
+    const model = resolveZoneDrawerModel(leaf);
+    const entry = byModel.get(model.key) ?? { model, numbers: [] };
+    const number = leafNumbers.get(leaf.id);
+    if (number) entry.numbers.push(number);
+    byModel.set(model.key, entry);
   }
-  if (counts.size === 0) return null;
-  return Array.from(counts, ([label, count]) => (count > 1 ? `${label} (${count} morceaux)` : label)).join(', ');
+  if (byModel.size === 0) return [];
+  return [
+    '',
+    'CAISSONS DE TIROIRS',
+    ...Array.from(byModel.values(), ({ model, numbers }) => `- ${drawerModelText(model)} : ${numbers.length > 1 ? 'compartiments' : 'compartiment'} ${numbers.join(', ')}`),
+    "- Longueur de glissière : la plus grande longueur de la référence qui tient dans la profondeur intérieure du meuble, fond déduit",
+  ];
 }
 
 export function buildFurnitureSpec(input: FurnitureSpecInput): string {
@@ -357,28 +466,60 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
   const height = num(dimensions.height);
   const socle = text(styling.socle) ?? 'none';
   const hasSocle = socle !== 'none';
+  const hasWorktop = features.worktop === true;
+  const leftRounded = features.roundedLeft === true;
+  const rightRounded = features.roundedRight === true;
+  const included = [hasSocle && 'socle', hasWorktop && 'plateau'].filter(Boolean).join(' et ');
+  const root = isZone(config.advancedZones) ? config.advancedZones : null;
+  const leafNumbers = new Map(root ? listLeafZones(root).map((leaf, index) => [leaf.id, index + 1] as const) : []);
 
   // Dimensions et structure
   lines.push('', 'DIMENSIONS EXTÉRIEURES');
   lines.push(`- Largeur : ${width !== null ? mm(width) : 'non précisée'}`);
   lines.push(`- Profondeur : ${depth !== null ? mm(depth) : 'non précisée'}`);
-  lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${hasSocle ? ', socle compris' : ''}`);
-  lines.push(`- Socle : ${SOCLE_LABELS[socle] ?? socle}`);
+  lines.push(`- Hauteur totale : ${height !== null ? mm(height) : 'non précisée'}${included ? `, ${included} compris` : ''}`);
+  lines.push(`- Socle : ${socleLabel(socle, styling.socleHeight)}`);
+  if (hasWorktop) {
+    // Une seule pièce sur tout le dessus : avec des bords arrondis, ses angles avant sont découpés comme eux
+    lines.push(
+      leftRounded || rightRounded
+        ? `- Plateau : planche de ${WORKTOP_MM} mm d'une seule pièce, posée sur le caisson et les bords arrondis, sur toute la largeur et la profondeur du meuble ; ses angles avant arrondis suivent la courbe des bords arrondis`
+        : `- Plateau : planche de ${WORKTOP_MM} mm d'une seule pièce, posée sur le dessus du caisson, sur toute sa largeur et sa profondeur`
+    );
+    // La jonction avec les portes ne se choisit qu'en applique ; en encastré, le plateau est au nu du caisson
+    if (features.mountingStyle !== 'encastre') {
+      lines.push(
+        parseWorktopJoint(features.worktopJoint) === 'tall-doors'
+          ? "- Jonction du plateau : au nu du caisson, les portes et tiroirs du haut montent jusqu'au dessus du plateau pour en couvrir le côté"
+          : "- Jonction du plateau : il avance jusqu'à la face avant des portes et des tiroirs du haut, qu'il recouvre par le haut"
+      );
+    }
+  }
   lines.push(
     `- Montage des façades : ${features.mountingStyle === 'encastre' ? 'encastré (les façades affleurent dans le cadre)' : 'en applique (les façades recouvrent le cadre)'}`
   );
-  const leftRounded = features.roundedLeft === true;
-  const rightRounded = features.roundedRight === true;
   if (leftRounded || rightRounded) {
     const edge = (side: string, w: unknown, d: unknown) => `${side} ${num(w) ?? '?'} mm de large × ${num(d) ?? '?'} mm de profondeur`;
     const edges = [
       leftRounded ? edge('gauche', features.roundedLeftWidth, features.roundedLeftDepth) : null,
       rightRounded ? edge('droit', features.roundedRightWidth, features.roundedRightDepth) : null,
     ].filter(Boolean);
-    lines.push(`- Bords avant arrondis : ${edges.join(' ; ')} (compris dans la largeur)`);
+    lines.push(`- Bords avant arrondis : ${edges.join(' ; ')} (compris dans la largeur${hasWorktop ? ', sous le plateau' : ''})`);
   }
-  const removed = removedPanels(config.deletedPanelIds);
-  if (removed) lines.push(`- Panneaux extérieurs retirés : ${removed}`);
+  const globalDoor = globalDoorText(features, root);
+  if (globalDoor) lines.push(`- Porte du meuble entier : ${globalDoor}`);
+  if (root && isCaissonSplit(root) && (root.children?.length ?? 0) > 1) {
+    lines.push(
+      `- Construction : ${root.children!.length} caissons indépendants côte à côte (les colonnes du meuble entier), ` +
+        `deux planches accolées (${2 * THICKNESS_MM} mm) entre deux caissons`
+    );
+  } else if (root) {
+    lines.push('- Construction : un seul caisson');
+  }
+  const removed = describeRemovedPanels(config.deletedPanelIds, { root, leafNumbers });
+  if (removed.length > 0) {
+    lines.push('- Panneaux retirés par le client (à ne pas fabriquer) :', ...removed.map((panel) => `  - ${panel}`));
+  }
 
   // Matière et couleurs
   // Matière du meuble : celle de sa couleur principale (échantillons de l'admin), sinon celle enregistrée
@@ -389,19 +530,26 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     text(styling.materialKey) ??
     text(styling.finish);
   const colors: MaterialContext = { colorNames: input.colorNames, colorMaterials: input.colorMaterials, mainMaterial: material };
-  const root = isZone(config.advancedZones) ? config.advancedZones : null;
   lines.push('', 'MATIÈRE ET COULEURS');
-  lines.push(`- Matière : ${material ? displayMaterialName(material) : 'non précisée'}`);
+  const materialUses = materialBreakdown(config, root, colors, socle);
+  lines.push(...materialLines(material, materialUses));
   lines.push(`- Couleur principale : ${colorText(styling.colorId ?? styling.selectedColorId, styling.color, input.colorNames, text(styling.colorLabel))}`);
   if (config.useMultiColor === true) {
     const components = obj(config.componentColors);
     for (const [key, label] of COMPONENT_LABELS) {
+      if (key === 'worktop') continue;
       const part = obj(components[key]);
       const own = text(part.hex) || num(part.colorId) !== null;
       lines.push(`- ${label} : ${own ? partColorText(part.colorId, part.hex, colors) : 'couleur principale'}`);
     }
   }
-  lines.push(...materialBreakdown(config, root, colors, socle));
+  if (hasWorktop) {
+    const part = obj(obj(config.componentColors).worktop);
+    const own = text(part.hex) || num(part.colorId) !== null;
+    lines.push(`- Couleur du plateau : ${own ? partColorText(part.colorId, part.hex, colors) : 'celle de la structure'}`);
+  }
+
+  lines.push('', ...GRAIN_LINES);
 
   // Découpage intérieur
   const models = input.handleModels ?? [];
@@ -448,22 +596,29 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
       }
     }
 
+    lines.push(...drawerModelLines(root, leafNumbers));
+
     const usableWidth = getUsableWidthMm(
       width ?? 0,
       leftRounded ? num(features.roundedLeftWidth) ?? 0 : 0,
       rightRounded ? num(features.roundedRightWidth) ?? 0 : 0
     );
-    const leafNumbers = new Map(listLeafZones(root).map((leaf, index) => [leaf.id, index + 1]));
     lines.push('', 'DÉCOUPAGE INTÉRIEUR');
     lines.push(
       "Arbre des divisions : chaque groupe se partage en niveaux (de haut en bas) ou en colonnes (de gauche à droite) selon les " +
         `proportions indiquées, séparations de ${THICKNESS_MM} mm déduites (${2 * THICKNESS_MM} mm, deux planches, entre deux caissons ; aucune entre deux tiroirs voisins, sauf mention contraire). Les compartiments sont numérotés comme sur le plan.`
     );
-    describeZone(root, { root, usableWidth, height: height ?? 0, hasSocle, leafNumbers, models, defaults, colors }, 'Meuble entier', 0, lines);
+    describeZone(
+      root,
+      { root, usableWidth, height: height ?? 0, hasSocle, plinthMm: plinthHeightMm(socle, styling.socleHeight), hasWorktop, leafNumbers, models, defaults, colors },
+      'Meuble entier',
+      0,
+      lines
+    );
   }
 
   lines.push('', 'OPTIONS');
-  lines.push(`- Pose et montage chez le client : ${features.installation === true ? 'compris' : 'non compris (livraison seule)'}`);
+  lines.push(`- Pose et montage chez le client : ${features.installation === true ? 'compris (posé par un artisan)' : 'non compris (en kit, livraison seule)'}`);
 
   if (text(input.prompt)) {
     lines.push('', 'CODE DE FABRICATION (format interne ArchiMeuble, lu par le générateur de plans)', input.prompt!.trim());

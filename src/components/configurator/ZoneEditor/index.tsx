@@ -5,7 +5,9 @@ import ZoneControls, { SelectedZoneDimensions, type ZoneControlSection } from '.
 import { Zone, ZoneContent } from './types';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { selectionSizeMm } from '@/lib/configurator/zoneSelection';
-import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM } from '@/lib/configurator/constraints';
+import { MIN_COMPARTMENT_HEIGHT_MM, MIN_COMPARTMENT_WIDTH_MM, rootInteriorSize } from '@/lib/configurator/constraints';
+import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
+import type { LedColor } from '@/lib/configurator/zoneLight';
 import { setDivisionCount, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
@@ -28,6 +30,10 @@ interface ZoneEditorProps {
   // Le meuble a des pieds/un socle : réduit la hauteur intérieure utile affichée dans chaque compartiment du plan,
   // et y ajoute une bande représentant le socle
   hasSocle?: boolean;
+  // Hauteur (mm) du socle quand il y en a un : la bande du plan et la hauteur intérieure suivent (100 mm sans valeur)
+  plinthHeightMm?: number;
+  // Plateau de meuble posé sur le caisson : même principe que le socle, une bande au-dessus du plan
+  hasWorktop?: boolean;
   // Bords avant arrondis actifs : affiche un repère schématique sur le bord gauche/droit du plan
   roundedLeft?: boolean;
   roundedLeftWidthMm?: number;
@@ -84,6 +90,8 @@ export default function ZoneEditor({
   height,
   depth,
   hasSocle,
+  plinthHeightMm,
+  hasWorktop,
   roundedLeft,
   roundedLeftWidthMm,
   roundedRight,
@@ -256,12 +264,20 @@ export default function ZoneEditor({
     [calculateZoneWidth, selectedZone.id]
   );
 
+  // Taille intérieure utile (planches déduites) de la zone sélectionnée : c'est elle, et non la taille nominale,
+  // qui sert à juger des limites physiques (façade, penderie, divisions possibles)
+  const selectedInteriorMm = useMemo(
+    () => getZoneInteriorSizeMm(rootZone, selectedZone.id, width, height, !!hasSocle, !!hasWorktop, plinthHeightMm),
+    [rootZone, selectedZone.id, width, height, hasSocle, hasWorktop, plinthHeightMm]
+  );
+
   // Largeur couverte par plusieurs compartiments voisins (porte commune)
   const multiSelectionWidthMm = useMemo(() => {
     if (selectedZoneIds.length < 2) return undefined;
-    const size = selectionSizeMm(rootZone, selectedZoneIds, width, height);
+    const interior = rootInteriorSize(width, height, !!hasSocle, !!hasWorktop, plinthHeightMm);
+    const size = selectionSizeMm(rootZone, selectedZoneIds, interior.width, interior.height);
     return size ? Math.round(size.width) : undefined;
-  }, [selectedZoneIds, rootZone, width, height]);
+  }, [selectedZoneIds, rootZone, width, height, hasSocle, hasWorktop, plinthHeightMm]);
 
   // Diviser une zone
   const splitZone = useCallback(
@@ -446,6 +462,23 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange]
   );
 
+  // Couleur du boîtier du spot LED de ce compartiment (voir lib/configurator/zoneLight.ts)
+  const setLightColor = useCallback(
+    (zoneId: string, color: LedColor) => {
+      const updateZone = (z: Zone): Zone => {
+        if (z.id === zoneId && z.type === 'leaf') {
+          return { ...z, lightColor: color };
+        }
+        if (z.children) {
+          return { ...z, children: z.children.map(updateZone) };
+        }
+        return z;
+      };
+      onRootZoneChange(updateZone(rootZone));
+    },
+    [rootZone, onRootZoneChange]
+  );
+
   // Poser la référence de tiroir choisie sur ce seul compartiment (voir lib/configurator/drawerModels.ts)
   const setDrawerModel = useCallback(
     (zoneId: string, modelKey: string) => {
@@ -477,6 +510,7 @@ export default function ZoneEditor({
             splitRatio: undefined,
             splitRatios: undefined,
             hasLight: false,
+            lightColor: undefined,
             hasCableHole: false,
           };
         }
@@ -557,7 +591,7 @@ export default function ZoneEditor({
   const planEditing = useMemo<PlanDimensionEditing | undefined>(() => {
     if (!onFurnitureDimensionChange) return undefined;
     const roundedWidthMm = (roundedLeft ? roundedLeftWidthMm ?? 0 : 0) + (roundedRight ? roundedRightWidthMm ?? 0 : 0);
-    const frame = { usableWidthMm: width, heightMm: height, hasSocle: !!hasSocle, roundedWidthMm };
+    const frame = { usableWidthMm: width, heightMm: height, hasSocle: !!hasSocle, plinthHeightMm, hasWorktop: !!hasWorktop, roundedWidthMm };
     const notify = (notice: string | null) => {
       if (notice) toast(notice, { id: 'plan-dimension', duration: 5000 });
     };
@@ -578,7 +612,7 @@ export default function ZoneEditor({
         notify(notice);
       },
     };
-  }, [onFurnitureDimensionChange, roundedLeft, roundedLeftWidthMm, roundedRight, roundedRightWidthMm, width, height, hasSocle, rootZone, onRootZoneChange]);
+  }, [onFurnitureDimensionChange, roundedLeft, roundedLeftWidthMm, roundedRight, roundedRightWidthMm, width, height, hasSocle, plinthHeightMm, hasWorktop, rootZone, onRootZoneChange]);
 
   // Compteurs Colonnes / Étagères : la zone reste sélectionnée pour continuer à l'ajuster
   const setZoneDivisionCount = useCallback(
@@ -632,6 +666,8 @@ export default function ZoneEditor({
           maxCanvasHeight={canvasMaxHeight}
           deletedPanelIds={deletedPanelIds}
           hasSocle={hasSocle}
+          plinthHeightMm={plinthHeightMm}
+          hasWorktop={hasWorktop}
           roundedLeft={roundedLeft}
           roundedLeftWidthMm={roundedLeftWidthMm}
           roundedRight={roundedRight}
@@ -807,9 +843,10 @@ export default function ZoneEditor({
             onApplyNoBack={onApplyNoBack || applyNoBack}
             onGroupZones={groupZones}
             onSetNicheOffset={setNicheOffset}
+            onSetLightColor={setLightColor}
             onSetDrawerModel={setDrawerModel}
-            zoneHeightMm={selectedZoneHeightMm}
-            zoneWidthMm={selectedZoneWidthMm}
+            zoneHeightMm={selectedInteriorMm ? Math.round(selectedInteriorMm.height) : selectedZoneHeightMm}
+            zoneWidthMm={selectedInteriorMm ? Math.round(selectedInteriorMm.width) : selectedZoneWidthMm}
             depthMm={depth}
             selectionWidthMm={multiSelectionWidthMm}
             onSelectParent={parentZone ? () => onSelectedZoneIdsChange([parentZone.id]) : undefined}

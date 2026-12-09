@@ -17,11 +17,12 @@ function leaf(id: string, extra: Partial<Zone> = {}): Zone {
 }
 
 describe('dimensions', () => {
-  it('caps the height at 2.2 m and the width at one panel length', () => {
+  it('caps the height at 2.2 m and the width at 5 m', () => {
     expect(DIMENSION_LIMITS.height.max).toBe(2200);
     expect(clampDimension('height', 2200)).toBe(2200);
     expect(clampDimension('height', 2400)).toBe(2200);
-    expect(clampDimension('width', 6000)).toBe(2800);
+    expect(clampDimension('width', 6000)).toBe(5000);
+    expect(clampDimension('width', 3200)).toBe(3200);
     expect(clampDimension('depth', 50)).toBe(200);
   });
 });
@@ -122,6 +123,33 @@ describe('findConstraintIssues', () => {
       children: [leaf('a', { content: 'drawer' }), leaf('b', { content: 'drawer' })],
     };
     expect(findConstraintIssues(root, { width: 1100, height: 600, depth: 500 })).toEqual([]);
+  });
+
+  describe('height of the plinth', () => {
+    // Deux casiers superposés : ils tiennent (plus de 10 cm chacun) ou non selon ce que le socle prend de la hauteur
+    const shelves: Zone = { id: 'root', type: 'horizontal', children: [leaf('top'), leaf('bottom')] };
+    const dims = { width: 1000, height: 350, depth: 400, hasSocle: true };
+    const tooSmall = (plinthMm?: number) =>
+      findConstraintIssues(shelves, { ...dims, plinthMm }).filter((issue) => /Compartiment de/.test(issue.message));
+
+    it('uses the height chosen for the wooden box', () => {
+      // 350 - socle - 2 × 19 - 19 de séparation, partagés en deux : 106,5 mm à 80, 96,5 à 100, 71,5 à 150
+      expect(tooSmall(80)).toEqual([]);
+      expect(tooSmall(100)).toHaveLength(2);
+      expect(tooSmall(150)).toHaveLength(2);
+    });
+
+    it('keeps 100 mm without a value, and nothing without a plinth', () => {
+      expect(tooSmall(undefined)).toHaveLength(2);
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false, plinthMm: 150 })).toEqual([]);
+    });
+
+    it('deducts the worktop as well', () => {
+      // Plateau seul : (350 - 19 - 2 × 19 - 19) / 2 = 137 mm par casier. Avec un socle de 80 mm en plus : 97 mm, trop peu
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false })).toEqual([]);
+      expect(findConstraintIssues(shelves, { ...dims, hasSocle: false, hasWorktop: true })).toEqual([]);
+      expect(findConstraintIssues(shelves, { ...dims, plinthMm: 80, hasWorktop: true })).toHaveLength(2);
+    });
   });
 
   it('reports a hanging rail in a compartment that is too shallow', () => {

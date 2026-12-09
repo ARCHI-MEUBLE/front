@@ -24,7 +24,8 @@ const BUSINESS_ADDRESS = {
 export function businessJsonLd() {
   return {
     "@context": "https://schema.org",
-    "@type": "FurnitureStore",
+    // Menuisier qui fabrique et pose : entreprise d'aménagement d'abord, magasin de meubles ensuite (vente en ligne)
+    "@type": ["HomeAndConstructionBusiness", "FurnitureStore"],
     "@id": `${SITE_URL}/#entreprise`,
     name: SITE_NAME,
     description:
@@ -36,6 +37,7 @@ export function businessJsonLd() {
     email: "pro.archimeuble@gmail.com",
     address: BUSINESS_ADDRESS,
     areaServed: CITIES.map((name) => ({ "@type": "City", name })),
+    knowsAbout: ["Meuble sur mesure", "Menuiserie", "Dressing sur mesure", "Bibliothèque sur mesure", "Meuble TV sur mesure", "Aménagement de placard"],
     sameAs: ["https://www.instagram.com/archimeuble"],
   };
 }

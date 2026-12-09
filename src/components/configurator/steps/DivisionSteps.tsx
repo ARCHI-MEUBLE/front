@@ -1,9 +1,11 @@
+import type { ComponentType } from 'react';
 import { ChevronDown, Columns3, Rows3 } from 'lucide-react';
+import { CaissonsIcon, CompartmentsIcon, ShelvesIcon } from './DivisionIcons';
 import type { Zone } from '../ZoneEditor/types';
 import { DivisionStepper } from '../ZoneEditor/ZoneControls';
-import { partSize, splitAvailability } from '@/lib/configurator/constraints';
+import { PANEL_THICKNESS_MM, partSize, rootInteriorSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, setDivisionCount, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
-import { getZoneSize } from '@/lib/configurator/zoneStats';
+import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 import { useEffect } from 'react';
 
@@ -17,6 +19,10 @@ interface DivisionStepsProps {
   selectedZoneIds: string[];
   width: number;
   height: number;
+  // Le socle (de hauteur `plinthHeightMm`, 100 mm sans valeur) et le plateau réduisent la hauteur du caisson
+  hasSocle?: boolean;
+  plinthHeightMm?: number;
+  hasWorktop?: boolean;
   onRootZoneChange: (zone: Zone) => void;
   onSelectedZoneIdsChange: (ids: string[]) => void;
   // Volet ouvert (1 à 4) : il détermine le type d'élément sélectionnable sur le meuble
@@ -62,15 +68,16 @@ export function zoneAtLevel(root: Zone, clickedId: string, level: DivisionLevel)
   return compartment ?? shelf;
 }
 
+// Pictogramme du meuble montrant ce qu'ajoute le volet (DivisionIcons) : plus parlant qu'un numéro
 function Accordion({
-  index,
+  icon: Icon,
   title,
   summary,
   open,
   onToggle,
   children,
 }: {
-  index: number;
+  icon: ComponentType<{ className?: string }>;
   title: string;
   summary: string;
   open: boolean;
@@ -86,11 +93,12 @@ function Accordion({
         className="flex w-full items-center gap-3 px-4 py-3 text-left"
       >
         <span
-          className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-            open ? 'bg-[#1A1917] text-white' : 'border border-[#C9C6BF] text-[#706F6C]'
+          aria-hidden="true"
+          className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-md ${
+            open ? 'bg-[#1A1917] text-white' : 'border border-[#E8E6E3] bg-white text-[#1A1917]'
           }`}
         >
-          {index}
+          <Icon className="h-7 w-7" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium text-[#1A1917]">{title}</span>
@@ -108,6 +116,9 @@ export default function DivisionSteps({
   selectedZoneIds,
   width,
   height,
+  hasSocle = false,
+  plinthHeightMm,
+  hasWorktop = false,
   onRootZoneChange,
   onSelectedZoneIdsChange,
   openStep,
@@ -116,7 +127,11 @@ export default function DivisionSteps({
   const { caisson, shelf, compartment } = resolveLevels(rootZone, selectedZoneIds[0] ?? 'root');
   useEffect(() => () => setActiveDimension(null), []);
 
-  const sizeOf = (zone: Zone) => getZoneSize(rootZone, zone.id, width, height) ?? { width, height };
+  // Toutes les limites se jugent sur la taille intérieure (planches déduites)
+  const rootInterior = rootInteriorSize(width, height, hasSocle, hasWorktop, plinthHeightMm);
+  const sizeOf = (zone: Zone) => getZoneInteriorSizeMm(rootZone, zone.id, width, height, hasSocle, hasWorktop, plinthHeightMm) ?? rootInterior;
+  // Caissons : double planche entre chacun
+  const caissonGap = PANEL_THICKNESS_MM * 2;
   const caissonSize = sizeOf(caisson);
   const shelfSize = sizeOf(shelf);
 
@@ -128,7 +143,7 @@ export default function DivisionSteps({
 
   // Niveau 1 : caissons dans le meuble
   const caissonCount = getDivisionCount(rootZone, 'vertical');
-  const caissonsSplit = splitAvailability('vertical', width, height);
+  const caissonsSplit = splitAvailability('vertical', rootInterior.width, rootInterior.height, caissonGap);
 
   // Niveau 2 : étagères dans le caisson (chaque colonne imbriquée reçoit le même nombre)
   const shelvesGrid = isShelfGrid(caisson);
@@ -153,7 +168,7 @@ export default function DivisionSteps({
   return (
     <div className="space-y-2.5">
       <Accordion
-        index={1}
+        icon={CaissonsIcon}
         title="Diviser en caissons"
         summary={caissonCount ? `${caissonCount} caisson${caissonCount > 1 ? 's' : ''}` : 'Division personnalisée'}
         open={openStep === 1}
@@ -165,7 +180,7 @@ export default function DivisionSteps({
             label="Caissons"
             value={caissonCount}
             max={Math.max(caissonsSplit.maxParts, caissonCount ?? 1)}
-            sizeLabel={caissonCount ? `Caissons de ${cm(partSize(width, caissonCount))} de large` : undefined}
+            sizeLabel={caissonCount ? `Caissons de ${cm(partSize(rootInterior.width, caissonCount, caissonGap))} de large` : undefined}
             reason={caissonsSplit.reason}
             onChange={(count) => apply(rootZone, 'vertical', count)}
           />
@@ -173,7 +188,7 @@ export default function DivisionSteps({
       </Accordion>
 
       <Accordion
-        index={2}
+        icon={ShelvesIcon}
         title="Ajout d'étagères"
         summary={`${caissonLabel} · ${shelfCount ?? '–'} étagère${(shelfCount ?? 0) > 1 ? 's' : ''}`}
         open={openStep === 2}
@@ -195,7 +210,7 @@ export default function DivisionSteps({
       </Accordion>
 
       <Accordion
-        index={3}
+        icon={CompartmentsIcon}
         title="Ajout de compartiments"
         summary={`${shelfLabel} · ${dividerCount ?? '–'} compartiment${(dividerCount ?? 0) > 1 ? 's' : ''}`}
         open={openStep === 3}

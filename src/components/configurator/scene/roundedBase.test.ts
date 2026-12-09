@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ROUNDED_FOOT_INSET, ROUNDED_PLINTH_INSET, roundedFootPositions, roundedPlinthProfile, type RoundedSide } from './roundedBase';
+import {
+  ROUNDED_FOOT_INSET,
+  ROUNDED_PLINTH_INSET,
+  roundedFootPositions,
+  roundedPlinthProfile,
+  worktopOutline,
+  type RoundedSide,
+} from './roundedBase';
 
 // Meuble de 2,44 m × 0,55 m, joue gauche de 275 mm, arrondie sur 300 mm
 const LEFT: RoundedSide = { outerX: -1.22, innerX: -0.945, furnitureDepth: 0.55, roundDepth: 0.3 };
@@ -29,6 +36,42 @@ describe('roundedFootPositions', () => {
     expect(back[0]).toBeCloseTo(LEFT.outerX + ROUNDED_FOOT_INSET);
     expect(back[1]).toBeCloseTo(-LEFT.furnitureDepth / 2 + ROUNDED_FOOT_INSET);
     expect(roundedFootPositions(RIGHT)[0][0]).toBeCloseTo(RIGHT.outerX - ROUNDED_FOOT_INSET);
+  });
+});
+
+describe('worktopOutline', () => {
+  const ROUNDED = { width: 0.275, depth: 0.3 };
+
+  it('is a plain rectangle over the whole furniture without rounded sides', () => {
+    expect(worktopOutline({ declaredWidth: 2.44, furnitureDepth: 0.55, overhangM: 0.023, left: null, right: null })).toEqual([
+      [-1.22, -0.275],
+      [1.22, -0.275],
+      [1.22, 0.275 + 0.023],
+      [-1.22, 0.275 + 0.023],
+    ]);
+  });
+
+  it('covers the rounded sides, its front corners following their curve', () => {
+    const outline = worktopOutline({ declaredWidth: 2.44, furnitureDepth: 0.55, overhangM: 0, left: ROUNDED, right: { width: 0.55, depth: 0.3 } });
+    const xs = outline.map(([x]) => x);
+    expect(Math.min(...xs)).toBeCloseTo(-1.22);
+    expect(Math.max(...xs)).toBeCloseTo(1.22);
+    // Sans avancée, chaque point de l'angle est sur la courbe de la joue qu'il recouvre
+    const onCurve = outline.filter(([x, z]) => z > LEFT.furnitureDepth / 2 - LEFT.roundDepth + 1e-9);
+    expect(onCurve.length).toBeGreaterThan(10);
+    for (const [x, z] of onCurve) {
+      const side = x < 0 ? LEFT : RIGHT;
+      const width = Math.abs(side.innerX - side.outerX);
+      const fromInner = Math.abs(side.innerX - x);
+      expect((fromInner / width) ** 2 + ((z - (0.275 - side.roundDepth)) / side.roundDepth) ** 2).toBeCloseTo(1);
+    }
+  });
+
+  it('reaches the face of the facades when it overhangs, starting from the same point on the side', () => {
+    const outline = worktopOutline({ declaredWidth: 2.44, furnitureDepth: 0.55, overhangM: 0.023, left: ROUNDED, right: null });
+    expect(Math.max(...outline.map(([, z]) => z))).toBeCloseTo(0.298);
+    expect(outline).toContainEqual([-1.22, expect.closeTo(0.275 - 0.3)]);
+    expect(outline).toContainEqual([1.22, expect.closeTo(0.298)]);
   });
 });
 

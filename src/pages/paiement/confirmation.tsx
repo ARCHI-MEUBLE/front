@@ -19,6 +19,8 @@ export default function PaymentConfirmation() {
   const [quoteToken, setQuoteToken] = useState<string | null>(null);
   // Commande passée depuis le panier : sa page de confirmation sert de suivi
   const [orderPageId, setOrderPageId] = useState<number | null>(null);
+  // Adresses de la commande, à vérifier par le client (la facturation ne s'affiche que si elle diffère)
+  const [addresses, setAddresses] = useState<{ shipping: string; billing: string }>({ shipping: '', billing: '' });
 
   useEffect(() => {
     if (!router.isReady) return;
@@ -48,6 +50,10 @@ export default function PaymentConfirmation() {
         setOrderNumber(data.order?.order_number || null);
         setQuoteToken(typeof data.order?.quote_token === 'string' ? data.order.quote_token : null);
         setOrderPageId(data.order?.source === 'checkout' && Number.isInteger(data.order?.id) ? data.order.id : null);
+        setAddresses({
+          shipping: typeof data.order?.shipping_address === 'string' ? data.order.shipping_address.trim() : '',
+          billing: typeof data.order?.billing_address === 'string' ? data.order.billing_address.trim() : '',
+        });
 
         if (!data.already_processed) {
           toast.success('Paiement confirmé avec succès !');
@@ -215,6 +221,25 @@ export default function PaymentConfirmation() {
                 </CardContent>
               </Card>
             </div>
+
+            {addresses.shipping && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="border border-black/10 bg-white p-4" style={{ borderRadius: '2px' }}>
+                  <p className="mb-1 text-sm font-semibold">Adresse de livraison</p>
+                  <p className="whitespace-pre-line text-sm text-muted-foreground">{addresses.shipping}</p>
+                </div>
+                <div className="border border-black/10 bg-white p-4" style={{ borderRadius: '2px' }}>
+                  <p className="mb-1 text-sm font-semibold">Adresse de facturation</p>
+                  <p className="whitespace-pre-line text-sm text-muted-foreground">
+                    {addresses.billing && addresses.billing !== addresses.shipping ? addresses.billing : 'Identique à l’adresse de livraison'}
+                  </p>
+                </div>
+                <p className="text-xs text-muted-foreground md:col-span-2">
+                  Une erreur dans l&apos;adresse ? Écrivez-nous à{' '}
+                  <a href="mailto:pro.archimeuble@gmail.com" className="underline">pro.archimeuble@gmail.com</a> avant l&apos;expédition.
+                </p>
+              </div>
+            )}
 
             <Separator />
 

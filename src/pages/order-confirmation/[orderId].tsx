@@ -14,6 +14,8 @@ import { facadeColorLabel } from "@/components/facades/facadeColors";
 import { formatPrice } from "@/lib/format";
 import { handleModelsApi } from "@/lib/handleModelsApi";
 import { parseHandleDefaults, type HandleModel } from "@/lib/configurator/handles";
+import { parseWorktopJoint } from "@/lib/configurator/worktop";
+import { plinthHeightMm } from "@/lib/configurator/plinth";
 
 // Import dynamique du viewer 3D pour éviter les erreurs SSR
 const ThreeViewer = dynamic(() => import("@/components/configurator/ThreeViewer"), {
@@ -88,6 +90,7 @@ interface Order {
   total: number;
   status: string;
   shipping_address: string;
+  billing_address?: string;
   payment_method: string;
   payment_status: string;
   payment_strategy?: string;
@@ -429,6 +432,9 @@ export default function OrderConfirmationPage() {
                               imageUrl={styling.colorImage}
                               hasSocle={styling.socle && styling.socle !== 'none'}
                               socle={styling.socle || 'none'}
+                              socleHeightMm={plinthHeightMm(styling.socle, styling.socleHeight)}
+                              hasWorktop={configData?.features?.worktop === true}
+                              worktopJoint={parseWorktopJoint(configData?.features?.worktopJoint)}
                               rootZone={advancedZones}
                               selectedZoneIds={[]}
                               componentColors={configData?.componentColors}
@@ -588,6 +594,12 @@ export default function OrderConfirmationPage() {
                 <p className="eyebrow-lg text-black/60 mb-1">Adresse de livraison</p>
                 <p className="text-sm text-black whitespace-pre-line">{order.shipping_address}</p>
               </div>
+              {order.billing_address?.trim() && order.billing_address.trim() !== order.shipping_address?.trim() && (
+                <div>
+                  <p className="eyebrow-lg text-black/60 mb-1">Adresse de facturation</p>
+                  <p className="text-sm text-black whitespace-pre-line">{order.billing_address}</p>
+                </div>
+              )}
 
               {/* Total */}
               <div className="border-t-2 border-am-navy pt-3">

@@ -30,9 +30,10 @@ type PartColor = { colorId: number | null; hex?: string | null; imageUrl?: strin
 // est ainsi celui que le backend recalcule en enregistrant
 export interface PricedConfiguration {
   dimensions: { width: number; height: number; depth: number };
-  styling: { materialKey: string; finish: string; socle: string; colorId?: number | null };
-  // installation : pose et montage chez le client, ajoutés au prix du meuble
-  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean };
+  // socleHeight : hauteur (mm) du caisson bois, 80 à 150 ; le prix du socle bois suit sa hauteur
+  styling: { materialKey: string; finish: string; socle: string; socleHeight?: number; colorId?: number | null };
+  // installation : pose et montage chez le client, ajoutés au prix du meuble ; worktop : plateau posé sur le dessus
+  features: { doorType: 'none' | 'single' | 'double'; mountingStyle?: 'applique' | 'encastre'; installation?: boolean; worktop?: boolean };
   advancedZones: Zone;
   // Poignée du meuble : prix des façades qui n'ont pas leur propre modèle
   handles: HandleDefaults;
@@ -66,22 +67,61 @@ export function parsePriceEstimate(data: any): PriceEstimate {
 
 // Ligne « Pose et montage » des récapitulatifs
 export function installationLabel(chosen: boolean, amount: number | null): string {
-  if (!chosen) return 'Non comprise : livraison seule';
-  return amount !== null && amount > 0 ? `Comprise dans le prix (${formatPrice(amount)})` : 'Comprise dans le prix';
+  if (!chosen) return 'En kit, à monter vous-même';
+  return amount !== null && amount > 0
+    ? `Posé par un artisan, compris dans le prix (${formatPrice(amount)})`
+    : 'Posé par un artisan, compris dans le prix';
+}
+
+// Estimations déjà reçues, par configuration envoyée : annuler / rétablir ou revenir à un réglage déjà essayé
+// réaffiche le prix aussitôt, sans requête. Limité en nombre et en durée (2 min), pour suivre un prix modifié dans
+// l'admin ; l'admin de la grille le vide aussi à chaque modification (pricingAdminApi).
+const ESTIMATE_CACHE_SIZE = 50;
+const ESTIMATE_CACHE_TTL_MS = 2 * 60 * 1000;
+const estimateCache = new Map<string, { estimate: PriceEstimate; at: number }>();
+
+function estimateRequestBody(config: PricedConfiguration): string {
+  return JSON.stringify({ config_data: config });
+}
+
+// Estimation déjà reçue pour cette configuration, ou undefined
+export function cachedPriceEstimate(config: PricedConfiguration, now = Date.now()): PriceEstimate | undefined {
+  const key = estimateRequestBody(config);
+  const entry = estimateCache.get(key);
+  if (!entry) return undefined;
+  if (now - entry.at > ESTIMATE_CACHE_TTL_MS) {
+    estimateCache.delete(key);
+    return undefined;
+  }
+  // Remise en fin de file : les plus anciennes sont oubliées en premier
+  estimateCache.delete(key);
+  estimateCache.set(key, entry);
+  return entry.estimate;
+}
+
+export function clearPriceEstimateCache(): void {
+  estimateCache.clear();
 }
 
 export async function fetchPriceEstimate(config: PricedConfiguration, signal?: AbortSignal): Promise<PriceEstimate> {
+  const requestBody = estimateRequestBody(config);
   const response = await fetch('/backend/api/pricing/estimate.php', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ config_data: config }),
+    body: requestBody,
     signal,
   });
   const body = await response.json().catch(() => null);
   if (!response.ok || !body?.success) {
     throw new Error(body?.error || `Estimation du prix impossible (${response.status})`);
   }
-  return parsePriceEstimate(body.data);
+  const estimate = parsePriceEstimate(body.data);
+  estimateCache.delete(requestBody);
+  estimateCache.set(requestBody, { estimate, at: Date.now() });
+  while (estimateCache.size > ESTIMATE_CACHE_SIZE) {
+    estimateCache.delete(estimateCache.keys().next().value!);
+  }
+  return estimate;
 }
 
 // 1290, 1460 -> « 1 290 – 1 460 € »

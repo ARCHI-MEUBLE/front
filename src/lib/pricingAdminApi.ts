@@ -2,6 +2,8 @@
 // proxy du site (/backend/api/... → /api/proxy/...) comme handleModelsApi : même origine, cookies de session admin
 // transmis, statut et message d'erreur du backend conservés.
 
+import { clearPriceEstimateCache } from '@/lib/pricing';
+
 export interface PricingParam {
   id: number;
   category: string;
@@ -68,6 +70,8 @@ function fallbackMessage(status: number): string {
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Une modification de la grille change les prix : le configurateur ne doit plus réafficher d'anciennes estimations
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') clearPriceEstimateCache();
   let response: Response;
   try {
     response = await fetch(path, {

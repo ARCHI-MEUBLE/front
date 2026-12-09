@@ -5,17 +5,21 @@ import {
   DRAWER_LIMITS,
   HANGING_RAIL_LIMITS,
   MAX_SHELF_SPAN_MM,
+  MAX_UNJOINTED_SPAN_MM,
   MIN_COMPARTMENT_HEIGHT_MM,
   MIN_COMPARTMENT_WIDTH_MM,
+  PANEL_THICKNESS_MM,
   type ConstraintIssue,
   type DimensionKey,
+  childInteriorSizes,
   clampDimension,
   facadeAvailability,
   findConstraintIssues,
   hangingRailAvailability,
   maxPartsFor,
+  rootInteriorSize,
 } from './constraints';
-import { getChildRatios, isDoorContent, isDrawerContent } from './zoneStats';
+import { getChildRatios, isDoorContent, isDrawerContent, totalHorizontalGap, verticalGapAt } from './zoneStats';
 import { SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 
 /**
@@ -32,7 +36,17 @@ import { SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 // Mêmes dimensions que la vérification de la page : `usableWidth` est la largeur intérieure, bords arrondis déduits.
 // Sans elle, la correction travaillait sur la largeur totale et ne voyait pas les façades trop étroites.
 // `roundedWidth` : largeur des bords arrondis actifs (gauche + droite), qui ne change pas quand la largeur est corrigée.
-type Dims = { width: number; height: number; depth: number; usableWidth?: number; roundedWidth?: number };
+// `hasSocle`, `hasWorktop` et `plinthMm` (hauteur du socle, 100 mm sans valeur) donnent la hauteur réellement utile du caisson.
+type Dims = {
+  width: number;
+  height: number;
+  depth: number;
+  usableWidth?: number;
+  roundedWidth?: number;
+  hasSocle?: boolean;
+  hasWorktop?: boolean;
+  plinthMm?: number;
+};
 
 export interface ConstraintFix {
   root: Zone;
@@ -98,7 +112,8 @@ function facadeLimit(content?: ZoneContent): WidthLimit {
 // Limite de largeur d'une zone et de tout ce qui partage sa largeur : façades, étagères d'une pile, penderie.
 // Les colonnes d'un groupe vertical sont plus étroites que lui : elles sont vérifiées à leur tour.
 function widthLimit(zone: Zone): WidthLimit {
-  let limit = facadeLimit(zone.doorContent);
+  // Sans séparation verticale, le dessus et le dessous de la partie sont une seule plaque
+  let limit = narrowest(facadeLimit(zone.doorContent), { max: MAX_UNJOINTED_SPAN_MM, cause: `dessus en une plaque : ${length(MAX_UNJOINTED_SPAN_MM)} max sans séparation` });
   if (isLeaf(zone)) {
     limit = narrowest(limit, facadeLimit(zone.content));
     if (hasRail(zone)) limit = narrowest(limit, { max: HANGING_RAIL_LIMITS.maxWidth, cause: `penderie : ${length(HANGING_RAIL_LIMITS.maxWidth)} max` });
@@ -254,14 +269,17 @@ function fixZone(zone: Zone, w: number, h: number, depth: number, taken: Set<str
   const unit = vertical ? 'colonnes' : 'casiers';
   const [equalized, reduced, each] = vertical ? ['remises', 'ramenées', 'chacune'] : ['remis', 'ramenés', 'chacun'];
   const ratios = getChildRatios(next);
-  const tooSmall = next.children!.some((child, i) => !(isLeaf(child) && child.isOpenSpace) && (size * ratios[i]) / 100 < min - 0.5);
+  // Place partagée entre les parties : séparateurs déduits
+  const available =
+    size - (vertical ? (next.children!.length - 1) * verticalGapAt(next, PANEL_THICKNESS_MM) : totalHorizontalGap(next, PANEL_THICKNESS_MM));
+  const tooSmall = next.children!.some((child, i) => !(isLeaf(child) && child.isOpenSpace) && (available * ratios[i]) / 100 < min - 0.5);
   if (tooSmall) {
     const count = next.children!.length;
-    if (size / count >= min - 0.5) {
-      changes.push(`${count} ${unit} ${equalized} à la même taille (${cm(size / count)} ${each}).`);
+    if (available / count >= min - 0.5) {
+      changes.push(`${count} ${unit} ${equalized} à la même taille (${cm(available / count)} ${each}).`);
       next = { ...next, ...equalRatios(count) };
     } else {
-      const kept = maxPartsFor(size, min);
+      const kept = maxPartsFor(size, min, vertical ? verticalGapAt(next, PANEL_THICKNESS_MM) : PANEL_THICKNESS_MM);
       if (kept < 2) {
         changes.push(`Division retirée : trop petite pour plusieurs ${unit}.`);
         const { children: _children, splitRatio: _ratio, splitRatios: _ratios, doorContent, ...rest } = next;
@@ -272,11 +290,8 @@ function fixZone(zone: Zone, w: number, h: number, depth: number, taken: Set<str
     }
   }
 
-  const finalRatios = getChildRatios(next);
-  next.children = next.children!.map((child, i) => {
-    const share = finalRatios[i] / 100;
-    return fixZone(child, vertical ? w * share : w, vertical ? h : h * share, depth, taken, changes);
-  });
+  const sizes = childInteriorSizes(next, w, h);
+  next.children = next.children!.map((child, i) => fixZone(child, sizes[i].width, sizes[i].height, depth, taken, changes));
   return next;
 }
 
@@ -299,8 +314,9 @@ export function fixConstraintIssues(root: Zone, dims: Dims): ConstraintFix {
   if (dims.usableWidth !== undefined || dims.roundedWidth !== undefined) {
     const rounded = dims.roundedWidth ?? dims.width - (dims.usableWidth ?? dims.width);
     // Arrondis si larges qu'il ne reste pas la place d'un compartiment : le meuble s'élargit
-    if (fixedDims.width - rounded < MIN_COMPARTMENT_WIDTH_MM - 0.5) {
-      fixedDims.width = clampDimension('width', Math.ceil(rounded + MIN_COMPARTMENT_WIDTH_MM));
+    // (la case se mesure à l'intérieur : les deux planches latérales ne comptent pas)
+    if (fixedDims.width - rounded - 2 * PANEL_THICKNESS_MM < MIN_COMPARTMENT_WIDTH_MM - 0.5) {
+      fixedDims.width = clampDimension('width', Math.ceil(rounded + MIN_COMPARTMENT_WIDTH_MM + 2 * PANEL_THICKNESS_MM));
       changes.push(`Largeur portée à ${cm(fixedDims.width)} : les bords arrondis laissent la place d'un compartiment.`);
     }
     fixedDims.usableWidth = Math.max(MIN_USABLE_WIDTH_MM, fixedDims.width - rounded);
@@ -313,7 +329,8 @@ export function fixConstraintIssues(root: Zone, dims: Dims): ConstraintFix {
   let next = root;
   for (let pass = 0; pass < 8 && findConstraintIssues(next, fixedDims).length > 0; pass += 1) {
     const before = changes.length;
-    next = fixZone(next, innerWidth, fixedDims.height, fixedDims.depth, taken, changes);
+    const interior = rootInteriorSize(innerWidth, fixedDims.height, fixedDims.hasSocle, fixedDims.hasWorktop, fixedDims.plinthMm);
+    next = fixZone(next, interior.width, interior.height, fixedDims.depth, taken, changes);
     if (changes.length === before) break;
   }
 

@@ -74,13 +74,24 @@ const nextConfig = {
       {
         source: '/:path*',
         headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          // Pas en développement : Next 16 y sert _clientMiddlewareManifest.js avec un type JSON, que nosniff fait bloquer
+          // (erreur dans la console à chaque page). En production ce fichier a le bon type.
+          ...(isDev ? [] : [{ key: 'X-Content-Type-Options', value: 'nosniff' }]),
           // Empêche d'afficher le site (dont l'admin) dans une iframe d'un autre site
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" },
           { key: 'Content-Security-Policy-Report-Only', value: contentSecurityPolicy },
           { key: 'Permissions-Policy', value: permissionsPolicy },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }
+        ]
+      },
+      // Accueil : indique aux robots et aux agents IA où lire le plan du site et la fiche Markdown du site (llms.txt)
+      {
+        source: '/',
+        headers: [
+          { key: 'Link', value: '</sitemap.xml>; rel="sitemap"; type="application/xml", </llms.txt>; rel="describedby"; type="text/markdown"' },
+          // Même adresse, deux réponses selon l'en-tête Accept (HTML ou Markdown, voir proxy.ts) : les caches les distinguent
+          { key: 'Vary', value: 'Accept' }
         ]
       },
       // Fichiers envoyés par les visiteurs : servis sur notre domaine, ils ne doivent jamais pouvoir exécuter de script

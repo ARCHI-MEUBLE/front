@@ -12,13 +12,14 @@ const isOptimizable = (src: string) => src.startsWith("/images/");
 export const MODEL_TILE_ASPECT = "6 / 5";
 export const MODEL_TILE_RATIO = 6 / 5;
 
-// Bandeau des cartes (≈ 190 à 450 px de large selon l'écran) : il suit la largeur de la carte elle-même (container
+// Légende des cartes (≈ 190 à 450 px de large selon l'écran) : elle suit la largeur de la carte elle-même (container
 // queries, la carte porte `@container`), pour que le nom tienne à toutes les tailles
-const BAR = {
+const CAPTION = {
   radius: "rounded-[20px]",
-  bar: "h-[48px] pl-3.5 pr-1.5 @min-[300px]:h-[52px] @min-[300px]:pl-4 @min-[400px]:h-[56px] @min-[400px]:pl-5",
-  title: "text-[13px] @min-[300px]:text-[15px] @min-[400px]:text-[16px]",
-  button: "px-3 py-1.5 text-[12px] @min-[300px]:px-3.5 @min-[300px]:py-2 @min-[300px]:text-[13px] @min-[400px]:px-4",
+  caption: "gap-3 px-4 pb-3.5 @min-[300px]:px-5 @min-[300px]:pb-4 @min-[400px]:px-6 @min-[400px]:pb-5",
+  title: "text-[15px] @min-[300px]:text-[17px] @min-[400px]:text-[19px]",
+  action: "text-[11px] @min-[300px]:text-[12px]",
+  arrow: "h-8 w-8 @min-[300px]:h-9 @min-[300px]:w-9 @min-[400px]:h-10 @min-[400px]:w-10",
 };
 
 const IMAGE_CLASS =
@@ -36,8 +37,8 @@ function TileImage({ model, sizes }: { model: ModelCardData; sizes: string }) {
   );
 }
 
-// Vignette d'un modèle : photo plein cadre, et en bas un bandeau bleu nuit arrondi avec le nom et le bouton
-// « Configurer ». Rien d'autre, pour que la photo du meuble porte la vignette.
+// Vignette d'un modèle : photo plein cadre, assombrie en douceur vers le bas seulement, où s'écrivent le nom et
+// « Configurer », avec une flèche ronde qui s'éclaire au survol. Pas de bandeau : la photo du meuble porte la vignette.
 function ModelTile({
   model,
   showHoverImage = false,
@@ -48,7 +49,7 @@ function ModelTile({
   showHoverImage?: boolean;
   children: (content: ReactNode, className: string) => ReactNode;
 }) {
-  const s = BAR;
+  const s = CAPTION;
   const content = (
     <>
       <TileImage model={model} sizes={CARD_SIZES} />
@@ -63,17 +64,29 @@ function ModelTile({
           sizes={CARD_SIZES}
         />
       )}
-      <div className={`absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-am-navy ${s.radius} ${s.bar}`}>
-        {/* Nom trop long pour la carte : coupé par des points de suspension, complet au survol */}
-        <h3 title={model.name} className={`m-0 min-w-0 truncate font-medium tracking-[-0.02em] text-white ${s.title}`}>
-          {model.name}
-        </h3>
-        {/* S'éclaircit seulement quand la souris est sur le bouton lui-même, pas sur le reste de la carte */}
+      {/* Voile du bas : assez sombre pour lire le texte blanc, sans couvrir le meuble */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[42%] bg-gradient-to-t from-[#1f2238]/80 via-[#1f2238]/30 to-transparent transition-opacity duration-300 group-hover:opacity-90"
+      />
+      <div className={`absolute inset-x-0 bottom-0 flex items-end justify-between ${s.caption}`}>
+        <div className="min-w-0">
+          {/* Nom trop long pour la carte : coupé par des points de suspension, complet au survol */}
+          <h3
+            title={model.name}
+            className={`m-0 truncate font-medium leading-tight tracking-[-0.02em] text-white [text-shadow:0_1px_12px_rgba(0,0,0,0.25)] ${s.title}`}
+          >
+            {model.name}
+          </h3>
+          <span className={`mt-1 block font-medium uppercase tracking-[0.14em] text-white/75 ${s.action}`}>Configurer</span>
+        </div>
         <span
           aria-hidden="true"
-          className={`flex-none whitespace-nowrap rounded-full bg-am-mist text-am-navy transition-colors duration-200 hover:bg-white ${s.button}`}
+          className={`flex flex-none items-center justify-center rounded-full border border-white/50 bg-white/15 text-white backdrop-blur-sm transition-all duration-300 group-hover:border-white group-hover:bg-white group-hover:text-am-navy ${s.arrow}`}
         >
-          Configurer →
+          <svg viewBox="0 0 24 24" className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12h14M13 6l6 6-6 6" />
+          </svg>
         </span>
       </div>
     </>

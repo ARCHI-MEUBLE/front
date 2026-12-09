@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useRoomLights, WARM_LIGHT } from './roomLights';
+import { LED_HOUSING_HEX, LED_LIGHT_HEX, LED_LIT_SIZE_M, LED_SENSOR_SIZE_M, LED_SIZE_M, type LedColor } from '@/lib/configurator/zoneLight';
 
 export function Book({ position, color, rotation = [0, 0, 0], height = 0.22, thickness = 0.028, bookDepth = 0.14 }: any) {
     return (
@@ -33,8 +34,26 @@ export function Book({ position, color, rotation = [0, 0, 0], height = 0.22, thi
     );
 }
 
-export function Books({ position, count = 5, seed = "1" }: any) {
-    const colors = ['#5B7B7A', '#8B7355', '#6B5B4C', '#4A5568', '#7C6B5C', '#3C4A3E', '#6E5F50', '#4F5D65', '#8E7B6B', '#5C6B6A'];
+// Couvertures assorties au meuble : tons soutenus sur un meuble clair, tons clairs sur un meuble foncé
+const DEEP_COVERS = ['#3B3E58', '#5B7B7A', '#8E5A45', '#4A5568', '#3C4A3E', '#6B5B4C', '#7D8A6E', '#2F3A45'];
+const LIGHT_COVERS = ['#ECE7DD', '#B2B6CC', '#D8C3A5', '#C47A5A', '#A9B8A0', '#E2D5C0', '#9FB1BC', '#CBB89D'];
+
+export function coverPalette(furnitureHex?: string): string[] {
+    if (!furnitureHex) return DEEP_COVERS;
+    const furniture = new THREE.Color(furnitureHex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    furniture.getHSL(hsl);
+    const base = hsl.l > 0.45 ? DEEP_COVERS : LIGHT_COVERS;
+    // Écarte les teintes trop proches du meuble : un livre de la couleur du bois s'y fond
+    const distinct = base.filter((hex) => {
+        const c = new THREE.Color(hex);
+        return Math.hypot(c.r - furniture.r, c.g - furniture.g, c.b - furniture.b) > 0.18;
+    });
+    return distinct.length >= 4 ? distinct : base;
+}
+
+export function Books({ position, count = 5, seed = "1", palette = DEEP_COVERS }: any) {
+    const colors: string[] = palette;
     const books = useMemo(() => {
         let hash = 0;
         for (let i = 0; i < seed.length; i++) {
@@ -63,7 +82,7 @@ export function Books({ position, count = 5, seed = "1" }: any) {
                 depthOffset: ((h % 5) - 2) * 0.003
             };
         });
-    }, [count, seed]);
+    }, [count, seed, colors]);
 
     return (
         <group position={position}>
@@ -129,7 +148,26 @@ export function Plant({ position, scale = 1, seed = "1" }: any) {
     );
 }
 
-export function MagazineStack({ position, scale = 1, seed = "1" }: any) {
+// Livres couchés en pile. Chaque livre est UNE seule boîte à six matériaux (couverture sur les plats
+// et le dos, pages sur les trois autres tranches) : pas de boîtes imbriquées ni de feuilles de 1 mm,
+// dont les faces confondues zébraient la tranche (z-fighting) et scintillaient à l'ombre
+export const BOOK_STACK_MAX_HEIGHT = 0.11;
+const BOOK_STACK_MAX_WIDTH = 0.23;
+const BOOK_STACK_MAX_DEPTH = 0.16;
+
+// Échelle pour que la pile tienne dans la place donnée (largeur réservée à la pile, profondeur, hauteur)
+export function bookStackScale(availableWidth: number, depth: number, availableHeight: number, cap: number) {
+    return Math.min(
+        cap,
+        availableWidth / BOOK_STACK_MAX_WIDTH,
+        (depth * 0.9) / BOOK_STACK_MAX_DEPTH,
+        availableHeight / BOOK_STACK_MAX_HEIGHT,
+    );
+}
+
+const PAGES_COLOR = '#EDE6DA';
+
+export function BookStack({ position, scale = 1, seed = "1", palette = DEEP_COVERS }: any) {
     const hash = useMemo(() => {
         let h = 0;
         for (let i = 0; i < seed.length; i++) {
@@ -139,50 +177,50 @@ export function MagazineStack({ position, scale = 1, seed = "1" }: any) {
         return Math.abs(h);
     }, [seed]);
 
-    const colors = ['#8B7355', '#5B7B7A', '#A89080', '#6B5B4C', '#7C6B5C', '#4A5568', '#9C8B7A', '#6E5F50'];
-    const count = 3 + (hash % 3);
-
-    const magazines = useMemo(() => {
+    const books = useMemo(() => {
+        const count = 2 + (hash % 2);
+        let currentY = 0;
         return Array.from({ length: count }).map((_, i) => {
             const h = hash + i * 13;
-            const magWidth = 0.14 + (h % 3) * 0.01;
-            const magDepth = 0.10 + (h % 2) * 0.01;
-            const magThickness = 0.004 + (h % 3) * 0.001;
-            const offsetX = ((h % 7) - 3) * 0.003;
-            const offsetZ = ((h % 5) - 2) * 0.004;
-            const rotation = ((h % 9) - 4) * 0.04;
+            // Du plus grand en bas au plus petit en haut, comme une vraie pile
+            const width = 0.21 - i * 0.02 + (h % 3) * 0.005;
+            const depth = 0.15 - i * 0.012 + (h % 2) * 0.006;
+            const thickness = 0.024 + (h % 4) * 0.004;
+            const y = currentY + thickness / 2;
+            currentY += thickness;
             return {
-                color: colors[(hash + i) % colors.length],
-                width: magWidth,
-                depth: magDepth,
-                thickness: magThickness,
-                offsetX,
-                offsetZ,
-                rotation,
+                color: palette[(hash + i * 3) % palette.length],
+                width,
+                depth,
+                thickness,
+                y,
+                offsetX: ((h % 5) - 2) * 0.004,
+                offsetZ: ((h % 3) - 1) * 0.004,
+                rotation: ((h % 7) - 3) * 0.05,
             };
         });
-    }, [hash, count]);
-
-    let currentY = 0;
+    }, [hash, palette]);
 
     return (
         <group position={position} scale={scale}>
-            {magazines.map((m, i) => {
-                const y = currentY + m.thickness / 2;
-                currentY += m.thickness + 0.0005;
-                return (
-                    <group key={i} position={[m.offsetX, y, m.offsetZ]} rotation={[0, m.rotation, 0]}>
-                        <mesh castShadow receiveShadow>
-                            <boxGeometry args={[m.width, m.thickness, m.depth]} />
-                            <meshStandardMaterial color={m.color} roughness={0.6} />
-                        </mesh>
-                        <mesh position={[0.002, 0, 0]}>
-                            <boxGeometry args={[m.width - 0.004, m.thickness - 0.001, m.depth - 0.003]} />
-                            <meshStandardMaterial color="#F0EBE3" roughness={0.95} />
-                        </mesh>
-                    </group>
-                );
-            })}
+            {books.map((b, i) => (
+                <mesh
+                    key={i}
+                    position={[b.offsetX, b.y, b.offsetZ]}
+                    rotation={[0, b.rotation, 0]}
+                    castShadow
+                    receiveShadow
+                >
+                    <boxGeometry args={[b.width, b.thickness, b.depth]} />
+                    {/* Ordre des faces d'une boîte : +x, -x (dos), +y, -y, +z, -z */}
+                    <meshStandardMaterial attach="material-0" color={PAGES_COLOR} roughness={0.95} />
+                    <meshStandardMaterial attach="material-1" color={b.color} roughness={0.7} />
+                    <meshStandardMaterial attach="material-2" color={b.color} roughness={0.7} />
+                    <meshStandardMaterial attach="material-3" color={b.color} roughness={0.7} />
+                    <meshStandardMaterial attach="material-4" color={PAGES_COLOR} roughness={0.95} />
+                    <meshStandardMaterial attach="material-5" color={PAGES_COLOR} roughness={0.95} />
+                </mesh>
+            ))}
         </group>
     );
 }
@@ -332,13 +370,34 @@ export function Lamp({ position }: any) {
     );
 }
 
-export function CompartmentLight({ width, depth, position }: any) {
+// Spot LED d'un compartiment : un boîtier plat de 88 × 67 × 17 mm, blanc ou noir, collé sous le dessus du compartiment
+// (`position` : le milieu du dessus, voir lib/configurator/zoneLight.ts), avec son rectangle de lumière et son détecteur
+// sur la face du dessous. Des boîtes droites, sans bords arrondis.
+export function CompartmentLight({ depth, position, color = 'white' }: { depth: number; position: [number, number, number]; color?: LedColor }) {
+    const { width: w, depth: d, height: h } = LED_SIZE_M;
+    // Rectangle de lumière et détecteur : de fines boîtes posées sur la face du dessous du boîtier (l'une contre l'autre,
+    // sans faces confondues)
+    const lit = LED_LIT_SIZE_M;
+    const sensor = LED_SENSOR_SIZE_M;
+    const litThickness = 0.0004;
+    const sensorThickness = 0.002;
+
     return (
         <group position={position}>
-            <mesh position={[0, -0.005, depth / 4]}>
-                <boxGeometry args={[width * 0.9, 0.01, 0.01]} />
-                <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={2} />
-            </mesh>
+            <group position={[0, 0, depth / 4]}>
+                <mesh position={[0, -h / 2, 0]}>
+                    <boxGeometry args={[w, h, d]} />
+                    <meshStandardMaterial color={LED_HOUSING_HEX[color]} roughness={0.5} metalness={0} />
+                </mesh>
+                <mesh position={[lit.offsetX, -h - litThickness / 2, 0]}>
+                    <boxGeometry args={[lit.width, litThickness, lit.depth]} />
+                    <meshStandardMaterial color={LED_LIGHT_HEX} emissive={LED_LIGHT_HEX} emissiveIntensity={2} />
+                </mesh>
+                <mesh position={[sensor.offsetX, -h - sensorThickness / 2, 0]}>
+                    <boxGeometry args={[sensor.width, sensorThickness, sensor.depth]} />
+                    <meshStandardMaterial color="#1b1c1f" roughness={0.4} metalness={0} />
+                </mesh>
+            </group>
             <pointLight
                 position={[0, -0.1, depth / 4]}
                 intensity={0.4}
@@ -367,7 +426,8 @@ export function CableHole({ width, height, depth, position }: any) {
     );
 }
 
-export function ShelfDecoration({ width, height, depth, seed }: { width: number, height: number, depth: number, seed: string }) {
+export function ShelfDecoration({ width, height, depth, seed, furnitureColor }: { width: number, height: number, depth: number, seed: string, furnitureColor?: string }) {
+    const palette = useMemo(() => coverPalette(furnitureColor), [furnitureColor]);
     const decoType = useMemo(() => {
         let hash = 0;
         for (let i = 0; i < seed.length; i++) {
@@ -379,10 +439,10 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
         if (width < 0.15 || depth < 0.12 || height < 0.12) return null;
 
         const types = [];
-        if (width > 0.6) types.push('books_vase', 'plant_books', 'magazines_vase');
-        if (width > 0.45) types.push('books_vase', 'vase_plant', 'magazines_plant');
-        if (width > 0.35) types.push('books', 'plant', 'magazines');
-        if (width > 0.25) types.push('books', 'magazines');
+        if (width > 0.6) types.push('books_vase', 'plant_books', 'book_stack_vase');
+        if (width > 0.45) types.push('books_vase', 'vase_plant', 'book_stack_plant');
+        if (width > 0.35) types.push('books', 'plant', 'book_stack');
+        if (width > 0.25) types.push('books', 'book_stack');
         types.push('vase', 'plant');
 
         return types[s % types.length];
@@ -405,7 +465,7 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
         <group position={[0, 0, 0]}>
             {decoType === 'books' && (
                 <group scale={booksScale}>
-                    <Books position={[-width / 4, 0, -depth / 8]} count={Math.min(8, Math.max(2, Math.floor(width * 12)))} seed={seed} />
+                    <Books position={[-width / 4, 0, -depth / 8]} count={Math.min(8, Math.max(2, Math.floor(width * 12)))} seed={seed} palette={palette} />
                 </group>
             )}
             {decoType === 'vase' && (
@@ -417,7 +477,7 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
             {decoType === 'books_vase' && (
                 <>
                     <group scale={booksScale}>
-                        <Books position={[-width / 3, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 5))} seed={seed} />
+                        <Books position={[-width / 3, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 5))} seed={seed} palette={palette} />
                     </group>
                     <Vase position={[width / 4, 0, depth / 12]} color={vaseColors[hash % vaseColors.length]} seed={seed + "_v"} scale={Math.min(0.8, vaseScale)} fitHeight={availableHeight} />
                 </>
@@ -425,7 +485,7 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
             {decoType === 'books_plant' && (
                 <>
                     <group scale={booksScale}>
-                        <Books position={[-width / 4, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 6))} seed={seed} />
+                        <Books position={[-width / 4, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 6))} seed={seed} palette={palette} />
                     </group>
                     <Plant position={[width / 4, 0, 0]} seed={seed + "_p3"} scale={Math.min(0.65, plantScale)} />
                 </>
@@ -440,7 +500,7 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
                 <>
                     <Plant position={[-width / 4, 0, 0]} seed={seed + "_p"} scale={Math.min(0.75, plantScale)} />
                     <group scale={booksScale}>
-                        <Books position={[width / 6, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 4))} seed={seed + "_b"} />
+                        <Books position={[width / 6, 0, -depth / 8]} count={Math.max(2, Math.floor(width * 4))} seed={seed + "_b"} palette={palette} />
                     </group>
                 </>
             )}
@@ -450,18 +510,18 @@ export function ShelfDecoration({ width, height, depth, seed }: { width: number,
                     <Vase position={[width / 5, 0, 0]} color={vaseColors[(hash + 2) % vaseColors.length]} seed={seed + "_v2"} scale={Math.min(0.7, vaseScale)} fitHeight={availableHeight} />
                 </>
             )}
-            {decoType === 'magazines' && (
-                <MagazineStack position={[0, 0, 0]} seed={seed} scale={Math.min(1.0, availableHeight / 0.04)} />
+            {decoType === 'book_stack' && (
+                <BookStack position={[0, 0, 0]} seed={seed} scale={bookStackScale(width * 0.8, depth, availableHeight, 1.0)} palette={palette} />
             )}
-            {decoType === 'magazines_vase' && (
+            {decoType === 'book_stack_vase' && (
                 <>
-                    <MagazineStack position={[-width / 4, 0, 0]} seed={seed + "_m"} scale={Math.min(0.9, availableHeight / 0.04)} />
+                    <BookStack position={[-width / 4, 0, 0]} seed={seed + "_m"} scale={bookStackScale(width * 0.4, depth, availableHeight, 0.9)} palette={palette} />
                     <Vase position={[width / 4, 0, depth / 12]} color={vaseColors[(hash + 1) % vaseColors.length]} seed={seed + "_v"} scale={Math.min(0.75, vaseScale)} fitHeight={availableHeight} />
                 </>
             )}
-            {decoType === 'magazines_plant' && (
+            {decoType === 'book_stack_plant' && (
                 <>
-                    <MagazineStack position={[-width / 5, 0, 0]} seed={seed + "_m"} scale={Math.min(0.9, availableHeight / 0.04)} />
+                    <BookStack position={[-width / 5, 0, 0]} seed={seed + "_m"} scale={bookStackScale(width * 0.4, depth, availableHeight, 0.9)} palette={palette} />
                     <Plant position={[width / 4, 0, 0]} seed={seed + "_p"} scale={Math.min(0.65, plantScale)} />
                 </>
             )}

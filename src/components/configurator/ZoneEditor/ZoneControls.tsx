@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, BoxSelect, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
 import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
-import { facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
+import { PANEL_THICKNESS_MM, facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
+import { LED_COLORS, LED_COLOR_LABELS, LED_HOUSING_HEX, LED_SIZE_MM, parseLedColor, type LedColor } from '@/lib/configurator/zoneLight';
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
+import { DoubleDoorIcon } from './DoubleDoorIcon';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
@@ -39,6 +41,8 @@ interface ZoneControlsProps {
   onApplyNoBack?: (zoneId: string) => void;
   onGroupZones?: (zoneIds: string[], forceContent?: ZoneContent) => void;
   onSetNicheOffset?: (zoneId: string, offsetMm: number | undefined) => void;
+  // Couleur du boîtier du spot LED (compartiment avec éclairage)
+  onSetLightColor?: (zoneId: string, color: LedColor) => void;
   onSetDrawerModel?: (zoneId: string, modelKey: string) => void;
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
@@ -343,6 +347,36 @@ function DrawerModelTile({
   );
 }
 
+// Couleur du boîtier du spot LED : blanc ou noir
+function LedColorChoice({ value, onChange }: { value: LedColor; onChange: (color: LedColor) => void }) {
+  return (
+    <div className="border-2 border-black/10 bg-white p-3" style={{ borderRadius: '4px' }}>
+      <span id="led-color-label" className="block text-sm font-semibold">Couleur du boîtier</span>
+      <div role="radiogroup" aria-labelledby="led-color-label" className="mt-2 grid grid-cols-2 gap-2">
+        {LED_COLORS.map((color) => {
+          const selected = color === value;
+          return (
+            <button
+              key={color}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(color)}
+              className={`flex items-center gap-2 border-2 px-3 py-2 text-sm transition-all ${
+                selected ? 'border-am-navy bg-am-navy/5 font-semibold text-black' : 'border-black/10 bg-white text-black hover:border-am-navy'
+              }`}
+              style={{ borderRadius: '4px' }}
+            >
+              <span aria-hidden="true" className="h-4 w-4 flex-shrink-0 border border-black/30" style={{ backgroundColor: LED_HOUSING_HEX[color], borderRadius: '2px' }} />
+              {LED_COLOR_LABELS[color]}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ToggleRow({
   icon: Icon,
   iconActiveClass,
@@ -483,13 +517,15 @@ const STORAGE_OPTIONS = [
 // Les trois sens de porte : regroupés derrière une seule tuile « Porte » sur le menu d'un compartiment,
 // voir doorTypeOptionTiles. Utilisés directement (en tuiles individuelles) pour plusieurs compartiments à la fois.
 const DOOR_FAMILY_IDS: ZoneContent[] = ['door', 'door_right', 'door_double'];
+// Ordre d'essai de la tuile « Porte » : la double porte d'abord
+const DEFAULT_DOOR_ORDER: ZoneContent[] = ['door_double', 'door', 'door_right'];
 
 const SLIDING_DOOR_OPTION = { id: 'sliding_door' as ZoneContent, icon: ArrowLeftRight, label: 'Coulissante', desc: 'Rail noir, idéale dressing' };
 
 const DOOR_OPTIONS = [
   { id: 'door' as ZoneContent, icon: DoorClosed, label: 'Porte gauche', desc: 'Une seule porte' },
   { id: 'door_right' as ZoneContent, icon: DoorClosed, label: 'Porte droite', desc: 'Une seule porte' },
-  { id: 'door_double' as ZoneContent, icon: DoorClosed, label: 'Double porte', desc: 'Deux portes' },
+  { id: 'door_double' as ZoneContent, icon: DoubleDoorIcon, label: 'Double porte', desc: 'Deux portes' },
   SLIDING_DOOR_OPTION,
 ];
 
@@ -510,6 +546,7 @@ export default function ZoneControls({
   onApplyNoBack,
   onGroupZones,
   onSetNicheOffset,
+  onSetLightColor,
   onSetDrawerModel,
   zoneHeightMm,
   zoneWidthMm,
@@ -536,7 +573,9 @@ export default function ZoneControls({
   // Colonnes : chaque rangée garde la largeur de la zone. Étagères : elles se posent dans chaque colonne,
   // c'est donc la colonne la plus contraignante qui fixe le maximum. Impossible quand des groupes sont
   // imbriqués dans l'autre sens : il faut alors choisir la colonne à régler.
-  const columnsSplit = knownSize ? splitAvailability('vertical', zoneWidth, zoneHeight) : { maxParts: 1, reason: '' };
+  // Colonnes à la racine = caissons : double planche entre chacun
+  const columnGap = selectedZone.id === 'root' ? PANEL_THICKNESS_MM * 2 : PANEL_THICKNESS_MM;
+  const columnsSplit = knownSize ? splitAvailability('vertical', zoneWidth, zoneHeight, columnGap) : { maxParts: 1, reason: '' };
   const shelvesGrid = isShelfGrid(selectedZone);
   const shelvesSplit = (() => {
     if (!knownSize || !shelvesGrid) return { maxParts: 1, reason: '' };
@@ -597,10 +636,10 @@ export default function ZoneControls({
 
   // Sous-menu de la tuile « Porte » : le sens d'ouverture, une fois une porte posée
   const doorTypeOptionTiles = (width: number) =>
-    DOOR_OPTIONS.filter((option) => DOOR_FAMILY_IDS.includes(option.id)).map(({ id, label, desc }) => (
+    DOOR_OPTIONS.filter((option) => DOOR_FAMILY_IDS.includes(option.id)).map(({ id, icon, label, desc }) => (
       <OptionTile
         key={id}
-        icon={DoorClosed}
+        icon={icon}
         label={label}
         desc={desc}
         active={currentFacade === id}
@@ -615,6 +654,11 @@ export default function ZoneControls({
     const reasons = DOOR_FAMILY_IDS.map((id) => facadeReason(id, width));
     return reasons.every(Boolean) ? reasons[0] : undefined;
   };
+
+  // Porte posée par la tuile « Porte » : la double porte, ou à défaut le premier sens d'ouverture qui tient dans
+  // la largeur (un compartiment étroit n'a de place que pour une porte simple)
+  const defaultDoorFacade = (width: number): ZoneContent =>
+    DEFAULT_DOOR_ORDER.find((id) => !facadeReason(id, width)) ?? 'door_double';
 
   // Tiroirs & niches : uniquement sur un compartiment seul, ajoutés à la suite des portes dans le même menu
   const storageOptionTiles = () =>
@@ -725,7 +769,7 @@ export default function ZoneControls({
               active={DOOR_FAMILY_IDS.includes(currentFacade)}
               disabledReason={doorFamilyDisabledReason(zoneWidth)}
               onClick={() => {
-                if (!DOOR_FAMILY_IDS.includes(currentFacade)) applyFacade('door');
+                if (!DOOR_FAMILY_IDS.includes(currentFacade)) applyFacade(defaultDoorFacade(zoneWidth));
               }}
             />
             <OptionTile
@@ -748,7 +792,7 @@ export default function ZoneControls({
             )}
           </div>
 
-          {/* Sous-menu porte : le sens d'ouverture, une fois la tuile « Porte » posée */}
+          {/* Sous-menu porte : le sens d'ouverture, une fois la tuile « Porte » posée (double porte par défaut) */}
           {DOOR_FAMILY_IDS.includes(currentFacade) && (
             <div className="mt-3 space-y-2">
               <SectionLabel hint="Choisissez le sens d'ouverture de la porte.">Type de porte</SectionLabel>
@@ -840,10 +884,13 @@ export default function ZoneControls({
                 icon={Lightbulb}
                 iconActiveClass="fill-yellow-200 text-yellow-500"
                 label="Éclairage LED"
-                desc="Lumière intégrée"
+                desc={`Spot plat ${LED_SIZE_MM.width} × ${LED_SIZE_MM.depth} mm`}
                 active={!!selectedZone.hasLight}
                 onClick={() => onToggleLight?.(selectedZone.id)}
               />
+              {selectedZone.hasLight && onSetLightColor && (
+                <LedColorChoice value={parseLedColor(selectedZone.lightColor)} onChange={(color) => onSetLightColor(selectedZone.id, color)} />
+              )}
               <ToggleRow
                 icon={Plug}
                 iconActiveClass="text-blue-500"
@@ -880,7 +927,7 @@ export default function ZoneControls({
               label="Colonnes"
               value={columnCount}
               max={Math.max(columnsSplit.maxParts, columnCount ?? 1)}
-              sizeLabel={columnCount && knownSize ? `Colonnes de ${cmLabel(partSize(zoneWidth, columnCount))}` : undefined}
+              sizeLabel={columnCount && knownSize ? `Colonnes de ${cmLabel(partSize(zoneWidth, columnCount, columnGap))}` : undefined}
               reason={columnsSplit.reason}
               onChange={(count) => onSetDivisionCount?.(selectedZone.id, 'vertical', count)}
             />
