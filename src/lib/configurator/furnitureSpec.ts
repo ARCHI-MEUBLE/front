@@ -83,6 +83,14 @@ const COMPONENT_LABELS: Array<[string, string, string]> = [
   ['worktop', 'Plateau', 'plateau'],
 ];
 
+// Sens du bois, les mêmes règles que la vue 3D (scene/panelGeometry.tsx) et le générateur de plans (python/lib/geometry_model.py)
+const GRAIN_LINES = [
+  'SENS DU BOIS',
+  "- Structure (côtés, dessus, dessous, séparations, étagères, fond, socle, plateau) : fibres dans la plus grande dimension de chaque panneau ; un panneau carré a ses fibres à la verticale",
+  '- Portes (battantes et coulissantes) : fibres à la verticale, quelles que soient les proportions de la porte',
+  "- Façades de tiroir : fibres à l'horizontale, quelles que soient les proportions de la façade",
+];
+
 function parseObject(value: unknown): Json | null {
   let current = value;
   // Deux passes : certaines lignes de commande gardent un JSON encodé dans un texte JSON
@@ -536,6 +544,8 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     const own = text(part.hex) || num(part.colorId) !== null;
     lines.push(`- Couleur du plateau : ${own ? partColorText(part.colorId, part.hex, colors) : 'celle de la structure'}`);
   }
+
+  lines.push('', ...GRAIN_LINES);
 
   // Découpage intérieur
   const models = input.handleModels ?? [];

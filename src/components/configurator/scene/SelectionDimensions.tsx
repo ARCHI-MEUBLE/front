@@ -5,15 +5,11 @@ import { getZoneBox, type FurnitureLayout } from '@/lib/configurator/zoneBounds'
 import { parsePlanLength } from '@/lib/configurator/planDimensions';
 import type { ResizeAxis } from '@/lib/configurator/zoneResize';
 
-// Cotes intérieures (largeur L, hauteur H) de la partie sélectionnée, dessinées sur sa face avant comme sur un plan :
+// Cotes intérieures (largeur L, hauteur H) de la partie sélectionnée, affichées au milieu de sa face avant :
 // la place réellement disponible, d'un panneau à l'autre. Un clic sur une cote permet de taper la valeur voulue
 // (« 40 cm », « 400 », « 0,4 m ») quand l'étape le permet ; la saisie suit les mêmes règles que le plan 2D.
 
-const COLOR = '#3B3E58';
-const LINE = 0.004;
-const TICK = 0.03;
-// Retrait des lignes de cote depuis les bords intérieurs, et avancée devant les façades
-const INSET = 0.035;
+// Avancée des valeurs devant les façades
 const FRONT = 0.04;
 
 interface SelectionDimensionsProps {
@@ -21,16 +17,6 @@ interface SelectionDimensionsProps {
   zoneId: string;
   layout: FurnitureLayout;
   onResize?: (zoneId: string, axis: ResizeAxis, interiorMm: number) => void;
-}
-
-// Trait de cote : toujours visible, même derrière une porte fermée
-function Bar({ position, size }: { position: [number, number, number]; size: [number, number, number] }) {
-  return (
-    <mesh position={position} renderOrder={20}>
-      <boxGeometry args={size} />
-      <meshBasicMaterial color={COLOR} depthTest={false} transparent opacity={0.9} toneMapped={false} />
-    </mesh>
-  );
 }
 
 function DimensionValue({ axis, valueMm, onCommit }: { axis: ResizeAxis; valueMm: number; onCommit?: (mm: number) => void }) {
@@ -116,23 +102,11 @@ export function SelectionDimensions({ rootZone, zoneId, layout, onResize }: Sele
   const [cx, cy] = box.center;
   const [w, h] = box.size;
   const z = layout.depth / 2 + FRONT;
-  const left = cx - w / 2;
-  const bottom = cy - h / 2;
   const widthMm = Math.round(w * 1000);
   const heightMm = Math.round(h * 1000);
-  // Lignes posées à l'intérieur de la case, près du bas et du bord gauche
-  const yLine = bottom + Math.min(INSET, h / 4);
-  const xLine = left + Math.min(INSET, w / 4);
 
   return (
     <group>
-      <Bar position={[cx, yLine, z]} size={[w, LINE, LINE]} />
-      <Bar position={[left + LINE / 2, yLine, z]} size={[LINE, TICK, LINE]} />
-      <Bar position={[left + w - LINE / 2, yLine, z]} size={[LINE, TICK, LINE]} />
-      <Bar position={[xLine, cy, z]} size={[LINE, h, LINE]} />
-      <Bar position={[xLine, bottom + LINE / 2, z]} size={[TICK, LINE, LINE]} />
-      <Bar position={[xLine, bottom + h - LINE / 2, z]} size={[TICK, LINE, LINE]} />
-
       {/* Les deux valeurs dans la case, au-dessus du milieu : les poignées des cloisons sont à mi-hauteur, celles des
           étagères au milieu des planches, et le bas de la vue porte les boutons de la pièce */}
       <ScreenHtml position={[cx, cy + h / 4, z]} zIndexRange={[12, 0]}>

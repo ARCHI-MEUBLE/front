@@ -176,6 +176,15 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('poignée propre : Bouton chromé (Bouton, finition #D9DCDF)');
   });
 
+  it('states the direction of the wood grain: along the length, vertical on doors, horizontal on drawer fronts', () => {
+    const lines = spec().split('\n');
+    const start = lines.indexOf('SENS DU BOIS');
+    expect(start).toBeGreaterThan(-1);
+    expect(lines[start + 1]).toContain('fibres dans la plus grande dimension de chaque panneau');
+    expect(lines[start + 2]).toContain('Portes (battantes et coulissantes) : fibres à la verticale');
+    expect(lines[start + 3]).toContain("Façades de tiroir : fibres à l'horizontale");
+  });
+
   it('describes the division tree with interior sizes, numbered like the plan', () => {
     const text = spec();
     // 1700 - 2 × 19 = 1662 de large ; 730 - 100 (socle) - 2 × 19 = 592 de haut
