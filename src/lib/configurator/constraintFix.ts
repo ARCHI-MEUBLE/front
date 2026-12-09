@@ -36,7 +36,17 @@ import { SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
 // Mêmes dimensions que la vérification de la page : `usableWidth` est la largeur intérieure, bords arrondis déduits.
 // Sans elle, la correction travaillait sur la largeur totale et ne voyait pas les façades trop étroites.
 // `roundedWidth` : largeur des bords arrondis actifs (gauche + droite), qui ne change pas quand la largeur est corrigée.
-type Dims = { width: number; height: number; depth: number; usableWidth?: number; roundedWidth?: number; hasSocle?: boolean };
+// `hasSocle`, `hasWorktop` et `plinthMm` (hauteur du socle, 100 mm sans valeur) donnent la hauteur réellement utile du caisson.
+type Dims = {
+  width: number;
+  height: number;
+  depth: number;
+  usableWidth?: number;
+  roundedWidth?: number;
+  hasSocle?: boolean;
+  hasWorktop?: boolean;
+  plinthMm?: number;
+};
 
 export interface ConstraintFix {
   root: Zone;
@@ -319,7 +329,7 @@ export function fixConstraintIssues(root: Zone, dims: Dims): ConstraintFix {
   let next = root;
   for (let pass = 0; pass < 8 && findConstraintIssues(next, fixedDims).length > 0; pass += 1) {
     const before = changes.length;
-    const interior = rootInteriorSize(innerWidth, fixedDims.height, fixedDims.hasSocle);
+    const interior = rootInteriorSize(innerWidth, fixedDims.height, fixedDims.hasSocle, fixedDims.hasWorktop, fixedDims.plinthMm);
     next = fixZone(next, interior.width, interior.height, fixedDims.depth, taken, changes);
     if (changes.length === before) break;
   }

@@ -26,6 +26,7 @@ import { SLIDING_DOOR, slidingPanels } from './slidingDoor';
 import { PANEL_THICKNESS_M, PLINTH_HEIGHT_M, WORKTOP_THICKNESS_M, getUsableWidthMm, getZoneInteriorSizeMm, isCaissonSplit } from './zoneBounds';
 import { parseWorktopJoint } from './worktop';
 import { parsePlinthHeight, plinthHeightMm } from './plinth';
+import { LED_COLOR_LABELS, LED_SIZE_MM, parseLedColor } from './zoneLight';
 import {
   computeZoneStats,
   drawerPairs,
@@ -371,7 +372,7 @@ function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number
     if (size && (isSlidingDoor(zone.content) || isSlidingDoor(zone.doorContent))) parts.push(slidingDoorText(size.width));
     if (isDrawerContent(zone.content)) parts.push(`caisson de tiroir ${resolveZoneDrawerModel(zone).name}`);
     if (zone.hasDressing && zone.content !== 'dressing') parts.push('tringle de penderie');
-    if (zone.hasLight) parts.push('éclairage LED');
+    if (zone.hasLight) parts.push(`éclairage LED (spot plat ${LED_SIZE_MM.width} × ${LED_SIZE_MM.depth} mm, ${LED_SIZE_MM.height} mm d'épaisseur, boîtier ${LED_COLOR_LABELS[parseLedColor(zone.lightColor)].toLowerCase()})`);
     if (zone.hasCableHole) parts.push('passe-câble');
     if (zone.isOpenSpace) parts.push('espace ouvert : ni fond ni dessus, le mur reste visible');
     else if (zone.noBack) parts.push('sans fond');

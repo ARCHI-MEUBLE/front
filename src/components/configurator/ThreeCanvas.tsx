@@ -33,6 +33,7 @@ import { createDoubleClickDetector, isRealClick } from './scene/pointer';
 import { DividerHandles, type DividerChange } from './scene/DividerHandles';
 import { getFurnitureBox, getFurnitureLayout, getZoneBox, unionBoxes, type Box, type Vec3 } from '@/lib/configurator/zoneBounds';
 import { plinthHeightMm } from '@/lib/configurator/plinth';
+import { parseLedColor } from '@/lib/configurator/zoneLight';
 import { getZoneFacade, horizontalGapAt, isDrawerContent, totalHorizontalGap } from '@/lib/configurator/zoneStats';
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
@@ -966,9 +967,9 @@ export function Furniture({
                     items.push(
                         <CompartmentLight
                             key={`${zone.id}-light`}
-                            width={width}
                             depth={d}
                             position={[x, y + height/2, 0]}
+                            color={parseLedColor(zone.lightColor)}
                         />
                     );
                 }

@@ -111,6 +111,22 @@ describe('describeZone', () => {
     });
   });
 
+  it('takes the height of the plinth into account, 80 to 150 mm for a wooden box', () => {
+    // Sans socle 692 mm ; 730 - socle - 2 planches de 19 mm avec socle
+    expect(describeZone(root, 'b', 1500, 730, true, false, 80)?.detail).toBe('Tiroir · 462 × 612 mm');
+    expect(describeZone(root, 'b', 1500, 730, true, false, 100)?.detail).toBe('Tiroir · 462 × 592 mm');
+    expect(describeZone(root, 'b', 1500, 730, true, false, 120)?.detail).toBe('Tiroir · 462 × 572 mm');
+    expect(describeZone(root, 'b', 1500, 730, true, false, 150)?.detail).toBe('Tiroir · 462 × 542 mm');
+    // Sans hauteur donnée : 100 mm, l'ancien socle
+    expect(describeZone(root, 'b', 1500, 730, true)?.detail).toBe('Tiroir · 462 × 592 mm');
+  });
+
+  it('also takes the worktop into account', () => {
+    // 730 - socle de 150 - plateau de 19 - 2 planches de 19 mm
+    expect(describeZone(root, 'b', 1500, 730, true, true, 150)?.detail).toBe('Tiroir · 462 × 523 mm');
+    expect(describeZone(root, 'b', 1500, 730, false, true)?.detail).toBe('Tiroir · 462 × 673 mm');
+  });
+
   it('names a single compartment "Meuble entier" and ignores unknown zones', () => {
     expect(describeZone(leaf('root'), 'root', 1000, 700)?.title).toBe('Meuble entier');
     expect(describeZone(root, 'nope', 1500, 730)).toBeNull();

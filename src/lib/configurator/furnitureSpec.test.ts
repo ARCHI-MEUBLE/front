@@ -204,11 +204,21 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('  - Colonne 1 : 529 mm de large × 592 mm de haut (intérieur) ; 2 niveaux superposés, de haut en bas ; proportions 50 % / 50 %');
     expect(text).toContain('    - Niveau 1 · compartiment 1 : Tiroir ; 529 mm de large × 296 mm de haut (intérieur)');
     expect(text).toContain('    - Niveau 2 · compartiment 2 : Tiroir ;');
-    expect(text).toContain('  - Colonne 2 · compartiment 3 : Porte Gauche ; 529 mm de large × 592 mm de haut (intérieur) ; éclairage LED ; couleur propre : Bleu nuit (#1F2A44)');
+    expect(text).toContain(
+      "  - Colonne 2 · compartiment 3 : Porte Gauche ; 529 mm de large × 592 mm de haut (intérieur) ; éclairage LED (spot plat 88 × 67 mm, 17 mm d'épaisseur, boîtier blanc) ; couleur propre : Bleu nuit (#1F2A44)"
+    );
     expect(text).toContain('  - Colonne 3 · compartiment 4 : Niche ;');
     expect(text).toContain('passe-câble');
     expect(text).toContain('niche en retrait de 20 mm par rapport aux façades');
     expect(text).toContain('- 4 compartiments : 1 porte, 2 tiroirs, 1 niche, 1 éclairage LED, 1 passe-câble');
+  });
+
+  it('gives the colour of the LED housing chosen for a compartment', () => {
+    const black: Zone = { ...ROOT, children: ROOT.children!.map((zone) => (zone.id === 'c1' ? { ...zone, lightColor: 'black' as const } : zone)) };
+    expect(spec({ ...CONFIG, advancedZones: black })).toContain('boîtier noir)');
+    // Une valeur inconnue (configuration enregistrée à la main) donne le blanc
+    const unknown: Zone = { ...ROOT, children: ROOT.children!.map((zone) => (zone.id === 'c1' ? { ...zone, lightColor: 'red' as never } : zone)) };
+    expect(spec({ ...CONFIG, advancedZones: unknown })).toContain('boîtier blanc)');
   });
 
   it('reads config_data stored as JSON text, even encoded twice', () => {
