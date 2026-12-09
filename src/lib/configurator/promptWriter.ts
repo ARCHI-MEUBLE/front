@@ -113,9 +113,9 @@ export interface FurniturePromptInput extends ZonePromptOptions {
   forGenerator?: boolean;
 }
 
-// Texte complet d'un meuble. Mêmes options partout, dans l'ordre que le générateur attend : bords arrondis (avant les
-// côtés qu'ils remplacent), plateau (W, posé en premier sur le dessus, le caisson se construit dessous), côtés et
-// dessus (E), dessous (b), fond (F), socle (S, S2(hauteur)), porte du meuble entier, puis le
+// Texte complet d'un meuble. Mêmes options partout, dans l'ordre que le générateur attend : plateau (W, posé en premier
+// sur toute la largeur, bords arrondis compris : le reste se construit dessous), bords arrondis (sous le plateau, avant
+// les côtés qu'ils remplacent), côtés et dessus (E), dessous (b), fond (F), socle (S, S2(hauteur)), porte du meuble entier, puis le
 // découpage. Les côtés et le dessus sont toujours écrits : la vue 3D les montre toujours (un panneau retiré par le
 // client est enlevé du plan par la liste des panneaux retirés, à part), et sans « E » le générateur n'en posait aucun.
 export function buildFurniturePromptText(input: FurniturePromptInput): string {
@@ -124,8 +124,8 @@ export function buildFurniturePromptText(input: FurniturePromptInput): string {
     edge ? `Z${side}(${Math.round(edge.width)},${Math.round(edge.depth)})` : '';
 
   let text = `${type}(${Math.round(input.width)},${Math.round(input.depth)},${Math.round(input.height)})`;
-  text += rounded('g', input.roundedLeft) + rounded('d', input.roundedRight);
   text += worktopPromptFlag(input.worktop === true);
+  text += rounded('g', input.roundedLeft) + rounded('d', input.roundedRight);
   text += 'EbF';
   // Sans hauteur transmise : « S2 » nu, l'ancien caisson bois (voir plinth.ts) ; le configurateur la donne toujours
   text += input.socle === 'wood' && input.socleHeight === undefined ? 'S2' : socleCode(input.socle, input.socleHeight);

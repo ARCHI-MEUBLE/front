@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  cachedPriceEstimate,
+  clearPriceEstimateCache,
   currentEstimateIfDifferent,
   deliveryLabel,
   fetchPriceEstimate,
@@ -30,7 +32,10 @@ const CONFIG: PricedConfiguration = {
 
 const ESTIMATE: PriceEstimate = { price: 1380, low: 1290, high: 1460, sigma: 90, lines: [], delivery: 54, installation: 90 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearPriceEstimateCache();
+});
 
 describe('formatPriceRange', () => {
   it('shows the euro sign once, after the upper bound', () => {
@@ -110,6 +115,33 @@ describe('fetchPriceEstimate', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: false, error: 'Configuration invalide' }), { status: 400 })));
 
     await expect(fetchPriceEstimate(CONFIG)).rejects.toThrow('Configuration invalide');
+  });
+});
+
+describe('cachedPriceEstimate', () => {
+  it('rend sans requête une configuration déjà estimée', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true, data: ESTIMATE }))));
+    expect(cachedPriceEstimate(CONFIG)).toBeUndefined();
+
+    await fetchPriceEstimate(CONFIG);
+
+    expect(cachedPriceEstimate(CONFIG)).toEqual(ESTIMATE);
+    // Une autre configuration n'est pas confondue avec celle-ci
+    expect(cachedPriceEstimate({ ...CONFIG, dimensions: { ...CONFIG.dimensions, width: 1800 } })).toBeUndefined();
+  });
+
+  it("oublie une estimation au bout de deux minutes, pour suivre un prix modifié dans l'admin", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true, data: ESTIMATE }))));
+    await fetchPriceEstimate(CONFIG);
+
+    expect(cachedPriceEstimate(CONFIG, Date.now() + 2 * 60 * 1000 + 1)).toBeUndefined();
+  });
+
+  it("ne garde pas une estimation qui a échoué", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: false, error: 'x' }), { status: 400 })));
+    await expect(fetchPriceEstimate(CONFIG)).rejects.toThrow();
+
+    expect(cachedPriceEstimate(CONFIG)).toBeUndefined();
   });
 });
 

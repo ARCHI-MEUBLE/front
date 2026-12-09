@@ -128,7 +128,8 @@ export interface RequestFurniture {
 }
 
 export interface RequestDetail {
-  request: RequestRow & { description: string };
+  // Adresses : vides pour les demandes d'avant leur ajout ; customer_address reprend le lieu de pose si c'est le même
+  request: RequestRow & { description: string; installation_address?: string; customer_address?: string };
   files: { name: string; type: string; size: number; url: string }[];
   furniture: RequestFurniture | null;
   events: RequestEvent[];
@@ -274,7 +275,8 @@ export interface PublicQuote {
   };
   latest_token: string | null;
   seller: { name: string; email: string; phone: string; address: string };
-  customer: { first_name: string; last_name: string; email: string; phone: string };
+  // Adresses données avec la demande de devis (voir lib/quoteAddresses.ts) : point de départ du formulaire d'acceptation
+  customer: { first_name: string; last_name: string; email: string; phone: string; address?: string; installation_address?: string };
   order: {
     order_number: string;
     status: string;

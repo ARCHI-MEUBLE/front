@@ -55,4 +55,13 @@ describe('QuoteAcceptForm', () => {
       accept_terms: true,
     });
   });
+
+  it('starts from the addresses given with the request', () => {
+    const customer = { ...DATA.customer, address: '12 rue de Lille, 59000 Lille', installation_address: 'Berck' };
+    render(<QuoteAcceptForm token={TOKEN} data={{ ...DATA, customer }} onAccepted={vi.fn()} />);
+
+    expect(screen.getByLabelText('Adresse de facturation')).toHaveValue('12 rue de Lille, 59000 Lille');
+    expect(screen.getByRole('checkbox', { name: 'Livrer à une autre adresse' })).toBeChecked();
+    expect(screen.getByLabelText('Adresse de livraison')).toHaveValue('Berck');
+  });
 });

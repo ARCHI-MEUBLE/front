@@ -25,6 +25,44 @@ export function roundedPlinthProfile({ furnitureDepth, roundDepth }: RoundedSide
   };
 }
 
+// Contour du plateau vu de dessus, points [x, z] : une seule pièce sur toute la largeur du meuble, bords arrondis
+// compris. Côté mur, il est droit ; côté avant, ses angles suivent la courbe des joues arrondies (même centre). Quand
+// il avance devant le caisson pour recouvrir les façades (overhangM), la courbe s'allonge d'autant pour finir sur son
+// bord avant. Les joues s'arrêtent sous le plateau.
+const WORKTOP_ARC_STEPS = 16;
+
+export interface WorktopOutlineInput {
+  // Largeur totale du meuble, bords arrondis compris
+  declaredWidth: number;
+  furnitureDepth: number;
+  overhangM: number;
+  // Bord arrondi de chaque côté (largeur et profondeur de l'arrondi, m) ; null : angle droit
+  left: { width: number; depth: number } | null;
+  right: { width: number; depth: number } | null;
+}
+
+export function worktopOutline({ declaredWidth, furnitureDepth, overhangM, left, right }: WorktopOutlineInput): [number, number][] {
+  const wallZ = -furnitureDepth / 2;
+  const frontZ = furnitureDepth / 2 + overhangM;
+  // Angle avant d'un côté, parcouru du côté (x extérieur) vers le centre du meuble
+  const corner = (outerX: number, rounded: { width: number; depth: number } | null): [number, number][] => {
+    if (!rounded || rounded.width <= 0 || rounded.depth <= 0) return [[outerX, frontZ]];
+    const towardCenter = outerX < 0 ? 1 : -1;
+    const centerX = outerX + towardCenter * rounded.width;
+    const centerZ = Math.max(wallZ, furnitureDepth / 2 - rounded.depth);
+    const reach = frontZ - centerZ;
+    const points: [number, number][] = [];
+    for (let k = 0; k <= WORKTOP_ARC_STEPS; k++) {
+      const angle = (Math.PI / 2) * (k / WORKTOP_ARC_STEPS);
+      points.push([centerX - towardCenter * rounded.width * Math.cos(angle), centerZ + reach * Math.sin(angle)]);
+    }
+    return points;
+  };
+  const leftX = -declaredWidth / 2;
+  const rightX = declaredWidth / 2;
+  return [[leftX, wallZ], [rightX, wallZ], ...corner(rightX, right), ...corner(leftX, left).reverse()];
+}
+
 // Deux pieds métal sous la joue : un dans l'angle arrière extérieur, un sous l'arrondi (à 45°, ramené vers le centre
 // de l'arrondi pour rester sous la courbe). Positions [x, z].
 export function roundedFootPositions({ outerX, innerX, furnitureDepth, roundDepth }: RoundedSide): [number, number][] {

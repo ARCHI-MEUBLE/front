@@ -2,11 +2,11 @@ import type { GetServerSideProps } from "next";
 import { Seo } from "@/components/Seo";
 import { businessJsonLd, faqJsonLd, websiteJsonLd } from "@/lib/seo";
 import { PUBLIC_PAGE_CACHE, fetchBackend } from "@/lib/backendServer";
-import { modelCategorySlug } from "@/lib/modelCategory";
+import type { Category, FurnitureModel } from "@/lib/apiClient";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { HeroSection } from "@/components/home/HeroSection";
-import { ProjectTypes } from "@/components/home/ProjectTypes";
+import { ProjectTypes, buildProjectTiles, type ProjectTile } from "@/components/home/ProjectTypes";
 import { SurMesureTry } from "@/components/home/SurMesureTry";
 import { HowItWorks } from "@/components/home/HowItWorks";
 import { StartPaths } from "@/components/home/StartPaths";
@@ -16,23 +16,25 @@ import { FaqSection } from "@/components/home/FaqSection";
 import { FinalCtaSection } from "@/components/home/FinalCtaSection";
 
 interface HomePageProps {
-  // Catégories qui ont au moins un modèle à configurer ; null si le backend n'a pas répondu
-  modelCategories: string[] | null;
+  // Tuiles « Que voulez-vous aménager ? » : les catégories du carrousel de /models qui ont un modèle ; null si le
+  // backend n'a pas répondu
+  projectTiles: ProjectTile[] | null;
 }
 
 export const getServerSideProps: GetServerSideProps<HomePageProps> = async ({ res }) => {
-  const result = await fetchBackend("/backend/api/models.php");
-  const models = result.status === "ok" ? (result.data as { models?: unknown })?.models : null;
-  if (!Array.isArray(models)) return { props: { modelCategories: null } };
+  // Mêmes données que la page des modèles, pour que les tuiles et le carrousel montrent les mêmes catégories
+  const [modelsResult, categoriesResult] = await Promise.all([
+    fetchBackend("/backend/api/models.php"),
+    fetchBackend("/backend/api/categories.php?active=true"),
+  ]);
+  const models = modelsResult.status === "ok" ? (modelsResult.data as { models?: unknown })?.models : null;
+  const categories = categoriesResult.status === "ok" ? (categoriesResult.data as { categories?: unknown })?.categories : null;
+  if (!Array.isArray(models) || !Array.isArray(categories)) return { props: { projectTiles: null } };
   res.setHeader("Cache-Control", PUBLIC_PAGE_CACHE);
-  const slugs = models.flatMap((model) => {
-    const { name, category } = model as { name?: unknown; category?: unknown };
-    return typeof name === "string" ? [modelCategorySlug({ name, category: typeof category === "string" ? category : null })] : [];
-  });
-  return { props: { modelCategories: [...new Set(slugs)] } };
+  return { props: { projectTiles: buildProjectTiles(models as FurnitureModel[], categories as Category[]) } };
 };
 
-export default function HomePage({ modelCategories = null }: Partial<HomePageProps>) {
+export default function HomePage({ projectTiles = null }: Partial<HomePageProps>) {
   return (
     <div className="flex min-h-screen min-w-0 flex-col overflow-x-hidden bg-am-paper font-sans">
       <Seo
@@ -46,7 +48,7 @@ export default function HomePage({ modelCategories = null }: Partial<HomePagePro
           le déroulé, le choix de la façon de commencer, puis ce qui rassure (avis, interlocuteur, zone, questions). */}
       <main className="flex flex-1 flex-col">
         <HeroSection />
-        <ProjectTypes modelCategories={modelCategories} />
+        <ProjectTypes tiles={projectTiles} />
         <SurMesureTry />
         <HowItWorks />
         <StartPaths />

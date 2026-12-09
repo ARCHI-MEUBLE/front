@@ -32,7 +32,7 @@ export function HeroSection() {
         <div>
           <p className={`m-0 mb-5 ${HOME_MONO}`}>Menuisier · Atelier au 30 rue Henri Regnault, Lille</p>
           <h1 id="hero-title" className="m-0 text-title text-black">
-            Le meuble qui fait <span className="am-highlight">exactement</span> la taille de votre mur.
+            Un meuble <span className="am-highlight">durable</span> fait pour votre pièce.
           </h1>
           <p className="mb-0 mt-6 max-w-[40ch] text-lead text-black/85">
             Vous le dessinez au millimètre dans notre configurateur 3D. Nous le fabriquons dans notre atelier lillois,

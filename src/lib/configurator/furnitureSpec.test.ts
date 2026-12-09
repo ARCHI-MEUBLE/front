@@ -107,7 +107,7 @@ describe('buildFurnitureSpec', () => {
   it('describes the worktop, counted in the total height like the base', () => {
     const text = spec({ ...CONFIG, features: { ...CONFIG.features, worktop: true } });
     expect(text).toContain('- Hauteur totale : 730 mm, socle et plateau compris');
-    expect(text).toContain('- Plateau : planche de 19 mm posée sur le dessus du caisson');
+    expect(text).toContain("- Plateau : planche de 19 mm d'une seule pièce, posée sur le dessus du caisson");
     // Les compartiments perdent l'épaisseur du plateau : 730 - 100 (socle) - 2 × 19, puis - 19
     expect(spec()).toContain('592 mm de haut (intérieur)');
     expect(text).toContain('573 mm de haut (intérieur)');
@@ -121,6 +121,15 @@ describe('buildFurnitureSpec', () => {
     expect(spec({ ...CONFIG, features: { ...CONFIG.features, worktop: true, mountingStyle: 'encastre' } })).not.toContain('Jonction du plateau');
     expect(spec()).not.toContain('- Plateau');
     expect(spec()).not.toContain('Couleur du plateau');
+  });
+
+  it('puts the worktop over the rounded sides, its front corners cut like them', () => {
+    const rounded = { roundedLeft: true, roundedLeftWidth: 80, roundedLeftDepth: 120 };
+    const text = spec({ ...CONFIG, features: { ...CONFIG.features, ...rounded, worktop: true } });
+    expect(text).toContain('posée sur le caisson et les bords arrondis, sur toute la largeur et la profondeur du meuble');
+    expect(text).toContain('ses angles avant arrondis suivent la courbe des bords arrondis');
+    expect(text).toContain('- Bords avant arrondis : gauche 80 mm de large × 120 mm de profondeur (compris dans la largeur, sous le plateau)');
+    expect(spec({ ...CONFIG, features: { ...CONFIG.features, ...rounded } })).toContain('(compris dans la largeur)');
   });
 
   it('gives the own colour and material of the worktop, even on a furniture of a single colour', () => {
@@ -174,6 +183,15 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('- Sens de pose : verticale sur les portes, horizontale sur les tiroirs');
     expect(text).toContain('- Façades à poignée : 1 porte, 2 tiroirs');
     expect(text).toContain('poignée propre : Bouton chromé (Bouton, finition #D9DCDF)');
+  });
+
+  it('states the direction of the wood grain: along the length, vertical on doors, horizontal on drawer fronts', () => {
+    const lines = spec().split('\n');
+    const start = lines.indexOf('SENS DU BOIS');
+    expect(start).toBeGreaterThan(-1);
+    expect(lines[start + 1]).toContain('fibres dans la plus grande dimension de chaque panneau');
+    expect(lines[start + 2]).toContain('Portes (battantes et coulissantes) : fibres à la verticale');
+    expect(lines[start + 3]).toContain("Façades de tiroir : fibres à l'horizontale");
   });
 
   it('describes the division tree with interior sizes, numbered like the plan', () => {

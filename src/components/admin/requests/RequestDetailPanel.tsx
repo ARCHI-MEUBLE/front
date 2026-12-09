@@ -6,7 +6,9 @@ import {
   IconExternalLink,
   IconFileText,
   IconLoader2,
+  IconHome,
   IconMail,
+  IconMapPin,
   IconNote,
   IconPhone,
   IconRefresh,
@@ -108,6 +110,8 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
   const name = `${request.first_name} ${request.last_name}`.trim() || request.email;
   const locked = order !== null;
   const ended = ['refused', 'closed', 'declined'].includes(request.status);
+  const installationAddress = request.installation_address?.trim() ?? '';
+  const customerAddress = request.customer_address?.trim() ?? '';
 
   return (
     <div className="flex flex-col gap-4">
@@ -186,6 +190,24 @@ export function RequestDetailPanel({ id, onChanged, onDeleted, onBack }: Request
             <a href={`tel:${request.phone}`} className="flex items-center gap-2 hover:underline">
               <IconPhone className="h-4 w-4" /> {request.phone}
             </a>
+          )}
+          {installationAddress && (
+            <p className="flex items-start gap-2">
+              <IconMapPin className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                <span className="text-muted-foreground">Lieu de pose : </span>
+                {installationAddress}
+              </span>
+            </p>
+          )}
+          {customerAddress && (
+            <p className="flex items-start gap-2">
+              <IconHome className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                <span className="text-muted-foreground">Habite : </span>
+                {customerAddress === installationAddress ? 'au même endroit' : customerAddress}
+              </span>
+            </p>
           )}
           {request.description && <p className="whitespace-pre-wrap rounded-md bg-muted/60 p-3">{request.description}</p>}
           {detail.files.length > 0 && (
