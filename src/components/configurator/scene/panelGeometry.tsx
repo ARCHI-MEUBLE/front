@@ -3,7 +3,9 @@ import * as THREE from 'three';
 
 // Sens du fil du bois sur un panneau :
 // - 'length' : dans la longueur du panneau (dessus, étagères, montants, fond…) ; un panneau carré prend le fil vertical
-// - 'vertical' : portes (battantes et coulissantes)
+// - 'vertical' : portes (battantes et coulissantes) et fond. Le fond est découpé par compartiment : dans la longueur,
+//   un morceau bas et large prenait le fil horizontal à côté d'un morceau haut au fil vertical
+//   (fond de dressing sous une penderie)
 // - 'horizontal' : façades de tiroirs
 export type Grain = 'length' | 'vertical' | 'horizontal';
 

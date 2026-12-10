@@ -281,10 +281,13 @@ export function DashboardModels() {
   }, [preview, hoverPreview]);
 
   const sortedModels = useMemo(() => models, [models]);
-  // Problèmes du prompt saisi (écriture et limites de fabrication), affichés sous le champ et bloquant l'enregistrement
+  // Problèmes du prompt saisi (écriture et limites de fabrication), affichés sous le champ et bloquant l'enregistrement.
+  // « Ignorer les limites physiques » lève les règles de fabrication (portes, tiroirs, penderies, étagères), comme dans
+  // le configurateur ; l'écriture du prompt, les cotes du meuble et la taille minimale d'une case restent vérifiées.
+  const [ignoreLimits, setIgnoreLimits] = useState(false);
   const promptIssues = useMemo(
-    () => (formState.prompt.trim() ? checkModelPrompt(formState.prompt) : []),
-    [formState.prompt]
+    () => (formState.prompt.trim() ? checkModelPrompt(formState.prompt, { ignoreRules: ignoreLimits }) : []),
+    [formState.prompt, ignoreLimits]
   );
   const editingModel = editingId !== null ? models.find((m) => m.id === editingId) ?? null : null;
 
@@ -803,6 +806,19 @@ export function DashboardModels() {
                   ))}
                 </ul>
               )}
+              <label className="flex cursor-pointer items-start gap-2 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={ignoreLimits}
+                  onChange={(event) => setIgnoreLimits(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 flex-shrink-0 accent-am-navy"
+                />
+                <span>
+                  <span className="font-medium text-foreground">Ignorer les limites physiques</span> : portes, tiroirs,
+                  penderies et étagères de toute taille. Les cotes du meuble et la taille minimale d&apos;une case restent
+                  imposées.
+                </span>
+              </label>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">

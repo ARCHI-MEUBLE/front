@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import * as THREE from 'three';
 import { TexturedMaterial } from './TexturedMaterial';
-import { PanelGeometry } from './panelGeometry';
+import { PanelGeometry, type Grain } from './panelGeometry';
 import { isRealClick } from './pointer';
 import type { HandleType } from '@/components/configurator/ZoneEditor/types';
 import { isFlushHandle, legacyOrientation, shapeHasOrientation, type HandleModel, type ResolvedHandle } from '@/lib/configurator/handles';
@@ -108,6 +108,8 @@ interface StructuralPanelProps {
     imageUrl?: string | null;
     castShadow?: boolean;
     receiveShadow?: boolean;
+    // Sens du fil du bois : dans la longueur par défaut, vertical pour les plaques du fond
+    grain?: Grain;
 }
 
 export function StructuralPanel({
@@ -116,11 +118,12 @@ export function StructuralPanel({
                              hexColor,
                              imageUrl,
                              castShadow = true,
-                             receiveShadow = true
+                             receiveShadow = true,
+                             grain = 'length'
                          }: StructuralPanelProps) {
     return (
         <mesh position={position} castShadow={castShadow} receiveShadow={receiveShadow}>
-            <PanelGeometry args={size} />
+            <PanelGeometry args={size} grain={grain} />
             <TexturedMaterial hexColor={hexColor} imageUrl={imageUrl} realScale />
         </mesh>
     );

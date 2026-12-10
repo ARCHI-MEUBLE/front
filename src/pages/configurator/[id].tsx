@@ -42,6 +42,7 @@ import ZoneColorPicker from '@/components/configurator/ZoneColorPicker';
 import SocleSelector from '@/components/configurator/SocleSelector';
 import RoundedEdgesSelector from '@/components/configurator/RoundedEdgesSelector';
 import InstallationToggle from '@/components/configurator/InstallationToggle';
+import { LimitRulesProvider } from '@/components/configurator/LimitRulesContext';
 import WorktopToggle from '@/components/configurator/WorktopToggle';
 import MaterialSelector, { ComponentColors, type ColorComponent } from '@/components/configurator/MaterialSelector';
 import PriceDisplay from '@/components/configurator/PriceDisplay';
@@ -1133,8 +1134,23 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     }),
     [width, height, depth, usableWidthMm, roundedWidthMm, socle, socleHeight, worktop]
   );
-  const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
+  // Admin : « Ignorer les limites physiques » lève les règles de fabrication du configurateur (portes, tiroirs,
+  // penderies, étagères : voir LimitOptions) ; les cotes du meuble et la taille minimale d'une case restent imposées.
+  // Désactivé à chaque ouverture du configurateur.
+  const [ignoreLimits, setIgnoreLimits] = useState(false);
+  const canIgnoreLimits = isAdmin || isAdminCreateModel || isAdminEditModel;
+  const limitRules = useMemo(() => ({ ignoreRules: canIgnoreLimits && ignoreLimits }), [canIgnoreLimits, ignoreLimits]);
+  const constraintIssues = useMemo(
+    () => findConstraintIssues(rootZone, constraintDims, limitRules),
+    [rootZone, constraintDims, limitRules]
+  );
   const hasZoneIssues = constraintIssues.length > 0;
+  // Points hors des limites habituelles que l'admin a permis : signalés sous l'interrupteur, sans rien bloquer
+  const liftedIssues = useMemo(() => {
+    if (!limitRules.ignoreRules) return [];
+    const blocking = new Set(constraintIssues.map((issue) => `${issue.zoneId}|${issue.message}`));
+    return findConstraintIssues(rootZone, constraintDims).filter((issue) => !blocking.has(`${issue.zoneId}|${issue.message}`));
+  }, [limitRules, rootZone, constraintDims, constraintIssues]);
 
   // Ouvre l'étape où se corrige un problème, avec la zone concernée sélectionnée
   const focusIssue = useCallback((issue: ConstraintIssue | undefined) => {
@@ -2457,7 +2473,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   };
 
   return (
-    <>
+    <LimitRulesProvider value={limitRules}>
       {/* Repli quand le serveur n'a pas pu lire le modèle */}
       {!serverSeo && <Seo {...modelSeo(model)} image={model.image_url} noindex={isAdminCreateModel} />}
       <Toaster position="top-center" />
@@ -3052,6 +3068,32 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
                 <div ref={stepContentRef} className="px-4 pb-24 pt-5 sm:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-0">
                   <div className="space-y-6 pb-6">
+                    {canIgnoreLimits && (
+                      <div className="border border-dashed border-am-navy/40 bg-am-navy/5 px-4 py-3 text-xs" style={{ borderRadius: '2px' }}>
+                        <label className="flex cursor-pointer items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={ignoreLimits}
+                            onChange={(event) => setIgnoreLimits(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 flex-shrink-0 accent-am-navy"
+                          />
+                          <span className="min-w-0 flex-1 leading-relaxed text-black/65">
+                            <span className="font-semibold text-black">Ignorer les limites physiques</span> (admin) : portes,
+                            tiroirs, penderies et étagères de toute taille. Les cotes du meuble et la taille minimale
+                            d&apos;une case restent imposées.
+                          </span>
+                        </label>
+                        {liftedIssues.length > 0 && (
+                          <ul className="mt-2 space-y-0.5 pl-7 leading-relaxed text-am-navy">
+                            {liftedIssues.slice(0, 3).map((issue, index) => (
+                              <li key={`${issue.zoneId}-${index}`}>Hors norme : {issue.message}</li>
+                            ))}
+                            {liftedIssues.length > 3 && <li>Et {liftedIssues.length - 3} autre(s) point(s).</li>}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
                     {hasZoneIssues && (
                       <div className="flex items-start gap-3 border border-am-wine/30 bg-am-wine/5 px-4 py-3" style={{ borderRadius: '2px' }} role="alert">
                         <IconInfoCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-am-wine" />
@@ -3292,13 +3334,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           )}
                         </StepSection>
 
-                        <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
-                          <InstallationToggle
-                            checked={installation}
-                            onChange={setInstallation}
-                            price={priceEstimate?.installation ?? null}
-                          />
-                        </StepSection>
+                        {/* Sur ordinateur, ce choix est sous le prix du pied de page (PriceDisplay) */}
+                        <div className="lg:hidden">
+                          <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
+                            <InstallationToggle
+                              checked={installation}
+                              onChange={setInstallation}
+                              price={priceEstimate?.installation ?? null}
+                            />
+                          </StepSection>
+                        </div>
 
                         <StepSection title="Récapitulatif">
                           <ConfigRecap
@@ -3362,6 +3407,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     estimate={priceEstimate}
                     error={priceError}
                     savedQuote={isEditMode ? savedQuote : null}
+                    installation={installation}
+                    onInstallationChange={setInstallation}
                     onAddToCart={(isAdminCreateModel || isAdminEditModel) ? () => setIsCreateModelDialogOpen(true) : validateConfiguration}
                     isAdmin={isAdmin}
                     isAdminCreateModel={isAdminCreateModel}
@@ -3663,6 +3710,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           </div>
         </div>
       )}
-    </>
+    </LimitRulesProvider>
   );
 }
