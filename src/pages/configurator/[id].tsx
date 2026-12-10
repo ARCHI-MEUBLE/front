@@ -350,17 +350,21 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const isViewMode = mode === 'view' && (queryConfigId || typeof router.query[SHARE_QUERY_PARAM] === 'string');
   const configIdToEdit = queryConfigId ? Number(queryConfigId) : null;
 
+  // Session admin vérifiée par le backend : ?fromAdmin=true seul (que n'importe qui peut taper) ne suffit pas pour les
+  // réglages réservés à l'admin, comme « Ignorer les limites physiques »
+  const [hasAdminSession, setHasAdminSession] = useState(false);
+
   useEffect(() => {
     const checkAdmin = async () => {
       if (fromAdmin === 'true') {
         setIsAdmin(true);
-        return;
       }
 
       try {
         const data = await apiClient.adminAuth.getSession();
         if (data.admin) {
           setIsAdmin(true);
+          setHasAdminSession(true);
         }
       } catch (e) {
         if (!(e instanceof Error && 'statusCode' in e && e.statusCode === 401)) {
@@ -1136,9 +1140,11 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   );
   // Admin : « Ignorer les limites physiques » lève les règles de fabrication du configurateur (portes, tiroirs,
   // penderies, étagères : voir LimitOptions) ; les cotes du meuble et la taille minimale d'une case restent imposées.
-  // Désactivé à chaque ouverture du configurateur.
+  // Désactivé à chaque ouverture du configurateur. Seulement dans le configurateur ouvert depuis l'admin (modèle créé
+  // ou modifié, configuration client), avec une session admin : jamais sur le site public, même connecté en admin.
   const [ignoreLimits, setIgnoreLimits] = useState(false);
-  const canIgnoreLimits = isAdmin || isAdminCreateModel || isAdminEditModel;
+  const openedFromAdmin = isAdminCreateModel || isAdminEditModel || fromAdmin === 'true';
+  const canIgnoreLimits = hasAdminSession && openedFromAdmin;
   const limitRules = useMemo(() => ({ ignoreRules: canIgnoreLimits && ignoreLimits }), [canIgnoreLimits, ignoreLimits]);
   const constraintIssues = useMemo(
     () => findConstraintIssues(rootZone, constraintDims, limitRules),
