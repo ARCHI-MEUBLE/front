@@ -1637,6 +1637,7 @@ export function Furniture({
                         hexColor={finalBackColor}
                         imageUrl={finalBackImageUrl}
                         castShadow={false}
+                        grain="vertical"
                     />
                 );
             })}
@@ -1818,6 +1819,7 @@ export function Furniture({
                                 hexColor={finalBackColor}
                                 imageUrl={finalBackImageUrl}
                                 castShadow={false}
+                                grain="vertical"
                             />
                         )
                     ))}

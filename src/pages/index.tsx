@@ -44,14 +44,15 @@ export default function HomePage({ projectTiles = null }: Partial<HomePageProps>
         jsonLd={[businessJsonLd(), websiteJsonLd(), faqJsonLd()]}
       />
       <Header />
-      {/* Le parcours du visiteur : ce que nous faisons (sur mesure, à Lille), son projet, la preuve que tout se règle,
-          le déroulé, le choix de la façon de commencer, puis ce qui rassure (avis, interlocuteur, zone, questions). */}
+      {/* Le parcours du visiteur : ce que nous faisons (sur mesure, à Lille), tout de suite la façon de commencer (photo
+          et devis d'abord, configurateur pour gagner du temps), son projet, la preuve que tout se règle, le déroulé,
+          puis ce qui rassure (avis, interlocuteur, zone, questions). */}
       <main className="flex flex-1 flex-col">
         <HeroSection />
+        <StartPaths />
         <ProjectTypes tiles={projectTiles} />
         <SurMesureTry />
         <HowItWorks />
-        <StartPaths />
         <TestimonialsSection />
         <WorkshopSection />
         <FaqSection />

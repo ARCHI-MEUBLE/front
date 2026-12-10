@@ -54,6 +54,13 @@ export interface Availability {
 
 const ALLOWED: Availability = { allowed: true };
 
+// Règles que l'admin peut lever (« Ignorer les limites physiques ») : tailles des portes, tiroirs et penderies, portée
+// des étagères, partie sans séparation plus longue qu'une plaque. Restent imposées les cotes du meuble (le backend les
+// refuse aussi : prix et génération) et la taille minimale d'une case (le générateur 3D ne sait pas la fabriquer).
+export interface LimitOptions {
+  ignoreRules?: boolean;
+}
+
 export function clampDimension(key: DimensionKey, value: number): number {
   const { min, max } = DIMENSION_LIMITS[key];
   return Math.min(max, Math.max(min, value));
@@ -108,9 +115,10 @@ export function splitAvailability(
   direction: 'horizontal' | 'vertical',
   zoneWidthMm: number,
   zoneHeightMm: number,
-  gapMm = PANEL_THICKNESS_MM
+  gapMm = PANEL_THICKNESS_MM,
+  options: LimitOptions = {}
 ): { maxParts: number; reason: string } {
-  if (direction === 'horizontal' && zoneWidthMm > MAX_SHELF_SPAN_MM + 0.5) {
+  if (!options.ignoreRules && direction === 'horizontal' && zoneWidthMm > MAX_SHELF_SPAN_MM + 0.5) {
     return { maxParts: 1, reason: `Étagères de plus de ${length(MAX_SHELF_SPAN_MM)} : divisez d'abord en colonnes.` };
   }
   const min = minPartSize(direction);
@@ -120,7 +128,13 @@ export function splitAvailability(
 }
 
 // Une porte ou un tiroir peut-il occuper une zone de cette taille ?
-export function facadeAvailability(content: ZoneContent, zoneWidthMm: number, depthMm: number): Availability {
+export function facadeAvailability(
+  content: ZoneContent,
+  zoneWidthMm: number,
+  depthMm: number,
+  options: LimitOptions = {}
+): Availability {
+  if (options.ignoreRules) return ALLOWED;
   // Porte coulissante : pas de largeur maximale (2 puis 3 vantaux), mais deux vantaux qui se chevauchent au minimum
   if (content === 'sliding_door') {
     if (zoneWidthMm < SLIDING_DOOR_MIN_WIDTH_MM - 0.5) return { allowed: false, reason: `Min ${cm(SLIDING_DOOR_MIN_WIDTH_MM)}` };
@@ -147,7 +161,13 @@ export function facadeAvailability(content: ZoneContent, zoneWidthMm: number, de
   return ALLOWED;
 }
 
-export function hangingRailAvailability(zoneWidthMm: number, zoneHeightMm: number, depthMm: number): Availability {
+export function hangingRailAvailability(
+  zoneWidthMm: number,
+  zoneHeightMm: number,
+  depthMm: number,
+  options: LimitOptions = {}
+): Availability {
+  if (options.ignoreRules) return ALLOWED;
   if (zoneHeightMm < HANGING_RAIL_LIMITS.minHeight - 0.5) return { allowed: false, reason: `Hauteur min ${cm(HANGING_RAIL_LIMITS.minHeight)}` };
   if (depthMm < HANGING_RAIL_LIMITS.minDepth - 0.5) return { allowed: false, reason: `Profondeur min ${cm(HANGING_RAIL_LIMITS.minDepth)}` };
   if (zoneWidthMm > HANGING_RAIL_LIMITS.maxWidth + 0.5) return { allowed: false, reason: `Largeur max ${length(HANGING_RAIL_LIMITS.maxWidth)}` };
@@ -193,9 +213,11 @@ export function findConstraintIssues(
     hasSocle?: boolean;
     hasWorktop?: boolean;
     plinthMm?: number;
-  }
+  },
+  options: LimitOptions = {}
 ): ConstraintIssue[] {
   const issues: ConstraintIssue[] = [];
+  const { ignoreRules = false } = options;
 
   (Object.keys(DIMENSION_LIMITS) as DimensionKey[]).forEach((key) => {
     const { min, max } = DIMENSION_LIMITS[key];
@@ -206,7 +228,7 @@ export function findConstraintIssues(
 
   const checkFacade = (zone: Zone, content: ZoneContent | undefined, w: number) => {
     if (!content || content === 'empty') return;
-    const availability = facadeAvailability(content, w, dims.depth);
+    const availability = facadeAvailability(content, w, dims.depth, options);
     if (!availability.allowed) {
       issues.push({ kind: 'facade', zoneId: zone.id, message: `${FACADE_LABELS[content] ?? 'Façade'} de ${cm(w)} de large : ${availability.reason}.` });
     }
@@ -215,7 +237,7 @@ export function findConstraintIssues(
   const visit = (zone: Zone, parent: Zone | null, w: number, h: number) => {
     // Seules les séparations verticales traversent le meuble jusqu'au dessus : une partie qui n'en a pas tient
     // dans une plaque
-    if (zone.type !== 'vertical' && w > MAX_UNJOINTED_SPAN_MM + 0.5) {
+    if (!ignoreRules && zone.type !== 'vertical' && w > MAX_UNJOINTED_SPAN_MM + 0.5) {
       issues.push({
         kind: 'division',
         zoneId: zone.id,
@@ -230,7 +252,7 @@ export function findConstraintIssues(
       }
       checkFacade(zone, zone.content, w);
       if (zone.hasDressing || zone.content === 'dressing') {
-        const rail = hangingRailAvailability(w, h, dims.depth);
+        const rail = hangingRailAvailability(w, h, dims.depth, options);
         if (!rail.allowed) issues.push({ kind: 'accessory', zoneId: zone.id, message: `Penderie impossible : ${rail.reason}.` });
       }
       return;
@@ -238,7 +260,7 @@ export function findConstraintIssues(
 
     // Les séparations horizontales sont des étagères, sauf entre tiroirs (pas de tablette entre eux)
     const allDrawers = zone.children.every((child) => isDrawerContent(child.content));
-    if (zone.type === 'horizontal' && !allDrawers && w > MAX_SHELF_SPAN_MM + 0.5) {
+    if (!ignoreRules && zone.type === 'horizontal' && !allDrawers && w > MAX_SHELF_SPAN_MM + 0.5) {
       issues.push({ kind: 'division', zoneId: zone.id, message: `Étagères de ${length(w)} (max ${length(MAX_SHELF_SPAN_MM)}) : divisez d'abord en colonnes.` });
     }
     checkFacade(zone, zone.doorContent, w);
