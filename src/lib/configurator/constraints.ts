@@ -15,7 +15,7 @@ export const PANEL_THICKNESS_MM = 19;
 export const PANEL_MAX_LENGTH_MM = 2800;
 // Au-delà d'une plaque, le dessus et le dessous sont faits de plusieurs panneaux, joints au-dessus d'une séparation
 // (topPanelJoints) : le joint est porté et se voit à peine
-export const FURNITURE_MAX_WIDTH_MM = 5000;
+export const FURNITURE_MAX_WIDTH_MM = 6000;
 // Partie la plus large sans séparation : un panneau du dessus va du bord (ou d'un joint) à un joint, au milieu d'une
 // séparation, et doit tenir dans une plaque
 export const MAX_UNJOINTED_SPAN_MM = PANEL_MAX_LENGTH_MM - 2 * PANEL_THICKNESS_MM;
@@ -23,7 +23,7 @@ export const MAX_UNJOINTED_SPAN_MM = PANEL_MAX_LENGTH_MM - 2 * PANEL_THICKNESS_M
 export const DIMENSION_LIMITS = {
   width: { min: 300, max: FURNITURE_MAX_WIDTH_MM },
   // Hauteur totale, pieds compris
-  height: { min: 300, max: 2200 },
+  height: { min: 300, max: 2500 },
   depth: { min: 200, max: 800 },
 } as const;
 

@@ -72,7 +72,7 @@ export const GRID_TABS: GridTab[] = [
     label: 'Plateau',
     categories: ['worktop'],
     intro:
-      'Le client peut poser un plateau sur le dessus du meuble (étape Portes & tiroirs du configurateur), comme un plan de travail. La planche est comptée comme les autres panneaux : largeur × profondeur au prix au m² de sa matière. Le supplément s’y ajoute une fois par meuble. Le plateau prend la couleur de base choisie ici, que le client peut changer dans « Personnaliser une partie ».',
+      'Le client peut poser un plateau sur le dessus du meuble (étape Base & bords du configurateur), comme un plan de travail. La planche est comptée comme les autres panneaux : largeur × profondeur au prix au m² de sa matière. Le supplément s’y ajoute une fois par meuble. Le plateau prend la couleur de base choisie ici, que le client peut changer dans « Personnaliser une partie ».',
   },
   {
     key: 'shipping',

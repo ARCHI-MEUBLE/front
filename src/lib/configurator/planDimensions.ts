@@ -1,11 +1,12 @@
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import { DIMENSION_LIMITS, PANEL_THICKNESS_MM, clampDimension, type DimensionKey } from './constraints';
-import { getCarcassHeightMm, getZoneInteriorSizeMm, PLINTH_HEIGHT_M, verticalSeparatorMm, WORKTOP_THICKNESS_M } from './zoneBounds';
+import { getCarcassHeightMm, getZoneInteriorSizeMm, isCaissonSplit, PLINTH_HEIGHT_M, verticalSeparatorMm, WORKTOP_THICKNESS_M } from './zoneBounds';
 import { applySplitRatios, moveDivider, type ResizeAxis } from './zoneResize';
-import { findParentZone, findZoneById, getChildRatios, getZoneSize, totalHorizontalGap, verticalGapAt } from './zoneStats';
+import { findParentZone, findZoneById, getChildRatios, getZoneSize, horizontalGapAt, totalHorizontalGap, verticalGapAt } from './zoneStats';
 
 // Saisie d'une cote dans le plan 2D (double-clic sur un nombre). Les cases affichent leur taille intérieure utile
-// (planches déduites, voir getZoneInteriorSizeMm) : la valeur saisie est donc une taille intérieure.
+// (planches déduites, voir getZoneInteriorSizeMm) : la valeur saisie est donc une taille intérieure. Les chaînes de
+// cotes, hors du plan, donnent au contraire les tailles extérieures (voir planChain).
 
 const PLINTH_HEIGHT_MM = PLINTH_HEIGHT_M * 1000;
 const WORKTOP_THICKNESS_MM = WORKTOP_THICKNESS_M * 1000;
@@ -128,23 +129,30 @@ export function parsePlanLength(text: string): number | null {
   return value > 0 ? value : null;
 }
 
-// Segment d'une chaîne de cotes (sous la cote générale) : une colonne, un niveau, un arrondi ou le socle
+// Segment d'une chaîne de cotes (sous la cote générale) : un caisson, un niveau, un arrondi ou le socle
 export interface ChainSegment {
   key: string;
   // Position le long du plan (mm, depuis la gauche ou depuis le haut), enveloppe complète comprise
   startMm: number;
   endMm: number;
+  // Taille extérieure d'un caisson ou d'un niveau (planches comprises) ; celle des bandes (arrondi, socle, plateau)
   valueMm: number;
   // Nom lu par les lecteurs d'écran et dans l'infobulle
   name: string;
-  // Zone à redimensionner quand on saisit la valeur (taille intérieure)
+  // Zone à redimensionner quand on saisit la valeur
   zoneId?: string;
+  // Épaisseur (mm) des planches comprises dans valueMm, en plus de la taille intérieure de la zone : à retirer de la
+  // valeur saisie pour retrouver la taille intérieure que resizeFromPlan attend
+  extraMm?: number;
   // Partie qui ne se règle pas dans le plan
   locked?: 'rounded' | 'socle' | 'worktop';
 }
 
-// Chaîne de cotes d'un axe : les colonnes (largeur) ou les niveaux (hauteur) du premier découpage, en taille
-// intérieure comme dans les cases, entre les bords arrondis ou entre le plateau (en haut) et le socle (en bas)
+// Chaîne de cotes d'un axe : les caissons ou colonnes (largeur) ou les niveaux (hauteur) du premier découpage, entre les
+// bords arrondis ou entre le plateau (en haut) et le socle (en bas). Ce sont des tailles extérieures, planches comprises :
+// la taille intérieure affichée dans les cases, plus les planches qui entourent chaque case (19 mm de chaque côté, sauf
+// entre deux tiroirs voisins, qui n'ont pas de planche entre eux). Une étagère ou une cloison simple, partagée, compte
+// pour les deux cases qu'elle sépare ; la cloison double entre deux caissons est une planche pour chacun.
 export function planChain(
   root: Zone,
   axis: ResizeAxis,
@@ -171,24 +179,34 @@ export function planChain(
     let position = carcassStart;
     children.forEach((child, index) => {
       const length = (ratios[index] / 100) * carcassLength;
+      // Largeur : une planche de chaque côté (le côté du meuble ou la paroi propre du caisson). Hauteur : la planche
+      // au-dessus et celle en dessous, s'il y en a une (le dessus et le dessous du meuble pour le premier et le dernier niveau).
+      const extraMm = isWidth
+        ? 2 * PANEL_THICKNESS_MM
+        : (index === 0 ? PANEL_THICKNESS_MM : horizontalGapAt(root, index - 1, PANEL_THICKNESS_MM)) +
+          (index === children.length - 1 ? PANEL_THICKNESS_MM : horizontalGapAt(root, index, PANEL_THICKNESS_MM));
+      const noun = isWidth ? (isCaissonSplit(root) ? 'du caisson' : 'de la colonne') : 'du niveau';
       segments.push({
         key: child.id,
         startMm: position,
         endMm: position + length,
-        valueMm: Math.round(interior(child.id)),
-        name: isWidth ? `Largeur intérieure de la colonne ${index + 1}` : `Hauteur intérieure du niveau ${index + 1}`,
+        valueMm: Math.round(interior(child.id) + extraMm),
+        name: `${isWidth ? 'Largeur' : 'Hauteur'} extérieure ${noun} ${index + 1}`,
         zoneId: child.id,
+        extraMm,
       });
       position += length;
     });
   } else {
+    const extraMm = 2 * PANEL_THICKNESS_MM;
     segments.push({
       key: 'carcass',
       startMm: carcassStart,
       endMm: carcassStart + carcassLength,
-      valueMm: Math.round(interior(root.id)),
-      name: isWidth ? 'Largeur intérieure du meuble' : 'Hauteur intérieure du meuble',
+      valueMm: Math.round(interior(root.id) + extraMm),
+      name: `${isWidth ? 'Largeur' : 'Hauteur'} extérieure du caisson`,
       zoneId: root.id,
+      extraMm,
     });
   }
 
@@ -202,16 +220,18 @@ export function planChain(
   return segments;
 }
 
-// Phrase à montrer quand la valeur saisie a dû être ajustée ; null si elle a été prise telle quelle
-export function planResizeNotice(result: PlanResize): string | null {
+// Phrase à montrer quand la valeur saisie a dû être ajustée ; null si elle a été prise telle quelle.
+// `offsetMm` : planches comprises dans la cote saisie (une taille extérieure) ; la phrase donne alors la taille extérieure.
+export function planResizeNotice(result: PlanResize, offsetMm = 0): string | null {
   if (Math.abs(result.appliedMm - result.requestedMm) < 1) return null;
   const label = AXIS_LABEL[result.axis];
   const tooBig = result.appliedMm < result.requestedMm;
+  const applied = result.appliedMm + offsetMm;
   // Pas de minimum chiffré : il compte les planches, la case non (« 94 mm : au moins 10 cm » serait contradictoire)
   if (result.kind === 'furniture') {
-    return `${label} réglée sur ${result.appliedMm} mm : le meuble entier mesure ${tooBig ? 'au plus' : 'au moins'} ${result.furnitureMm} mm.`;
+    return `${label} réglée sur ${applied} mm : le meuble entier mesure ${tooBig ? 'au plus' : 'au moins'} ${result.furnitureMm} mm.`;
   }
   return tooBig
-    ? `${label} réglée sur ${result.appliedMm} mm : la case voisine est déjà à sa taille minimale.`
-    : `${label} réglée sur ${result.appliedMm} mm, la plus petite possible pour cette case.`;
+    ? `${label} réglée sur ${applied} mm : la case voisine est déjà à sa taille minimale.`
+    : `${label} réglée sur ${applied} mm, la plus petite possible pour cette case.`;
 }

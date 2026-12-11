@@ -27,6 +27,7 @@ import { ZoneHighlights } from './scene/ZoneHighlights';
 import { ZoneHoverTag } from './scene/ZoneHoverTag';
 import { SelectionDimensions } from './scene/SelectionDimensions';
 import { SelectionButtons } from './scene/SelectionButtons';
+import { ShelfPinHoles } from './scene/ShelfPinHoles';
 import { CameraRig, type CameraApi } from './scene/CameraRig';
 import { CameraToolbar } from './scene/CameraToolbar';
 import { createDoubleClickDetector, isRealClick } from './scene/pointer';
@@ -38,6 +39,8 @@ import { getZoneFacade, horizontalGapAt, isDrawerContent, totalHorizontalGap } f
 import { nicheDefaultColor } from '@/lib/configurator/niche';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import { topPanelJoints } from '@/lib/configurator/constraints';
+import { cableHoleCenter } from '@/lib/configurator/cableHole';
+import { isMovableDivider } from '@/lib/configurator/movableShelves';
 import { RoundedCorner } from './scene/RoundedCorner';
 import { roundedFootPositions, roundedPlinthProfile, worktopOutline, type RoundedSide } from './scene/roundedBase';
 import { WorktopPanel } from './scene/WorktopPanel';
@@ -386,7 +389,7 @@ export function Furniture({
         () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation, noHandles: furnitureNoHandles }),
         [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation, furnitureNoHandles]
     );
-    // Poignée d'une porte ou d'un tiroir : « Système sans poignée » (étape Ouvertures) et le retrait d'une seule
+    // Poignée d'une porte ou d'un tiroir : « Système push lâche » (étape Poignées) et le retrait d'une seule
     // façade s'appliquent déjà dans resolveZoneHandle (defaults.noHandles / zone.handleHidden)
     const resolveHandle = useCallback(
         (zone: Zone, kind: 'door' | 'drawer'): ResolvedHandle => resolveZoneHandle(zone, kind, handleModels, furnitureHandles),
@@ -489,6 +492,8 @@ export function Furniture({
         isCaisson?: boolean;
         // Recul (m) derrière une porte coulissante : ses vantaux et son rail occupent l'avant
         frontRecess?: number;
+        // Étagère horizontale choisie comme tablette mobile : ses plaques latérales portent des trous de perçage
+        movableShelf?: boolean;
     }
 
     // Recul d'une étagère ou d'une cloison : derrière une porte coulissante, ou derrière une porte encastrée
@@ -618,6 +623,8 @@ export function Furniture({
             behindDoor: boolean;
             isCaisson?: boolean;
             frontRecess: number;
+            // Tablette mobile (étagère horizontale seulement, voir movableShelfBelow)
+            movableShelf?: boolean;
         }
 
         const collectSeparators = (
@@ -735,7 +742,8 @@ export function Furniture({
                             orientation: 'horizontal',
                             path: `${path}h${i}`,
                             behindDoor: currentHasDoor,
-                            frontRecess: currentRecess
+                            frontRecess: currentRecess,
+                            movableShelf: isMovableDivider(zone, i)
                         });
                     }
 
@@ -910,7 +918,8 @@ export function Furniture({
                     orientation: 'horizontal',
                     segmentIndex: 0,
                     behindDoor: sep.behindDoor,
-                    frontRecess: sep.frontRecess
+                    frontRecess: sep.frontRecess,
+                    movableShelf: sep.movableShelf
                 });
             }
         });
@@ -978,10 +987,7 @@ export function Furniture({
                     items.push(
                         <CableHole
                             key={`${zone.id}-cable`}
-                            width={width}
-                            height={height}
-                            depth={d}
-                            position={[x, y, 0]}
+                            position={cableHoleCenter({ x, y, height, depth: d, backPanelThickness })}
                         />
                     );
                 }
@@ -1575,13 +1581,24 @@ export function Furniture({
                     );
                 }
                 return (
-                    <StructuralPanel
-                        key={`visual-${segment.id}`}
-                        position={[segment.x, segment.y, sepZ]}
-                        size={[segment.width, segment.height, sepDepth]}
-                        hexColor={segment.orientation === 'vertical' ? separatorColor : finalShelfColor}
-                        imageUrl={segment.orientation === 'vertical' ? separatorImageUrl : finalShelfImageUrl}
-                    />
+                    <React.Fragment key={`visual-${segment.id}`}>
+                        <StructuralPanel
+                            position={[segment.x, segment.y, sepZ]}
+                            size={[segment.width, segment.height, sepDepth]}
+                            hexColor={segment.orientation === 'vertical' ? separatorColor : finalShelfColor}
+                            imageUrl={segment.orientation === 'vertical' ? separatorImageUrl : finalShelfImageUrl}
+                        />
+                        {segment.movableShelf && (
+                            <ShelfPinHoles
+                                x={segment.x}
+                                y={segment.y}
+                                z={sepZ}
+                                width={segment.width}
+                                thickness={segment.height}
+                                depth={sepDepth}
+                            />
+                        )}
+                    </React.Fragment>
                 );
             })}
             {panelSegments.separatorSegments.map((segment) => {
@@ -1842,7 +1859,7 @@ export function Furniture({
         {/* Plateau de meuble : une planche de plus, posée sur le caisson et les bords arrondis, d'une seule pièce sur
             toute la largeur, dans sa propre couleur. Hors du groupe du caisson (recentré entre les arrondis) : il est
             centré sur le meuble entier. Jamais retiré par l'outil planches : il s'enlève avec son bouton, à l'étape
-            Portes & tiroirs. */}
+            Base & bords. */}
         {worktop > 0 && (
             <WorktopPanel
                 outline={worktopShape}

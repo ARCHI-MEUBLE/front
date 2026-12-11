@@ -431,7 +431,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Défonce pour plinthe (mm) : seulement affichée/utile pour un caisson bois (socle === 'wood')
   const [plintheDefonceHeight, setPlintheDefonceHeight] = useState(PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM);
   const [plintheDefonceWidth, setPlintheDefonceWidth] = useState(PLINTHE_DEFONCE_DEFAULT_WIDTH_MM);
-  // Plateau de meuble (étape Portes & tiroirs) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
+  // Plateau de meuble (étape Base & bords) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
   // socle (voir lib/configurator/worktop.ts)
   const [worktop, setWorktop] = useState(false);
   // Jonction du plateau avec les portes, en applique seulement : il avance sur leur façade, ou elles montent le couvrir
@@ -465,8 +465,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [handleModels, setHandleModels] = useState<HandleModel[]>([]);
   const [handleModelsLoading, setHandleModelsLoading] = useState(true);
   const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
-  // Étape Ouvertures : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le même
-  // menu que l'étape Poignées, restreint par forme. « Système sans poignée » écrit directement dans handleDefaults
+  // Étape Poignées : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le menu
+  // des poignées, restreint par forme. « Système push lâche » écrit directement dans handleDefaults
   // (noHandles) ou dans la zone sélectionnée (handleHidden, voir handles.ts) : un vrai retrait, enregistré comme le reste.
   const [openingType, setOpeningType] = useState<HandleOpeningType | null>(null);
 
@@ -993,8 +993,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
-    } else if (step === STEP.OPENINGS) {
-      // Ouvertures : sans façade à poignée sélectionnée, on part du choix pour tout le
+    } else if (step === STEP.HANDLES) {
+      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le
       // meuble ; un clic sur une porte ou un tiroir règle ensuite sa poignée à part
       const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
       if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
@@ -3188,6 +3188,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             furnitureDepthMm={depth}
                           />
                         </StepSection>
+
+                        <StepSection title="Plateau" aside="Pour tout le meuble">
+                          <WorktopToggle
+                            checked={worktop}
+                            onChange={setWorktop}
+                            mountingStyle={mountingStyle}
+                            joint={worktopJoint}
+                            onJointChange={setWorktopJoint}
+                          />
+                        </StepSection>
                       </>
                     )}
 
@@ -3211,16 +3221,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       <>
                         <StepSection title="Montage des façades" aside="Pour tout le meuble">
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
-                        </StepSection>
-
-                        <StepSection title="Plateau" aside="Pour tout le meuble">
-                          <WorktopToggle
-                            checked={worktop}
-                            onChange={setWorktop}
-                            mountingStyle={mountingStyle}
-                            joint={worktopJoint}
-                            onJointChange={setWorktopJoint}
-                          />
                         </StepSection>
 
                         <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
@@ -3301,8 +3301,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
-                    {activeStep === STEP.OPENINGS && (
-                      <StepSection title="Ouvertures" aside="Tout le meuble ou une façade">
+                    {activeStep === STEP.HANDLES && (
+                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
                         {hasHandleFacades ? (
                           <HandleSelector
                             rootZone={rootZone}
@@ -3329,7 +3329,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                         <StepSection title="Accessoires" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
-                              Cliquez sur un compartiment du meuble pour y ajouter un éclairage, une penderie ou un passe-câble.
+                              Cliquez sur un compartiment du meuble pour y ajouter un éclairage, une penderie ou un passe-câble, ou rendre mobile une étagère voisine.
                             </ZoneEmptyState>
                           ) : (
                             <ZoneEditor

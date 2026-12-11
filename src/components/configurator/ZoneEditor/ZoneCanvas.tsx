@@ -9,6 +9,7 @@ import type { DimensionKey } from '@/lib/configurator/constraints';
 import { layoutLeafText } from './leafLayout';
 import { CHAIN_GUTTER_PX, DIMENSION_GUTTER_PX, DimensionChain, DimensionLine, PlanValue, type ChainItem } from './PlanDimensions';
 import { PerimeterPlanks, PlankMark } from './PlankMarks';
+import PlanHelp from './PlanHelp';
 import { PLANK_THICKNESS_MM, removedPerimeterSides, separatorPlankCount } from '@/lib/configurator/planPlanks';
 import {
     activeAxis,
@@ -103,13 +104,15 @@ const WORKTOP_THICKNESS_MM = WORKTOP_THICKNESS_M * 1000;
 const lockedReasons = (plinthHeightMm: number): Record<NonNullable<ChainSegment['locked']>, string> => ({
     rounded: "La largeur d'un arrondi se choisit à l'étape Base & bords.",
     socle: `Le socle mesure ${plinthHeightMm} mm de haut. La hauteur d'un caisson bois se choisit à l'étape Base & bords.`,
-    worktop: `Le plateau fait toujours ${WORKTOP_THICKNESS_MM} mm d'épaisseur. Il s'ajoute ou se retire à l'étape Portes & tiroirs.`,
+    worktop: `Le plateau fait toujours ${WORKTOP_THICKNESS_MM} mm d'épaisseur. Il s'ajoute ou se retire à l'étape Base & bords.`,
 });
 
 // Cotes saisies dans le plan. Absent : le plan se lit seulement (consultation, récapitulatif)
 export interface PlanDimensionEditing {
-    // Taille intérieure d'une zone (case, colonne, niveau), comme affichée dans le plan
-    onResizeZone: (zoneId: string, axis: DimensionAxis, interiorMm: number) => void;
+    // Taille d'une zone (case, caisson, niveau) saisie dans le plan. Dans une case, c'est sa taille intérieure ; sur une
+    // chaîne de cotes, hors du plan, sa taille extérieure : `extraMm` est alors l'épaisseur des planches qu'elle compte
+    // en plus de l'intérieur (absent : 0)
+    onResizeZone: (zoneId: string, axis: DimensionAxis, valueMm: number, extraMm?: number) => void;
     // Cote extérieure du meuble (largeur totale, hauteur totale, profondeur)
     onFurnitureDimensionChange: (key: DimensionKey, valueMm: number) => void;
 }
@@ -683,7 +686,8 @@ export default function ZoneCanvas({
                 endPx: segment.endMm * mmToPx,
                 valueMm: segment.valueMm,
                 name: segment.name,
-                onCommit: editing && zoneId ? (valueMm: number) => editing.onResizeZone(zoneId, axis, valueMm) : undefined,
+                // La valeur saisie est une taille extérieure : les planches sont retirées avant de régler la case
+                onCommit: editing && zoneId ? (valueMm: number) => editing.onResizeZone(zoneId, axis, valueMm, segment.extraMm) : undefined,
                 lockedReason: editing && segment.locked ? locked[segment.locked] : undefined,
             };
         });
@@ -729,7 +733,10 @@ export default function ZoneCanvas({
         <div className="border border-black/10 bg-white p-5" style={{ borderRadius: '4px' }}>
             {/* En-tête : la profondeur, seule mesure que le plan vu de face ne peut pas coter */}
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-lg font-semibold text-black">Plan du meuble</h3>
+                <div className="flex items-center gap-2">
+                    <h3 className="text-lg font-semibold text-black">Plan du meuble</h3>
+                    <PlanHelp editable={!!editing} />
+                </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <button
                         type="button"

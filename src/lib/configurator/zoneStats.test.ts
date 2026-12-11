@@ -27,6 +27,7 @@ describe('computeZoneStats', () => {
       niches: 0,
       lights: 0,
       cableHoles: 0,
+      movableShelves: 0,
       dressings: 0,
     });
   });
@@ -57,8 +58,32 @@ describe('computeZoneStats', () => {
       niches: 0,
       lights: 1,
       cableHoles: 1,
+      movableShelves: 0,
       dressings: 1,
     });
+  });
+
+  it('counts the mobile shelves, never one that has no plank under it', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'horizontal',
+      children: [
+        leaf('a', { movableShelfBelow: true }),
+        leaf('b', { movableShelfBelow: true }),
+        leaf('c', { movableShelfBelow: true }),
+      ],
+    };
+    // La dernière zone n'a pas d'étagère dessous
+    expect(computeZoneStats(root).movableShelves).toBe(2);
+
+    const drawers: Zone = {
+      id: 'root',
+      type: 'horizontal',
+      children: [leaf('d1', { content: 'drawer', movableShelfBelow: true }), leaf('d2', { content: 'drawer' })],
+    };
+    // Deux tiroirs empilés n'ont pas de planche entre eux, sauf si le client la garde
+    expect(computeZoneStats(drawers).movableShelves).toBe(0);
+    expect(computeZoneStats({ ...drawers, keepDividers: true }).movableShelves).toBe(1);
   });
 
   it('counts a door laid over a group through doorContent', () => {

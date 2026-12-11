@@ -37,7 +37,7 @@ describe('ignoreRules (admin)', () => {
     expect(findConstraintIssues(wideDoor, dims).length).toBeGreaterThan(0);
     expect(findConstraintIssues(wideDoor, dims, IGNORE)).toEqual([]);
 
-    const tooBig = findConstraintIssues(leaf('root'), { width: 6000, height: 1200, depth: 400 }, IGNORE);
+    const tooBig = findConstraintIssues(leaf('root'), { width: 6500, height: 1200, depth: 400 }, IGNORE);
     expect(tooBig.map((issue) => issue.kind)).toEqual(['dimensions']);
 
     const narrow: Zone = { id: 'root', type: 'vertical', splitRatio: 95, children: [leaf('a'), leaf('b')] };
