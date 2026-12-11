@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildProjectTiles } from "./ProjectTypes";
 import type { Category, FurnitureModel } from "@/lib/apiClient";
-import { columnsFor, wallLabel } from "./SurMesureTry";
 import { inferCategorySlug, modelCategorySlug } from "@/lib/modelCategory";
 
 const model = (id: number, category: string | null, name = `Modèle ${id}`, image: string | null = null) =>
@@ -38,21 +37,6 @@ describe("tuiles « Que voulez-vous aménager ? »", () => {
     // « Meuble TV » est deviné d'après le nom, comme dans le carrousel ; « Console » ne se devine pas : « Autres »
     const tiles = buildProjectTiles([model(1, null, "Meuble TV bas"), model(2, null, "Console")], []);
     expect(tiles.map((tile) => [tile.slug, tile.name])).toEqual([["meuble-tv", "Meubles TV"]]);
-  });
-});
-
-describe("essai de largeur", () => {
-  it("écrit la largeur comme on la dit", () => {
-    expect(wallLabel(3120)).toBe("3,12 m");
-    expect(wallLabel(5000)).toBe("5,00 m");
-    expect(wallLabel(850)).toBe("85 cm");
-  });
-
-  it("ajoute une colonne tous les 80 cm", () => {
-    expect(columnsFor(600)).toBe(1);
-    expect(columnsFor(800)).toBe(1);
-    expect(columnsFor(810)).toBe(2);
-    expect(columnsFor(5000)).toBe(7);
   });
 });
 

@@ -1,11 +1,11 @@
 import Image from "next/image";
-import { HOME_PILL_DARK, HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_PILL_DARK, HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 import { CITIES } from "@/components/home/homeData";
 
 // Qui et où : l'interlocuteur unique, l'atelier, les villes où l'on pose. Tout ce qu'il faut pour appeler.
 export function WorkshopSection() {
   return (
-    <section id="atelier" aria-labelledby="atelier-title" className={HOME_SECTION}>
+    <section id="atelier" aria-labelledby="atelier-title" className={HOME_SECTION_COMPACT}>
       <div className="grid grid-cols-1 gap-[clamp(28px,4vw,56px)] rounded-[20px] bg-am-mist/30 p-[clamp(28px,4vw,56px)] lg:grid-cols-2">
         <div className="flex flex-col items-start gap-5">
           <h2 id="atelier-title" className="m-0 text-heading text-black">Un artisan lillois, un seul interlocuteur.</h2>
