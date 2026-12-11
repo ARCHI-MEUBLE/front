@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { HOME_MONO, HOME_PILL_WINE, HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_MONO, HOME_PILL_WINE, HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 
 const FILE_TYPES = ["JPG", "PNG", "HEIC", "MP4", "MOV", "AVI"];
 
@@ -7,7 +7,7 @@ const FILE_TYPES = ["JPG", "PNG", "HEIC", "MP4", "MOV", "AVI"];
 // gagner du temps (retour du client, décembre 2026)
 export function StartPaths() {
   return (
-    <section id="commencer" aria-labelledby="commencer-title" className={HOME_SECTION}>
+    <section id="commencer" aria-labelledby="commencer-title" className={HOME_SECTION_COMPACT}>
       <h2 id="commencer-title" className="m-0 mb-8 text-title text-black">Deux façons de commencer.</h2>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="flex flex-col gap-[18px] rounded-[20px] bg-am-navy p-[clamp(28px,4vw,48px)] text-white">

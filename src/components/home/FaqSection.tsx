@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 import { FAQ } from "@/components/home/homeData";
 
 // Questions fréquentes : le texte est aussi celui du balisage FAQPage (faqJsonLd), à garder identique
@@ -11,7 +11,7 @@ export function FaqSection() {
   const baseId = useId();
 
   return (
-    <section aria-labelledby="faq-title" className={`${HOME_SECTION} grid grid-cols-1 items-start gap-[clamp(28px,4vw,56px)] lg:grid-cols-[1fr_1.4fr]`}>
+    <section aria-labelledby="faq-title" className={`${HOME_SECTION_COMPACT} grid grid-cols-1 items-start gap-[clamp(28px,4vw,56px)] lg:grid-cols-[1fr_1.4fr]`}>
       <div className="flex flex-col items-start gap-5">
         <h2 id="faq-title" className="m-0 text-title text-black">Vos questions, nos réponses.</h2>
         <p className="m-0 max-w-[34ch] text-[17px] text-black/75">
