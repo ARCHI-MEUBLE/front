@@ -1,6 +1,6 @@
 # Parcours d'achat : demande → devis → acceptation → paiement
 
-Ce document décrit comment un client passe de son meuble configuré à une commande payée, et comment le menuisier (le « chef ») gère chaque étape depuis l'admin. Mis en place le 30/11/2026 (front `Mathis-test`, back `Mathis`, migration `0021_quotes`).
+Ce document décrit comment un client passe de son meuble configuré à une commande payée, et comment le menuisier (le « chef ») gère chaque étape depuis l'admin. Mis en place le 30/11/2026 (migration `0021_quotes`), adresses ajoutées ensuite (migration `0028_quote_request_addresses`).
 
 ## En une phrase
 
@@ -10,8 +10,8 @@ Le client **demande un devis**. Le chef y **répond dans l'admin**, par un devis
 
 | # | Qui | Où | Ce qui se passe |
 |---|---|---|---|
-| 1 | Client | Configurateur, bouton **« Demander un devis »** | Il donne son prénom, son nom et son e-mail (obligatoires), un téléphone et un message (facultatifs). La demande est **enregistrée** avec le lien du meuble et le prix estimé. Le chef reçoit un e-mail avec un bouton vers la demande dans l'admin, et le client un accusé de réception. |
-| 2 | Chef | Admin → **Demandes & devis** | La demande apparaît comme « Nouvelle ». Sa fiche montre le client, son message, le meuble (bouton pour l'ouvrir en 3D, fiche technique à copier) et l'historique. |
+| 1 | Client | Configurateur, bouton **« Demander un devis »** | Il donne son prénom, son nom, son e-mail et le lieu de pose du meuble (une adresse, ou au moins la ville), obligatoires, et son adresse s'il coche « J'habite à une autre adresse » ; un téléphone et un message sont facultatifs. La demande est **enregistrée** avec le lien du meuble et le prix estimé. Le chef reçoit un e-mail avec un bouton vers la demande dans l'admin, et le client un accusé de réception. |
+| 2 | Chef | Admin → **Demandes de devis** | La demande apparaît comme « Nouvelle ». Sa fiche montre le client, son message, le meuble (bouton pour l'ouvrir en 3D, fiche technique à copier) et l'historique. |
 | 3 | Chef | Fiche de la demande | Il a 4 réponses possibles : **Préparer le devis**, **Message au client** (une question par e-mail), **Refuser** (e-mail poli avec un motif facultatif) ou **Classer sans suite**. Il peut aussi ajouter une **note interne**. |
 | 4 | Chef | Fenêtre « Préparer le devis » | Elle est déjà remplie : nom du meuble, prix estimé, livraison calculée, acompte par défaut de la grille de prix. Il ajuste le prix, la livraison (0 = comprise), l'acompte (0 = paiement intégral), le **délai**, la **validité** et un mot pour le client. Il peut vérifier l'**aperçu PDF**, puis cliquer sur **Envoyer**. |
 | 5 | Client | E-mail « Votre devis ArchiMeuble n° DEV-… » | Le devis est joint en PDF, avec un bouton **« Voir et accepter le devis »** vers `/devis/<jeton>`. |
@@ -38,7 +38,7 @@ sequenceDiagram
     B-->>A: E-mail « Nouvelle demande » + notification
     B-->>C: E-mail d'accusé de réception
 
-    A->>F: Admin → Demandes & devis → Préparer le devis
+    A->>F: Admin → Demandes de devis → Préparer le devis
     F->>B: POST admin/quotes
     B->>DB: quotes (DEV-AAAA-NNNNN, PDF figé, jeton) · demande → quoted
     B-->>C: E-mail + PDF + lien /devis/<jeton>
@@ -165,7 +165,7 @@ Les routes publiques en POST sont limitées à 20 requêtes par heure et par IP.
 - **Sur le devis :** identité du vendeur (réglages « Facturation »), client, désignation, prix HT, TVA et TTC, livraison, échéancier, délai de fabrication et de livraison, date de validité, **absence de droit de rétractation** pour un meuble sur mesure (art. L221-28 3° du code de la consommation), garantie légale et assurance, cadre « Bon pour accord ».
 - **Preuve de l'accord :** le nom tapé, la date, l'heure et l'IP sont enregistrés avec le devis.
 - **Conservation :** une demande sans commande est purgée automatiquement 3 ans après le dernier échange (purge quotidienne existante). Une demande devenue commande est gardée avec elle. La politique de confidentialité a été complétée (échanges, signature, IP).
-- **À compléter par Mathis :** les mentions encore vides dans Admin → Facturation (SIREN, statut, TVA, assurance). Elles figurent sur les devis comme sur les factures.
+- **À compléter avant le premier devis réel :** les mentions encore vides dans Admin → Facturation (SIREN, statut, TVA, assurance). Elles figurent sur les devis comme sur les factures.
 
 ## Ce qui reste à faire
 
@@ -176,9 +176,9 @@ Les routes publiques en POST sont limitées à 20 requêtes par heure et par IP.
 
 ## Tester en local
 
-1. Back : `docker exec archimeuble-backend php bin/console migrate` (déjà fait, migrations 0001 à 0021).
+1. Back : `docker exec archimeuble-backend php bin/console migrate` (le conteneur applique aussi les migrations à chaque démarrage).
 2. Configurateur → « Demander un devis » avec une adresse de test.
-3. Admin → Demandes & devis → la demande → Préparer le devis → Envoyer.
+3. Admin → Demandes de devis → la demande → Préparer le devis → Envoyer.
 4. Copier le lien « Page du client » de la carte Devis et l'ouvrir dans une fenêtre privée.
 5. Accepter : on arrive sur le paiement. Le formulaire de carte n'apparaît qu'avec les clés Stripe de test (`STRIPE_SECRET_KEY` côté back), absentes en local.
 
