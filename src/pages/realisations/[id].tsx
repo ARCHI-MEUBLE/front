@@ -27,23 +27,33 @@ export const getServerSideProps: GetServerSideProps<RealisationPageProps> = asyn
   return { props: { realisation } };
 };
 
-function projectYear(dateProjet: string): string | null {
-  const parsed = new Date(dateProjet);
-  return isNaN(parsed.getTime()) ? null : String(parsed.getFullYear());
+// La date se saisit librement dans l'admin (« 2024 », « Mai 2024 ») : affichée telle quelle, sauf une date complète
+function displayDate(dateProjet: string): string | null {
+  const value = dateProjet?.trim();
+  if (!value) return null;
+  if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return value;
+  const parsed = new Date(value);
+  return isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 export default function RealisationPage({ realisation }: RealisationPageProps) {
-  const { titre, lieu, dimensions, description, categorie } = realisation;
-  const year = projectYear(realisation.date_projet);
+  const { titre, lieu, dimensions, description, categorie, materiaux, finition, poignees, amenagements } = realisation;
+  const dureeFabrication = realisation.duree_fabrication;
+  const date = displayDate(realisation.date_projet);
   const images = [...(realisation.images ?? [])].sort((a, b) => a.ordre - b.ordre);
   const place = lieu ? ` à ${lieu}` : "";
   const facts = [
     lieu && { label: "Lieu", value: lieu },
     dimensions && { label: "Dimensions", value: dimensions },
+    date && { label: "Date", value: date },
     categorie && { label: "Type de meuble", value: categorie },
-    year && { label: "Année", value: year },
+    materiaux && { label: "Matériaux", value: materiaux },
+    finition && { label: "Finition", value: finition },
+    poignees && { label: "Poignées", value: poignees },
+    amenagements && { label: "Aménagements", value: amenagements },
+    dureeFabrication && { label: "Fabrication", value: dureeFabrication },
   ].filter(Boolean) as { label: string; value: string }[];
   const path = `/realisations/${realisation.id}`;
 
@@ -76,17 +86,6 @@ export default function RealisationPage({ realisation }: RealisationPageProps) {
           {description && <p className="mt-5 whitespace-pre-line text-lead text-black/85">{description}</p>}
         </header>
 
-        {facts.length > 0 && (
-          <dl className="mt-8 grid max-w-3xl grid-cols-2 gap-x-8 gap-y-4 border-y border-black/10 py-5 sm:grid-cols-4">
-            {facts.map((fact) => (
-              <div key={fact.label}>
-                <dt className="eyebrow text-black/55">{fact.label}</dt>
-                <dd className="m-0 mt-1 text-sm font-medium text-black">{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
         {images.length > 0 && (
           <div className="mt-10 grid gap-4 sm:grid-cols-2">
             {images.map((image, index) => (
@@ -102,6 +101,17 @@ export default function RealisationPage({ realisation }: RealisationPageProps) {
               </figure>
             ))}
           </div>
+        )}
+
+        {facts.length > 0 && (
+          <dl className="mt-8 grid max-w-3xl grid-cols-2 gap-x-8 gap-y-4 border-y border-black/10 py-5 sm:grid-cols-4">
+            {facts.map((fact) => (
+              <div key={fact.label}>
+                <dt className="eyebrow text-black/55">{fact.label}</dt>
+                <dd className="m-0 mt-1 text-sm font-medium text-black">{fact.value}</dd>
+              </div>
+            ))}
+          </dl>
         )}
 
         <section className="mt-14 max-w-3xl rounded border border-black/10 bg-white p-6 sm:p-8">

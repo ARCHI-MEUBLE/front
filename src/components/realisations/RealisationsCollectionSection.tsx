@@ -1,5 +1,5 @@
 import { HOME_SECTION_NO_TOP } from "@/components/home/homeLayout";
-import { RealisationCard, RealisationData, RealisationImage } from "@/components/realisations/RealisationCard";
+import { RealisationCard, RealisationData } from "@/components/realisations/RealisationCard";
 import { EmptyState } from "@/components/shared/EmptyState";
 
 export type RealisationCategory = { slug: string; name: string };
@@ -12,7 +12,6 @@ export function RealisationsCollectionSection({
   onRetry,
   selectedCategory,
   onCategoryChange,
-  onGalleryOpen,
 }: {
   realisations: RealisationData[];
   categories: RealisationCategory[];
@@ -21,20 +20,23 @@ export function RealisationsCollectionSection({
   onRetry: () => void;
   selectedCategory: string;
   onCategoryChange: (slug: string) => void;
-  onGalleryOpen: (images: RealisationImage[], startIndex: number) => void;
 }) {
   return (
     <section
       aria-labelledby="real-projets"
       className={HOME_SECTION_NO_TOP}
-      style={{ paddingTop: "clamp(80px,10vw,144px)" }}
+      style={{ paddingTop: "clamp(20px,2.5vw,32px)" }}
     >
-      <div className="sticky top-[68px] z-10 mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-black/15 bg-am-paper/95 py-4 backdrop-blur-md">
-        <h2 id="real-projets" className="m-0 text-subheading text-black">
-          Explorez nos projets
-        </h2>
-        {categories.length > 1 && (
-          <div role="tablist" aria-label="Filtrez par type de réalisation" className="flex flex-wrap gap-2">
+      <h2 id="real-projets" className="sr-only">
+        Explorez nos projets
+      </h2>
+      {categories.length > 1 && (
+        <div className="sticky top-[68px] z-10 mb-6 border-b border-black/15 bg-am-paper/95 py-3 backdrop-blur-md">
+          <div
+            role="tablist"
+            aria-label="Filtrez par type de réalisation"
+            className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-0 [&::-webkit-scrollbar]:hidden"
+          >
             {categories.map((category) => {
               const isActive = category.slug === selectedCategory;
               return (
@@ -44,7 +46,7 @@ export function RealisationsCollectionSection({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => onCategoryChange(category.slug)}
-                  className={`min-h-10 rounded-full border px-3.5 py-2 text-[14px] ${
+                  className={`min-h-10 flex-none whitespace-nowrap rounded-full border px-3.5 py-2 text-[14px] ${
                     isActive ? "border-black bg-am-navy text-white" : "border-black/15 bg-white text-black"
                   }`}
                 >
@@ -53,11 +55,11 @@ export function RealisationsCollectionSection({
               );
             })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-3.5">
               <div className="animate-pulse rounded bg-am-mist/25" style={{ aspectRatio: "4/5" }} />
@@ -88,9 +90,9 @@ export function RealisationsCollectionSection({
           />
         )
       ) : (
-        <div className="grid grid-cols-1 gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
           {realisations.map((realisation) => (
-            <RealisationCard key={realisation.id} realisation={realisation} onGalleryOpen={onGalleryOpen} />
+            <RealisationCard key={realisation.id} realisation={realisation} />
           ))}
         </div>
       )}

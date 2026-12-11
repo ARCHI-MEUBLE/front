@@ -31,6 +31,11 @@ export interface Realisation {
   categorie: string;
   lieu: string;
   dimensions: string;
+  materiaux?: string | null;
+  finition?: string | null;
+  poignees?: string | null;
+  amenagements?: string | null;
+  duree_fabrication?: string | null;
   created_at: string;
 }
 
@@ -41,6 +46,11 @@ type FormState = {
   categorie: string;
   lieu: string;
   dimensions: string;
+  materiaux: string;
+  finition: string;
+  poignees: string;
+  amenagements: string;
+  duree_fabrication: string;
   imagePath: string;
 };
 
@@ -51,6 +61,11 @@ const EMPTY_FORM: FormState = {
   categorie: '',
   lieu: '',
   dimensions: '',
+  materiaux: '',
+  finition: '',
+  poignees: '',
+  amenagements: '',
+  duree_fabrication: '',
   imagePath: '',
 };
 
@@ -184,6 +199,11 @@ export function DashboardRealisations() {
       categorie: real.categorie || '',
       lieu: real.lieu || '',
       dimensions: real.dimensions || '',
+      materiaux: real.materiaux || '',
+      finition: real.finition || '',
+      poignees: real.poignees || '',
+      amenagements: real.amenagements || '',
+      duree_fabrication: real.duree_fabrication || '',
       imagePath: real.image_url || '',
     });
     setPreview(real.image_url);
@@ -326,6 +346,29 @@ export function DashboardRealisations() {
               <div className="space-y-2">
                 <Label htmlFor="dimensions">Dimensions</Label>
                 <Input id="dimensions" name="dimensions" value={formState.dimensions} onChange={handleInputChange} placeholder="Ex: 3.2m x 2.8m" />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <p className="text-sm font-medium">Détails techniques <span className="font-normal text-muted-foreground">(facultatifs, affichés sous les photos s&apos;ils sont remplis)</span></p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="materiaux">Matériaux</Label>
+                <Input id="materiaux" name="materiaux" value={formState.materiaux} onChange={handleInputChange} placeholder="Ex: Chêne massif, panneau mélaminé" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="finition">Finition / couleur</Label>
+                <Input id="finition" name="finition" value={formState.finition} onChange={handleInputChange} placeholder="Ex: Blanc mat, vernis naturel" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="poignees">Poignées</Label>
+                <Input id="poignees" name="poignees" value={formState.poignees} onChange={handleInputChange} placeholder="Ex: Bouton laiton, sans poignée" />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="duree_fabrication">Durée de fabrication</Label>
+                <Input id="duree_fabrication" name="duree_fabrication" value={formState.duree_fabrication} onChange={handleInputChange} placeholder="Ex: 3 semaines" />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="amenagements">Aménagements</Label>
+                <Input id="amenagements" name="amenagements" value={formState.amenagements} onChange={handleInputChange} placeholder="Ex: 4 portes, 3 tiroirs, 6 étagères, éclairage LED" />
               </div>
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="image">Image du projet</Label>
