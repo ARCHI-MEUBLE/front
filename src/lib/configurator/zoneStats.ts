@@ -46,6 +46,8 @@ export interface ZoneStats {
   niches: number;
   lights: number;
   cableHoles: number;
+  // Tablettes mobiles : étagères dont les plaques latérales portent des trous de perçage (voir movableShelves.ts)
+  movableShelves: number;
   dressings: number;
 }
 
@@ -57,6 +59,7 @@ export function computeZoneStats(root: Zone): ZoneStats {
     niches: 0,
     lights: 0,
     cableHoles: 0,
+    movableShelves: countMovableShelves(root),
     dressings: 0,
   };
 
@@ -109,6 +112,28 @@ export function canKeepDividers(zone: Zone): boolean {
 // Une planche sépare le niveau `index` du suivant (index 0 = limite entre les deux premiers niveaux)
 export function hasDividerBetween(zone: Zone, index: number): boolean {
   return zone.keepDividers === true || !drawerPairs(zone)[index];
+}
+
+// Une planche existe sous le niveau `index` d'une division horizontale, et le client en a fait une tablette mobile
+// (`movableShelfBelow` sur le niveau qui la surmonte, voir movableShelves.ts)
+export function isMovableDivider(zone: Zone, index: number): boolean {
+  const children = zone.children ?? [];
+  // La dernière zone d'un groupe n'a pas d'étagère dessous : son choix, s'il en reste un, est sans objet
+  return zone.type === 'horizontal' && index >= 0 && index < children.length - 1 && children[index].movableShelfBelow === true && hasDividerBetween(zone, index);
+}
+
+// Nombre de tablettes mobiles du meuble (un choix devenu sans objet, faute de planche dessous, ne compte pas)
+export function countMovableShelves(root: Zone): number {
+  let count = 0;
+  const visit = (zone: Zone) => {
+    const children = zone.children ?? [];
+    if (zone.type === 'horizontal') {
+      for (let index = 0; index < children.length - 1; index++) if (isMovableDivider(zone, index)) count += 1;
+    }
+    children.forEach(visit);
+  };
+  visit(root);
+  return count;
 }
 
 // Épaisseur (mm ou m, comme `thickness`) retirée entre deux colonnes d'une division verticale. Une division

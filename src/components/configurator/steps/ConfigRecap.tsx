@@ -76,6 +76,7 @@ export default function ConfigRecap({
     stats.niches > 0 && plural(stats.niches, 'niche'),
     stats.lights > 0 && `${stats.lights} × éclairage LED`,
     stats.cableHoles > 0 && plural(stats.cableHoles, 'passe-câble'),
+    stats.movableShelves > 0 && plural(stats.movableShelves, 'tablette mobile'),
     stats.dressings > 0 && plural(stats.dressings, 'penderie'),
   ].filter(Boolean) as string[];
 

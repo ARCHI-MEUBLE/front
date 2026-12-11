@@ -45,7 +45,7 @@ export function buildLlmsTxt(models: Link[], advice: Link[]): string {
       `- Zone de pose : Lille et la métropole lilloise (${CITIES.join(", ")}). Le meuble peut aussi être livré en kit, à monter soi-même.`,
       "- Fonctionnement : 1. le client dessine son meuble dans le configurateur 3D (largeur, hauteur, profondeur, colonnes, portes, tiroirs, teintes) ; 2. le meuble est fabriqué à l'atelier ; 3. il est posé chez le client, ou livré en kit.",
       "- Délai : environ 30 jours de fabrication après validation du devis et prise de mesures sur place.",
-      "- Largeur d'un meuble : de 300 à 5000 mm.",
+      "- Largeur d'un meuble : de 300 à 6000 mm.",
       "- Contact : téléphone +33 6 01 06 28 67, e-mail pro.archimeuble@gmail.com, formulaire de devis en ligne.",
     ].join("\n"),
     [

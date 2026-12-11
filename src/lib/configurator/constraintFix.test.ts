@@ -95,9 +95,9 @@ describe('fixConstraintIssues', () => {
   });
 
   it('brings dimensions back within limits', () => {
-    const fix = fixConstraintIssues(leaf('root'), dims(1000, 2500));
-    expect(fix.dims.height).toBe(2200);
-    expect(fix.changes).toContain('Hauteur ramenée à 220 cm.');
+    const fix = fixConstraintIssues(leaf('root'), dims(1000, 2800));
+    expect(fix.dims.height).toBe(2500);
+    expect(fix.changes).toContain('Hauteur ramenée à 250 cm.');
   });
 
   it('leaves a buildable furniture unchanged', () => {

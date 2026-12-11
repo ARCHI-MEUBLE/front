@@ -21,7 +21,7 @@ export type Gesture = [gesture: string, effect: string];
 
 // Typographie française : espace insécable dans les guillemets et devant « : ? ! ; », sans quoi une ligne de la
 // bulle peut commencer par un guillemet fermant ou un deux-points
-const typeset = (text: string) => text.replace(/« /g, '« ').replace(/ ([»:?!;])/g, ' $1');
+export const typeset = (text: string) => text.replace(/« /g, '« ').replace(/ ([»:?!;])/g, ' $1');
 
 function typesetContent<T extends StepHelpContent>(content: T): T {
   return {
@@ -123,28 +123,31 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     ],
     tips: ['Un doute sur une teinte ? « Commander des échantillons » vous permet de la voir en vrai.'],
   },
-  [STEP.OPENINGS]: {
+  [STEP.HANDLES]: {
     purpose: 'Choisissez comment s’ouvrent vos portes et vos tiroirs : le type de poignée, puis son modèle.',
     actions: [
-      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système sans poignée ».',
+      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système push lâche » (sans poignée, la façade s’ouvre d’une pression).',
       'Choisissez ensuite un modèle : il se pose sur toutes les portes et tous les tiroirs du meuble.',
       'Pour une poignée différente, cliquez sur une porte ou un tiroir du meuble et choisissez son modèle.',
     ],
     tips: [
       'Les portes et tiroirs « Push » s’ouvrent d’une pression : ils n’ont pas de poignée.',
-      'Les portes coulissantes ne prennent qu’une poignée encastrée.',
+      'Les portes coulissantes ne prennent qu’une poignée encastrée : le « Système push lâche » leur est refusé, elles se tirent par leur poignée.',
       'Sans porte ni tiroir, rien à choisir ici : passez à l’étape suivante.',
     ],
   },
   [STEP.FINISHES]: {
     purpose: 'Ajoutez les derniers détails, vérifiez tout, puis demandez votre devis.',
     actions: [
-      'Cliquez sur un compartiment pour y ajouter un éclairage LED, une penderie ou un passe-câble.',
+      'Cliquez sur un compartiment pour y ajouter un éclairage LED, une penderie ou un passe-câble, ou pour rendre mobile l’étagère au-dessus ou en dessous de lui.',
       'Choisissez « En kit » pour le monter vous-même, ou « Posé par un artisan » pour qu’un menuisier le monte et l’installe chez vous.',
       'Relisez le récapitulatif : mesures, matière, façades, poignées et prix.',
       'Tout est bon ? Demandez votre devis avec le bouton à côté du prix.',
     ],
-    tips: ['« Voir chez moi » montre le meuble dans votre pièce, à taille réelle, avec un téléphone ou une tablette.'],
+    tips: [
+      'Une tablette mobile a de petits trous de perçage dans les plaques latérales, au-dessus et en dessous : on peut la monter ou la descendre. Le choix se fait étagère par étagère.',
+      '« Voir chez moi » montre le meuble dans votre pièce, à taille réelle, avec un téléphone ou une tablette.',
+    ],
   },
 };
 

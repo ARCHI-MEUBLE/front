@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useEffect } from 'react';
 import toast from 'react-hot-toast';
 import ZoneCanvas, { type PlanDimensionEditing } from './ZoneCanvas';
-import ZoneControls, { SelectedZoneDimensions, type ZoneControlSection } from './ZoneControls';
+import ZoneControls, { SelectedZoneDimensions, type AdjacentShelf, type ZoneControlSection } from './ZoneControls';
 import { Zone, ZoneContent } from './types';
 import { setZoneFacade } from '@/lib/configurator/zoneFacades';
 import { selectionSizeMm } from '@/lib/configurator/zoneSelection';
@@ -13,6 +13,7 @@ import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import type { DimensionKey } from '@/lib/configurator/constraints';
 import { clampFurnitureDimension, planResizeNotice, resizeFromPlan } from '@/lib/configurator/planDimensions';
+import { isMovableShelf, shelvesAround, toggleMovableShelf } from '@/lib/configurator/movableShelves';
 
 export { default as PanelPlanCanvas } from './PanelPlanCanvas';
 export type { ZoneControlSection } from './ZoneControls';
@@ -386,6 +387,21 @@ export default function ZoneEditor({
     [rootZone, onRootZoneChange, onToggleCableHole]
   );
 
+  // Tablette mobile : les étagères au-dessus et en dessous du compartiment sélectionné, et leur choix. Une seule
+  // zone sélectionnée, et un compartiment : un groupe n'a pas d'étagère « à lui ».
+  const adjacentShelves = useMemo(() => {
+    if (selectedZoneIds.length !== 1 || selectedZone.type !== 'leaf') return undefined;
+    const around = shelvesAround(rootZone, selectedZone.id);
+    const withChoice = (shelf: { zoneId: string } | null): AdjacentShelf | null =>
+      shelf && { zoneId: shelf.zoneId, mobile: isMovableShelf(rootZone, shelf) };
+    return { above: withChoice(around.above), below: withChoice(around.below) };
+  }, [rootZone, selectedZone, selectedZoneIds.length]);
+
+  const toggleMovableShelfOf = useCallback(
+    (shelfZoneId: string) => onRootZoneChange(toggleMovableShelf(rootZone, { zoneId: shelfZoneId })),
+    [rootZone, onRootZoneChange]
+  );
+
   // Garder (ou non) la planche entre deux tiroirs empilés d'une division horizontale
   const toggleKeepDividers = useCallback(
     (zoneId: string) => {
@@ -596,15 +612,17 @@ export default function ZoneEditor({
       if (notice) toast(notice, { id: 'plan-dimension', duration: 5000 });
     };
     return {
-      onResizeZone: (zoneId, axis, interiorMm) => {
-        const result = resizeFromPlan(rootZone, zoneId, axis, interiorMm, frame);
+      // `extraMm` : planches comprises dans la valeur saisie sur une chaîne de cotes (taille extérieure). Trop petite pour
+      // les contenir, la valeur revient à la plus petite case possible, que la phrase affichée explique.
+      onResizeZone: (zoneId, axis, valueMm, extraMm = 0) => {
+        const result = resizeFromPlan(rootZone, zoneId, axis, Math.max(1, valueMm - extraMm), frame);
         if (!result) return;
         if (result.kind === 'zone') {
           if (result.root !== rootZone) onRootZoneChange(result.root);
         } else {
           onFurnitureDimensionChange(result.axis, result.furnitureMm);
         }
-        notify(planResizeNotice(result));
+        notify(planResizeNotice(result, extraMm));
       },
       onFurnitureDimensionChange: (key, valueMm) => {
         const { valueMm: applied, notice } = clampFurnitureDimension(key, valueMm);
@@ -838,6 +856,8 @@ export default function ZoneEditor({
             onSetSplitRatios={setSplitRatios}
             onToggleLight={onToggleLight || toggleLight}
             onToggleCableHole={onToggleCableHole || toggleCableHole}
+            adjacentShelves={adjacentShelves}
+            onToggleMovableShelf={toggleMovableShelfOf}
             onToggleKeepDividers={toggleKeepDividers}
             onToggleDressing={onToggleDressing || toggleDressing}
             onApplyNoBack={onApplyNoBack || applyNoBack}

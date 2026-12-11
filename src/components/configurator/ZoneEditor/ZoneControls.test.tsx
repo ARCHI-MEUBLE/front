@@ -1,10 +1,11 @@
+import type { ComponentProps } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ZoneControls from './ZoneControls';
 import type { Zone } from './types';
 
-function renderAccessories(zone: Zone) {
-  const handlers = { onToggleLight: vi.fn(), onSetLightColor: vi.fn() };
+function renderAccessories(zone: Zone, extra: Partial<ComponentProps<typeof ZoneControls>> = {}) {
+  const handlers = { onToggleLight: vi.fn(), onSetLightColor: vi.fn(), onToggleMovableShelf: vi.fn() };
   render(
     <ZoneControls
       selectedZone={zone}
@@ -16,6 +17,7 @@ function renderAccessories(zone: Zone) {
       onSetSplitRatio={() => {}}
       sections={['accessories']}
       {...handlers}
+      {...extra}
     />
   );
   return handlers;
@@ -47,5 +49,42 @@ describe('ZoneControls LED housing colour', () => {
   it('says what the LED is: a flat 88 × 67 mm spot', () => {
     renderAccessories({ id: 'a', type: 'leaf', content: 'empty' });
     expect(screen.getByText('Spot plat 88 × 67 mm')).toBeInTheDocument();
+  });
+});
+
+describe('ZoneControls tablette mobile', () => {
+  const zone: Zone = { id: 'b', type: 'leaf', content: 'empty' };
+
+  it('offers one switch per shelf around the compartment, each for its own shelf', () => {
+    const { onToggleMovableShelf } = renderAccessories(zone, {
+      adjacentShelves: { above: { zoneId: 'a', mobile: false }, below: { zoneId: 'b', mobile: true } },
+    });
+    const above = screen.getByRole('button', { name: /Tablette mobile · étagère du dessus/ });
+    const below = screen.getByRole('button', { name: /Tablette mobile · étagère du dessous/ });
+    expect(above).toHaveAttribute('aria-pressed', 'false');
+    expect(below).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(above);
+    expect(onToggleMovableShelf).toHaveBeenLastCalledWith('a');
+    fireEvent.click(below);
+    expect(onToggleMovableShelf).toHaveBeenLastCalledWith('b');
+  });
+
+  it('offers only the shelf that exists on the top or bottom compartment', () => {
+    renderAccessories(zone, { adjacentShelves: { above: null, below: { zoneId: 'b', mobile: false } } });
+    expect(screen.queryByRole('button', { name: /étagère du dessus/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /étagère du dessous/ })).toBeEnabled();
+  });
+
+  it('says there is no shelf to make mobile, and how to add one', () => {
+    renderAccessories(zone, { adjacentShelves: { above: null, below: null } });
+    const row = screen.getByRole('button', { name: /Tablette mobile/ });
+    expect(row).toBeDisabled();
+    expect(screen.getByText(/ajoutez-en à l'étape Division/)).toBeInTheDocument();
+  });
+
+  it('is not offered where the shelves are unknown', () => {
+    renderAccessories(zone);
+    expect(screen.queryByRole('button', { name: /Tablette mobile/ })).toBeNull();
   });
 });

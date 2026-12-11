@@ -245,6 +245,31 @@ describe('buildFurnitureSpec', () => {
     expect(text).toContain('façade sur tout ce groupe : Double Porte');
   });
 
+  it('tells the workshop which shelves are mobile, level by level', () => {
+    const root: Zone = {
+      id: 'root',
+      type: 'vertical',
+      children: [
+        {
+          id: 'c0',
+          type: 'horizontal',
+          children: [
+            { id: 'c0-0', type: 'leaf', content: 'empty', movableShelfBelow: true },
+            { id: 'c0-1', type: 'leaf', content: 'empty' },
+            { id: 'c0-2', type: 'leaf', content: 'empty', movableShelfBelow: true },
+          ],
+        },
+        { id: 'c1', type: 'leaf', content: 'empty' },
+      ],
+    };
+    const text = spec({ ...CONFIG, useMultiColor: false, advancedZones: root });
+    expect(text).toContain('1 tablette mobile');
+    expect(text).toContain('tablette mobile : étagère sous le niveau 1');
+    expect(text).toContain('petits trous');
+    // Le dernier niveau n'a pas d'étagère dessous : son choix ne compte pas
+    expect(text).not.toContain('niveau 3');
+  });
+
   it('says a push facade has no handle and a sliding door without a flush model has none', () => {
     const root: Zone = {
       id: 'root',
