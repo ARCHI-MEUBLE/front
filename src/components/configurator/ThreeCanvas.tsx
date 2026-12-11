@@ -1859,7 +1859,7 @@ export function Furniture({
         {/* Plateau de meuble : une planche de plus, posée sur le caisson et les bords arrondis, d'une seule pièce sur
             toute la largeur, dans sa propre couleur. Hors du groupe du caisson (recentré entre les arrondis) : il est
             centré sur le meuble entier. Jamais retiré par l'outil planches : il s'enlève avec son bouton, à l'étape
-            Portes & tiroirs. */}
+            Base & bords. */}
         {worktop > 0 && (
             <WorktopPanel
                 outline={worktopShape}

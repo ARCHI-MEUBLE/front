@@ -104,7 +104,7 @@ const WORKTOP_THICKNESS_MM = WORKTOP_THICKNESS_M * 1000;
 const lockedReasons = (plinthHeightMm: number): Record<NonNullable<ChainSegment['locked']>, string> => ({
     rounded: "La largeur d'un arrondi se choisit à l'étape Base & bords.",
     socle: `Le socle mesure ${plinthHeightMm} mm de haut. La hauteur d'un caisson bois se choisit à l'étape Base & bords.`,
-    worktop: `Le plateau fait toujours ${WORKTOP_THICKNESS_MM} mm d'épaisseur. Il s'ajoute ou se retire à l'étape Portes & tiroirs.`,
+    worktop: `Le plateau fait toujours ${WORKTOP_THICKNESS_MM} mm d'épaisseur. Il s'ajoute ou se retire à l'étape Base & bords.`,
 });
 
 // Cotes saisies dans le plan. Absent : le plan se lit seulement (consultation, récapitulatif)

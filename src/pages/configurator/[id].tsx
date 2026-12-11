@@ -431,7 +431,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Défonce pour plinthe (mm) : seulement affichée/utile pour un caisson bois (socle === 'wood')
   const [plintheDefonceHeight, setPlintheDefonceHeight] = useState(PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM);
   const [plintheDefonceWidth, setPlintheDefonceWidth] = useState(PLINTHE_DEFONCE_DEFAULT_WIDTH_MM);
-  // Plateau de meuble (étape Portes & tiroirs) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
+  // Plateau de meuble (étape Base & bords) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
   // socle (voir lib/configurator/worktop.ts)
   const [worktop, setWorktop] = useState(false);
   // Jonction du plateau avec les portes, en applique seulement : il avance sur leur façade, ou elles montent le couvrir
@@ -3188,6 +3188,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             furnitureDepthMm={depth}
                           />
                         </StepSection>
+
+                        <StepSection title="Plateau" aside="Pour tout le meuble">
+                          <WorktopToggle
+                            checked={worktop}
+                            onChange={setWorktop}
+                            mountingStyle={mountingStyle}
+                            joint={worktopJoint}
+                            onJointChange={setWorktopJoint}
+                          />
+                        </StepSection>
                       </>
                     )}
 
@@ -3211,16 +3221,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       <>
                         <StepSection title="Montage des façades" aside="Pour tout le meuble">
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
-                        </StepSection>
-
-                        <StepSection title="Plateau" aside="Pour tout le meuble">
-                          <WorktopToggle
-                            checked={worktop}
-                            onChange={setWorktop}
-                            mountingStyle={mountingStyle}
-                            joint={worktopJoint}
-                            onJointChange={setWorktopJoint}
-                          />
                         </StepSection>
 
                         <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
