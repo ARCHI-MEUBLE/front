@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { HOME_MONO, HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_MONO, HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 import { TESTIMONIALS, avatarUrl } from "@/components/home/homeData";
 import { RatingStars } from "@/components/shared/RatingStars";
 import { useSiteRating } from "@/hooks/useSiteRating";
@@ -14,7 +14,7 @@ export function TestimonialsSection() {
   const featured = TESTIMONIALS.filter((testimonial) => FEATURED.includes(testimonial.name));
 
   return (
-    <section id="avis" aria-labelledby="avis-title" className={HOME_SECTION}>
+    <section id="avis" aria-labelledby="avis-title" className={HOME_SECTION_COMPACT}>
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-4">
           <h2 id="avis-title" className="m-0 text-title text-black">Ils l&apos;ont fait faire.</h2>

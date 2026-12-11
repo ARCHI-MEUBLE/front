@@ -5,7 +5,7 @@ import { HOME_MONO, HOME_MONO_SM, HOME_PILL_OUTLINE, HOME_PILL_WINE, HOME_SECTIO
 // Repères lus d'un coup d'œil sous le bandeau : ce qui distingue un meuble sur mesure d'un meuble de magasin
 const KEY_FACTS = [
   { label: "Dimensions", value: "Au millimètre, jusqu'à 6 m" },
-  { label: "Fabrication", value: "Dans notre atelier à Lille" },
+  { label: "Fabrication", value: "Dans la métropole Lilloise" },
   { label: "Pose", value: "Chez vous, ou en kit" },
 ];
 
