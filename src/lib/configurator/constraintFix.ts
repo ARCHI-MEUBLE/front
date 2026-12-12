@@ -21,6 +21,9 @@ import {
 } from './constraints';
 import { getChildRatios, isDoorContent, isDrawerContent, totalHorizontalGap, verticalGapAt } from './zoneStats';
 import { SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
+import type { MountingStyle } from './worktop';
+import { tallestDrawerModelFitting } from './drawerFacade';
+import { formatCm, formatCmUp, resolveZoneDrawerModel } from './drawerModels';
 
 /**
  * Correction automatique d'un meuble hors limites de fabrication (bouton « Corriger ») : on garde ce que le
@@ -46,6 +49,8 @@ type Dims = {
   hasSocle?: boolean;
   hasWorktop?: boolean;
   plinthMm?: number;
+  // Montage des façades (applique sans valeur) : il décide de la profondeur minimale d'un tiroir
+  mountingStyle?: MountingStyle;
 };
 
 export interface ConstraintFix {
@@ -173,7 +178,14 @@ function splitIntoColumns(zone: Zone, count: number, taken: Set<string>): Zone {
 // ── Correction ───────────────────────────────────────────────────────────────
 
 // Façade qui ne tient pas dans `width` : adaptée si possible, sinon retirée (undefined)
-function fixFacade(content: ZoneContent, width: number, depth: number, changes: string[]): ZoneContent | undefined {
+function fixFacade(
+  content: ZoneContent,
+  width: number,
+  height: number,
+  depth: number,
+  mounting: MountingStyle,
+  changes: string[]
+): ZoneContent | undefined {
   if (PLAIN_DOORS.includes(content) && width > DOOR_LEAF_WIDTH.max + 0.5 && width <= DOOR_LEAF_WIDTH.max * 2 + 0.5) {
     changes.push(`Porte de ${cm(width)} remplacée par une double porte.`);
     return 'door_double';
@@ -191,10 +203,24 @@ function fixFacade(content: ZoneContent, width: number, depth: number, changes: 
     changes.push(`Porte coulissante de ${cm(width)} remplacée par une porte simple.`);
     return 'door';
   }
-  const availability = facadeAvailability(content, width, depth);
+  const availability = facadeAvailability(content, width, depth, {}, { mountingStyle: mounting, zoneHeightMm: height });
   if (availability.allowed) return content;
   changes.push(`Retiré : ${FACADE_NAMES[content] ?? 'façade'} de ${cm(width)} de large (${availability.reason?.toLowerCase()}).`);
   return undefined;
+}
+
+// Tiroir dont la référence est plus haute que son compartiment : la plus haute qui tient dans le compartiment et dans la
+// profondeur du meuble est posée à la place, le tiroir reste (fixFacade a déjà retiré ceux pour lesquels aucune ne tient)
+function fitDrawerModel(zone: Zone, h: number, depth: number, mounting: MountingStyle, changes: string[]): Zone {
+  if (!isDrawerContent(zone.content)) return zone;
+  const model = resolveZoneDrawerModel(zone);
+  if (h >= model.minHeightMm - 0.5) return zone;
+  const replacement = tallestDrawerModelFitting(depth, h, mounting);
+  if (!replacement) return zone;
+  changes.push(
+    `Tiroir ${model.name} remplacé par un ${replacement.name} : compartiment de ${formatCm(h)} de haut (min ${formatCmUp(model.minHeightMm)}).`
+  );
+  return { ...zone, drawerModelId: replacement.key };
 }
 
 // Une colonne reçoit la porte du groupe, sauf si elle a déjà sa façade (ou une niche, qui reste ouverte)
@@ -228,29 +254,30 @@ function spreadDoorOverColumns(zone: Zone, w: number, changes: string[]): Zone {
   return { ...group, children };
 }
 
-function fixZone(zone: Zone, w: number, h: number, depth: number, taken: Set<string>, changes: string[]): Zone {
+function fixZone(zone: Zone, w: number, h: number, depth: number, mounting: MountingStyle, taken: Set<string>, changes: string[]): Zone {
   // Trop large pour ce qu'elle contient : partagée en colonnes, que l'on vérifie ensuite une à une
   if (zone.type !== 'vertical') {
     const limit = widthLimit(zone);
     if (w > limit.max + 0.5) {
       const count = Math.ceil((w - 0.5) / limit.max);
       changes.push(`Partie de ${cm(w)} de large partagée en ${count} colonnes de ${cm(w / count)} (${limit.cause}).`);
-      return fixZone(splitIntoColumns(zone, count, taken), w, h, depth, taken, changes);
+      return fixZone(splitIntoColumns(zone, count, taken), w, h, depth, mounting, taken, changes);
     }
   } else if (zone.children?.length && hasFacade(zone.doorContent) && w > facadeLimit(zone.doorContent).max + 0.5) {
-    return fixZone(spreadDoorOverColumns(zone, w, changes), w, h, depth, taken, changes);
+    return fixZone(spreadDoorOverColumns(zone, w, changes), w, h, depth, mounting, taken, changes);
   }
 
   let next: Zone = { ...zone };
 
   if (hasFacade(next.doorContent)) {
-    const door = fixFacade(next.doorContent!, w, depth, changes);
+    const door = fixFacade(next.doorContent!, w, h, depth, mounting, changes);
     if (door) next.doorContent = door;
     else delete next.doorContent;
   }
 
   if (isLeaf(next)) {
-    if (hasFacade(next.content)) next.content = fixFacade(next.content!, w, depth, changes) ?? 'empty';
+    if (hasFacade(next.content)) next.content = fixFacade(next.content!, w, h, depth, mounting, changes) ?? 'empty';
+    next = fitDrawerModel(next, h, depth, mounting, changes);
     if (hasRail(next)) {
       const rail = hangingRailAvailability(w, h, depth);
       if (!rail.allowed) {
@@ -283,7 +310,7 @@ function fixZone(zone: Zone, w: number, h: number, depth: number, taken: Set<str
       if (kept < 2) {
         changes.push(`Division retirée : trop petite pour plusieurs ${unit}.`);
         const { children: _children, splitRatio: _ratio, splitRatios: _ratios, doorContent, ...rest } = next;
-        return fixZone({ ...rest, type: 'leaf', content: doorContent ?? 'empty' }, w, h, depth, taken, changes);
+        return fixZone({ ...rest, type: 'leaf', content: doorContent ?? 'empty' }, w, h, depth, mounting, taken, changes);
       }
       changes.push(`${count} ${unit} ${reduced} à ${kept} (${cm(min)} minimum ${each}).`);
       next = { ...next, children: next.children!.slice(0, kept), ...equalRatios(kept) };
@@ -291,7 +318,7 @@ function fixZone(zone: Zone, w: number, h: number, depth: number, taken: Set<str
   }
 
   const sizes = childInteriorSizes(next, w, h);
-  next.children = next.children!.map((child, i) => fixZone(child, sizes[i].width, sizes[i].height, depth, taken, changes));
+  next.children = next.children!.map((child, i) => fixZone(child, sizes[i].width, sizes[i].height, depth, mounting, taken, changes));
   return next;
 }
 
@@ -330,7 +357,7 @@ export function fixConstraintIssues(root: Zone, dims: Dims): ConstraintFix {
   for (let pass = 0; pass < 8 && findConstraintIssues(next, fixedDims).length > 0; pass += 1) {
     const before = changes.length;
     const interior = rootInteriorSize(innerWidth, fixedDims.height, fixedDims.hasSocle, fixedDims.hasWorktop, fixedDims.plinthMm);
-    next = fixZone(next, interior.width, interior.height, fixedDims.depth, taken, changes);
+    next = fixZone(next, interior.width, interior.height, fixedDims.depth, fixedDims.mountingStyle ?? 'applique', taken, changes);
     if (changes.length === before) break;
   }
 

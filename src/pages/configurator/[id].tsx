@@ -1135,8 +1135,10 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     () => ({
       width, height, depth, usableWidth: usableWidthMm, roundedWidth: roundedWidthMm,
       hasSocle: socle !== 'none', hasWorktop: worktop, plinthMm: plinthHeightMm(socle, socleHeight),
+      // La façade d'un tiroir prend de la profondeur au meuble (et son retrait en encastré) : le montage fixe la profondeur minimale d'un tiroir
+      mountingStyle,
     }),
-    [width, height, depth, usableWidthMm, roundedWidthMm, socle, socleHeight, worktop]
+    [width, height, depth, usableWidthMm, roundedWidthMm, socle, socleHeight, worktop, mountingStyle]
   );
   // Admin : « Ignorer les limites physiques » lève les règles de fabrication du configurateur (portes, tiroirs,
   // penderies, étagères : voir LimitOptions) ; les cotes du meuble et la taille minimale d'une case restent imposées.
@@ -2470,6 +2472,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     width: usableWidthMm,
     height,
     depth,
+    mountingStyle,
     hasSocle: socle !== 'none',
     plinthHeightMm: plinthHeightMm(socle, socleHeight),
     hasWorktop: worktop,
@@ -3158,16 +3161,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
                     {activeStep === STEP.BASE_AND_EDGES && (
                       <>
-                        <StepSection title="Socle" aside="Pour tout le meuble">
-                          <SocleSelector
-                            value={socle}
-                            onChange={setSocle}
-                            height={socleHeight}
-                            onHeightChange={setSocleHeight}
-                            defonceHeight={plintheDefonceHeight}
-                            defonceWidth={plintheDefonceWidth}
-                            onDefonceHeightChange={setPlintheDefonceHeight}
-                            onDefonceWidthChange={setPlintheDefonceWidth}
+                        <StepSection title="Plateau" aside="Pour tout le meuble">
+                          <WorktopToggle
+                            checked={worktop}
+                            onChange={setWorktop}
+                            mountingStyle={mountingStyle}
+                            joint={worktopJoint}
+                            onJointChange={setWorktopJoint}
                           />
                         </StepSection>
 
@@ -3189,13 +3189,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           />
                         </StepSection>
 
-                        <StepSection title="Plateau" aside="Pour tout le meuble">
-                          <WorktopToggle
-                            checked={worktop}
-                            onChange={setWorktop}
-                            mountingStyle={mountingStyle}
-                            joint={worktopJoint}
-                            onJointChange={setWorktopJoint}
+                        <StepSection title="Socle" aside="Pour tout le meuble">
+                          <SocleSelector
+                            value={socle}
+                            onChange={setSocle}
+                            height={socleHeight}
+                            onHeightChange={setSocleHeight}
+                            defonceHeight={plintheDefonceHeight}
+                            defonceWidth={plintheDefonceWidth}
+                            onDefonceHeightChange={setPlintheDefonceHeight}
+                            onDefonceWidthChange={setPlintheDefonceWidth}
                           />
                         </StepSection>
                       </>

@@ -6,6 +6,8 @@ import { PANEL_THICKNESS_MM, facadeAvailability, hangingRailAvailability, partSi
 import { getDivisionCount, isShelfGrid, shelfColumnWidths, type DivisionDirection } from '@/lib/configurator/zoneDivision';
 import { LED_COLORS, LED_COLOR_LABELS, LED_HOUSING_HEX, LED_SIZE_MM, parseLedColor, type LedColor } from '@/lib/configurator/zoneLight';
 import { DRAWER_MODELS, drawerModelDisabledReason, resolveZoneDrawerModel, type DrawerModel } from '@/lib/configurator/drawerModels';
+import { drawerBoxUsableDepthMm, drawerDepthOverheadMm } from '@/lib/configurator/drawerFacade';
+import type { MountingStyle } from '@/lib/configurator/worktop';
 import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
 import { DoubleDoorIcon } from './DoubleDoorIcon';
@@ -60,6 +62,8 @@ interface ZoneControlsProps {
   zoneHeightMm?: number; // Hauteur de la zone en mm
   zoneWidthMm?: number; // Largeur de la zone en mm
   depthMm?: number; // Profondeur du meuble en mm
+  // Montage des façades : il décide de la place que la façade et son retrait prennent sur la profondeur des tiroirs
+  mountingStyle?: MountingStyle;
   selectionWidthMm?: number; // Largeur totale de plusieurs compartiments sélectionnés
   isAdminCreateModel?: boolean;
   sections?: ZoneControlSection[]; // Sections à afficher (toutes par défaut)
@@ -566,6 +570,7 @@ export default function ZoneControls({
   zoneHeightMm,
   zoneWidthMm,
   depthMm,
+  mountingStyle = 'applique',
   selectionWidthMm,
   sections,
 }: ZoneControlsProps) {
@@ -581,12 +586,17 @@ export default function ZoneControls({
   const zoneWidth = zoneWidthMm ?? 0;
   const zoneHeight = zoneHeightMm ?? 0;
   const depth = depthMm ?? Infinity;
-  // Profondeur utile approchée (marge fond + montage) : juste pour griser une référence trop juste dans ce
-  // sélecteur, le calcul exact se refait dans la vue 3D (voir ThreeCanvas, resolveDrawerDepthMm).
-  const drawerUsableDepthMm = Number.isFinite(depth) ? Math.max(depth - 20, 0) : Infinity;
+  // Profondeur laissée aux parois latérales du caisson (celle des glissières du catalogue) : le meuble moins la façade,
+  // son retrait selon le montage, le fond et le jeu. C'est le même calcul que la vue 3D (voir ThreeCanvas), pour que
+  // la référence grisée ici soit bien celle qui ne tient plus dans la scène.
+  const drawerUsableDepthMm = Number.isFinite(depth) ? drawerBoxUsableDepthMm(depth, mountingStyle) : Infinity;
   const knownSize = zoneWidth > 0 && zoneHeight > 0;
+  // Hauteur du compartiment, quand elle est connue : chaque référence de tiroir a une hauteur minimale
+  const knownHeightMm = zoneHeight > 0 ? zoneHeight : undefined;
   const facadeReason = (content: ZoneContent, width = zoneWidth) =>
-    width > 0 ? facadeAvailability(content, width, depth, limitRules).reason : undefined;
+    width > 0
+      ? facadeAvailability(content, width, depth, limitRules, { mountingStyle, zoneHeightMm: knownHeightMm }).reason
+      : undefined;
   // Colonnes : chaque rangée garde la largeur de la zone. Étagères : elles se posent dans chaque colonne,
   // c'est donc la colonne la plus contraignante qui fixe le maximum. Impossible quand des groupes sont
   // imbriqués dans l'autre sens : il faut alors choisir la colonne à régler.
@@ -862,7 +872,7 @@ export default function ZoneControls({
 
           {isLeaf && (selectedZone.content === 'drawer' || selectedZone.content === 'push_drawer') && onSetDrawerModel && (
             <div className="mt-3 space-y-2">
-              <SectionLabel hint="La profondeur du caisson s'ajuste seule à celle du meuble, selon les glissières disponibles pour cette référence.">
+              <SectionLabel hint="La profondeur des glissières (côtés du caisson, derrière la façade) s'ajuste seule à celle du meuble, parmi celles disponibles pour cette référence. Une référence trop haute pour le compartiment, ou trop longue pour le meuble, est grisée.">
                 Référence du tiroir
               </SectionLabel>
               <div className="grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-4">
@@ -871,7 +881,7 @@ export default function ZoneControls({
                     key={model.key}
                     model={model}
                     selected={resolveZoneDrawerModel(selectedZone).key === model.key}
-                    disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm)}
+                    disabledReason={drawerModelDisabledReason(model, drawerUsableDepthMm, drawerDepthOverheadMm(mountingStyle), knownHeightMm)}
                     onSelect={() => onSetDrawerModel(selectedZone.id, model.key)}
                   />
                 ))}

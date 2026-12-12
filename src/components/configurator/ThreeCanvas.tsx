@@ -53,6 +53,15 @@ import {
     type ResolvedHandle,
 } from '@/lib/configurator/handles';
 import { resolveZoneDrawerModel, resolveDrawerDepthMm } from '@/lib/configurator/drawerModels';
+import {
+    BACK_PANEL_GROOVE_M,
+    BACK_PANEL_RENDER_THICKNESS_M,
+    DRAWER_FACADE_FRONT_OFFSET_M,
+    ENCASTRE_MOUNTING_OFFSET_M,
+    drawerBoxBottomM,
+    drawerBoxUsableDepthM,
+    drawerFacadeHeightM,
+} from '@/lib/configurator/drawerFacade';
 
 export type { ThreeCanvasHandle };
 
@@ -65,7 +74,7 @@ const slidingRecessOf = (door: string | null | undefined) => (door === 'sliding_
 
 // Face avant d'une façade de tiroir en applique, devant le caisson : la façade (épaisse de 0,02) est centrée 0,009 devant
 // lui, 4 mm derrière celle d'une porte (DOOR_FACE_Z)
-const DRAWER_FRONT_M = 0.009 + DRAWER_FACE_Z;
+const DRAWER_FRONT_M = DRAWER_FACADE_FRONT_OFFSET_M + DRAWER_FACE_Z;
 
 // Façades d'une feuille dessinées comme une porte
 const LEAF_DOORS = ['door', 'door_right', 'door_double', 'sliding_door', 'push_door', 'push_door_right', 'mirror_door', 'mirror_door_right'];
@@ -218,8 +227,8 @@ export function Furniture({
         // dans procedure_real.py). backPanelRenderThickness est l'épaisseur à laquelle le fond
         // est dessiné ici (simplifiée : 4mm, pas la vraie épaisseur de 19mm du panneau extérieur
         // — simplification déjà en place avant ce changement, pas quelque chose à corriger ici).
-        const backPanelGroove = 0.020;
-        const backPanelRenderThickness = 0.004;
+        const backPanelGroove = BACK_PANEL_GROOVE_M;
+        const backPanelRenderThickness = BACK_PANEL_RENDER_THICKNESS_M;
         // Position Z du centre du fond, et épaisseur vue par les étagères/cloisons pour
         // s'arrêter juste devant sa face avant (rainure + épaisseur rendue).
         const backPanelZ = -d / 2 + backPanelGroove + backPanelRenderThickness / 2;
@@ -227,7 +236,7 @@ export function Furniture({
         const compartmentGap = mountingStyle === 'encastre' ? 0 : 0.003;
         // La porte a elle-même un décalage avant fixe de 0.023 (mesh à z=0.014, profondeur 0.018) : il
         // faut le compenser pour que ce retrait soit le retrait réel, pas juste décaler le groupe.
-        const mountingOffset = mountingStyle === 'encastre' ? -0.004 - 0.023 : 0;
+        const mountingOffset = mountingStyle === 'encastre' ? ENCASTRE_MOUNTING_OFFSET_M : 0;
         const doorOverlap = mountingStyle === 'encastre' ? 0 : thickness;
         // En encastré, la porte est dans l'ouverture (4 à 22 mm derrière le bord avant) : les étagères, cloisons et
         // niches qu'elle couvre s'arrêtent 1 mm derrière elle, comme dans procedure_real.py où la porte prend son
@@ -1048,20 +1057,23 @@ export function Furniture({
                 } else if (zone.content === 'drawer' && !hideFacades) {
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
-                    // Profondeur réellement disponible jusqu'à la vraie plaque du fond, puis la plus grande
-                    // glissière de la référence posée (drawerModels.ts) qui tient dedans.
                     const drawerModel = resolveZoneDrawerModel(zone);
-                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    // La profondeur de glissière du catalogue (la plus grande de la référence posée qui tient, drawerModels.ts)
+                    // est celle des parois latérales du caisson, de l'arrière de la façade au fond du meuble : l'épaisseur de
+                    // la façade est déjà retranchée de la profondeur utile (voir drawerFacade.ts).
+                    const usableDepth = drawerBoxUsableDepthM(d, mountingOffset, leafRecess);
                     const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
+                    const drawerFacade = drawerFacadeHeightM(height, topOverlap, bottomOverlap, facadeExtraHeight);
+                    const drawerBoxBottom = drawerBoxBottomM(height, doorYOffset, facadeExtraHeight, drawerFacade, drawerModel.sideHeightMm / 1000);
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedDrawer
-                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + 0.009 - leafRecess]}
+                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + DRAWER_FACADE_FRONT_OFFSET_M - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
-                            height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
+                            height={drawerFacade}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
-                            boxBottomY={-height / 2 - doorYOffset - facadeExtraHeight / 2}
+                            boxBottomY={drawerBoxBottom}
                             boxDepth={drawerBoxDepth}
                             depth={d}
                             sideHeight={drawerModel.sideHeightMm / 1000}
@@ -1077,17 +1089,20 @@ export function Furniture({
                     const drawerHexColor = zone.zoneColor?.hex || finalDrawerColor;
                     const drawerImageUrl = zone.zoneColor?.imageUrl !== undefined ? zone.zoneColor.imageUrl : finalDrawerImageUrl;
                     const drawerModel = resolveZoneDrawerModel(zone);
-                    const usableDepth = d + mountingOffset + 0.009 - backPanelThickness - 0.004;
+                    // Voir le tiroir ci-dessus : profondeur des parois latérales, façade déjà retranchée
+                    const usableDepth = drawerBoxUsableDepthM(d, mountingOffset, leafRecess);
                     const drawerBoxDepth = resolveDrawerDepthMm(drawerModel, usableDepth * 1000) / 1000;
+                    const drawerFacade = drawerFacadeHeightM(height, topOverlap, bottomOverlap, facadeExtraHeight);
+                    const drawerBoxBottom = drawerBoxBottomM(height, doorYOffset, facadeExtraHeight, drawerFacade, drawerModel.sideHeightMm / 1000);
                     items.push(
                         <group key={zone.id} {...zoneHandlers(zone.id, true)}>
                             <AnimatedPushDrawer
-                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + 0.009 - leafRecess]}
+                            position={[x + doorXOffset, y + doorYOffset + facadeExtraHeight / 2, d / 2 + mountingOffset + DRAWER_FACADE_FRONT_OFFSET_M - leafRecess]}
                             width={doorZoneWidth - compartmentGap}
-                            height={height - compartmentGap + totalDoorOverlap + facadeExtraHeight}
+                            height={drawerFacade}
                             boxWidth={Math.min(width, doorZoneWidth - compartmentGap)}
                             boxCenterX={-doorXOffset}
-                            boxBottomY={-height / 2 - doorYOffset - facadeExtraHeight / 2}
+                            boxBottomY={drawerBoxBottom}
                             boxDepth={drawerBoxDepth}
                             depth={d}
                             sideHeight={drawerModel.sideHeightMm / 1000}

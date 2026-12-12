@@ -38,7 +38,7 @@ export const CONFIG_STEPS: StepDefinition[] = [
     icon: PanelBottom,
     label: 'Base & bords',
     title: 'Base & bords',
-    hint: 'Réglez le socle et les bords du meuble.',
+    hint: 'Réglez le plateau, les bords et le socle du meuble.',
     view: '3d',
   },
   {

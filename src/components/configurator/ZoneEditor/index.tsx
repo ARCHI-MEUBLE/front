@@ -14,6 +14,7 @@ import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import type { DimensionKey } from '@/lib/configurator/constraints';
 import { clampFurnitureDimension, planResizeNotice, resizeFromPlan } from '@/lib/configurator/planDimensions';
 import { isMovableShelf, shelvesAround, toggleMovableShelf } from '@/lib/configurator/movableShelves';
+import type { MountingStyle } from '@/lib/configurator/worktop';
 
 export { default as PanelPlanCanvas } from './PanelPlanCanvas';
 export type { ZoneControlSection } from './ZoneControls';
@@ -28,6 +29,9 @@ interface ZoneEditorProps {
   height: number;
   // Profondeur du meuble : certaines options en dépendent (tiroirs, penderie)
   depth?: number;
+  // Montage des façades (applique par défaut) : en encastré, la façade recule dans l'ouverture et prend de la profondeur
+  // aux glissières de tiroir
+  mountingStyle?: MountingStyle;
   // Le meuble a des pieds/un socle : réduit la hauteur intérieure utile affichée dans chaque compartiment du plan,
   // et y ajoute une bande représentant le socle
   hasSocle?: boolean;
@@ -90,6 +94,7 @@ export default function ZoneEditor({
   width,
   height,
   depth,
+  mountingStyle,
   hasSocle,
   plinthHeightMm,
   hasWorktop,
@@ -868,6 +873,7 @@ export default function ZoneEditor({
             zoneHeightMm={selectedInteriorMm ? Math.round(selectedInteriorMm.height) : selectedZoneHeightMm}
             zoneWidthMm={selectedInteriorMm ? Math.round(selectedInteriorMm.width) : selectedZoneWidthMm}
             depthMm={depth}
+            mountingStyle={mountingStyle}
             selectionWidthMm={multiSelectionWidthMm}
             onSelectParent={parentZone ? () => onSelectedZoneIdsChange([parentZone.id]) : undefined}
             sections={controlSections}

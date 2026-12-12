@@ -1,4 +1,4 @@
-import type { DrawerModel } from '@/lib/configurator/drawerModels';
+import { DRAWER_TUBE_SIZE_MM, DRAWER_WALL_THICKNESS_MM, type DrawerModel } from '@/lib/configurator/drawerModels';
 
 interface DrawerModelPreviewProps {
   model: DrawerModel;
@@ -47,8 +47,11 @@ export function DrawerModelPreview({ model, className = '' }: DrawerModelPreview
   } else if (model.topStyle === 'cover') {
     upperPlate = <rect x={wallX} y={floorY - wallHeight} width={wallWidth} height={upperHeight} fill={BOX_COLOR} />;
   } else if (model.topStyle === 'tube') {
-    const tubeSize = 5;
-    upperPlate = <rect x={50 - tubeSize / 2} y={floorY - wallHeight} width={tubeSize} height={tubeSize} fill={BOX_COLOR} stroke={CAP_COLOR} strokeWidth="1" />;
+    // Tube : moitié moins épais que la paroi et de la hauteur de son épaisseur réelle (voir DRAWER_TUBE_SIZE_MM), à l'échelle
+    // de la hauteur dessinée ; collé du côté intérieur de la paroi (à droite sur ce dessin), comme dans la vue 3D
+    const tubeWidth = (DRAWER_TUBE_SIZE_MM.width / DRAWER_WALL_THICKNESS_MM) * wallWidth;
+    const tubeHeight = Math.min((DRAWER_TUBE_SIZE_MM.height / 192) * 56, upperHeight);
+    upperPlate = <rect x={wallX + wallWidth - tubeWidth} y={floorY - wallHeight} width={tubeWidth} height={tubeHeight} fill={BOX_COLOR} stroke={CAP_COLOR} strokeWidth="1" />;
   }
   const wall = (
     <>

@@ -230,7 +230,7 @@ dimensions du meuble n'y sont pas.
 | Colonne / casier | au moins 20 cm de large / 10 cm de haut |
 | Étagère | 1 m de portée au plus |
 | Porte (un vantail) | 15 à 60 cm |
-| Tiroir | 20 cm à 1,2 m de large, 25 cm de profondeur au moins |
+| Tiroir | 20 cm à 1,2 m de large ; profondeur du meuble d'au moins 30 cm en applique, 33 cm en encastré (plus courte glissière du catalogue, 27 cm, plus la façade, le fond et le jeu : `drawerMinFurnitureDepthMm`, `drawerFacade.ts`) ; hauteur du compartiment d'au moins 8,55 cm (Merivox N), 10,8 cm (M), 14,6 cm (K) ou 20,9 cm (les trois E), voir `minHeightMm` dans `drawerModels.ts` |
 | Penderie | 80 cm de haut et 50 cm de profondeur au moins, 1,2 m de large au plus |
 
 Les options impossibles sont désactivées avec leur raison. Un meuble hors limites (session ancienne, meuble réduit

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DIMENSION_LIMITS,
+  DRAWER_LIMITS,
   MIN_COMPARTMENT_HEIGHT_MM,
   MIN_COMPARTMENT_WIDTH_MM,
   clampDimension,
@@ -10,6 +11,7 @@ import {
   maxPartsFor,
   splitAvailability,
 } from './constraints';
+import { drawerMinFurnitureDepthMm } from './drawerFacade';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 
 function leaf(id: string, extra: Partial<Zone> = {}): Zone {
@@ -69,6 +71,117 @@ describe('façades', () => {
 
   it('allows empty compartments of any size', () => {
     expect(facadeAvailability('empty', 2800, 200).allowed).toBe(true);
+  });
+});
+
+describe('profondeur minimale d’un tiroir', () => {
+  // Plus courte glissière du catalogue (270 mm) + ce que prennent la façade (qui touche 1 mm derrière le bord avant en
+  // applique), le fond (24 mm) et le jeu (4 mm) : 299 mm. En encastré, la façade recule de 27 mm de plus : 326 mm.
+  it('se déduit du catalogue, de la façade, du fond et du montage, plus d’un 25 cm fixe', () => {
+    expect(drawerMinFurnitureDepthMm('applique')).toBe(299);
+    expect(drawerMinFurnitureDepthMm('encastre')).toBe(326);
+    expect('minDepth' in DRAWER_LIMITS).toBe(false);
+  });
+
+  it('accepte pile cette profondeur, et refuse un millimètre de moins', () => {
+    expect(facadeAvailability('drawer', 600, 299).allowed).toBe(true);
+    expect(facadeAvailability('drawer', 600, 297).allowed).toBe(false);
+    expect(facadeAvailability('drawer', 600, 326, {}, { mountingStyle: 'encastre' }).allowed).toBe(true);
+    expect(facadeAvailability('drawer', 600, 324, {}, { mountingStyle: 'encastre' }).allowed).toBe(false);
+  });
+
+  it('annonce la bonne valeur, arrondie au cm supérieur (jamais sous la vraie limite)', () => {
+    expect(facadeAvailability('drawer', 600, 280)).toEqual({ allowed: false, reason: 'Profondeur min 30 cm' });
+    expect(facadeAvailability('push_drawer', 600, 280, {}, { mountingStyle: 'applique' }).reason).toBe('Profondeur min 30 cm');
+    expect(facadeAvailability('drawer', 600, 300, {}, { mountingStyle: 'encastre' })).toEqual({ allowed: false, reason: 'Profondeur min 33 cm' });
+  });
+
+  it('ne retombe pas sur l’ancienne limite de 25 cm', () => {
+    // Avant : un tiroir était permis dès 250 mm, alors que la plus courte glissière (270 mm) n'y tient pas
+    expect(facadeAvailability('drawer', 600, 250).allowed).toBe(false);
+    expect(facadeAvailability('drawer', 600, 260).allowed).toBe(false);
+  });
+
+  it('est levée par « Ignorer les limites physiques »', () => {
+    expect(facadeAvailability('drawer', 600, 200, { ignoreRules: true }, { mountingStyle: 'encastre' }).allowed).toBe(true);
+  });
+
+  it('est signalée avec la bonne valeur, selon le montage', () => {
+    const drawer = leaf('root', { content: 'drawer' });
+    const dims = { width: 1000, height: 800, depth: 310 };
+    // 310 mm : assez en applique (299), pas en encastré (326)
+    expect(findConstraintIssues(drawer, dims)).toEqual([]);
+    expect(findConstraintIssues(drawer, { ...dims, mountingStyle: 'applique' })).toEqual([]);
+    expect(findConstraintIssues(drawer, { ...dims, mountingStyle: 'encastre' }).map((issue) => issue.message)).toEqual([
+      'Tiroir de 96 cm de large : Profondeur min 33 cm.',
+    ]);
+    expect(findConstraintIssues(drawer, { ...dims, depth: 290 }).map((issue) => issue.message)).toEqual([
+      'Tiroir de 96 cm de large : Profondeur min 30 cm.',
+    ]);
+  });
+
+  it('ne concerne pas les portes', () => {
+    expect(facadeAvailability('door', 500, 210, {}, { mountingStyle: 'encastre' }).allowed).toBe(true);
+  });
+});
+
+describe('hauteur minimale d’un tiroir selon sa référence', () => {
+  it('refuse un compartiment trop bas pour toutes les références qui tiennent dans la profondeur', () => {
+    // Meuble de 40 cm : N (400 mm) n'y tient pas, la plus basse restante est la M (10,8 cm)
+    expect(facadeAvailability('drawer', 600, 400, {}, { zoneHeightMm: 105 })).toEqual({ allowed: false, reason: 'Hauteur min 10,8 cm' });
+    expect(facadeAvailability('drawer', 600, 400, {}, { zoneHeightMm: 108 }).allowed).toBe(true);
+    // 0,5 mm de tolérance, comme les autres limites
+    expect(facadeAvailability('drawer', 600, 400, {}, { zoneHeightMm: 107.5 }).allowed).toBe(true);
+    expect(facadeAvailability('drawer', 600, 400, {}, { zoneHeightMm: 107.4 }).allowed).toBe(false);
+  });
+
+  it('laisse un compartiment de 10 cm quand la N (8,55 cm) peut y entrer, c’est-à-dire dans un meuble assez profond', () => {
+    expect(facadeAvailability('drawer', 600, 450, {}, { zoneHeightMm: 100 }).allowed).toBe(true);
+    // Même meuble en encastré : la N n'y tient plus (456 mm), la M non plus à cette hauteur
+    expect(facadeAvailability('push_drawer', 600, 450, {}, { zoneHeightMm: 100, mountingStyle: 'encastre' }).reason).toBe('Hauteur min 10,8 cm');
+  });
+
+  it('ne contrôle la hauteur que si elle est connue, et la profondeur reste la première limite', () => {
+    expect(facadeAvailability('drawer', 600, 400).allowed).toBe(true);
+    expect(facadeAvailability('drawer', 600, 280, {}, { zoneHeightMm: 50 }).reason).toBe('Profondeur min 30 cm');
+  });
+
+  it('est levée par « Ignorer les limites physiques »', () => {
+    expect(facadeAvailability('drawer', 600, 400, { ignoreRules: true }, { zoneHeightMm: 50 }).allowed).toBe(true);
+  });
+
+  it('ne concerne pas les portes', () => {
+    expect(facadeAvailability('door', 500, 400, {}, { zoneHeightMm: 50 }).allowed).toBe(true);
+  });
+
+  // Un tiroir de 105 mm de haut : 20 % de (582 − 38 − 19), le reste est vide
+  const lowDrawer = (extra: Partial<Zone> = {}): Zone => ({
+    id: 'root',
+    type: 'horizontal',
+    splitRatio: 20,
+    children: [leaf('a', { content: 'drawer', ...extra }), leaf('b')],
+  });
+  const dims = { width: 1000, height: 582, depth: 450 };
+
+  it('signale un tiroir dont la référence est plus haute que son compartiment', () => {
+    // Référence par défaut (M, 10,8 cm) dans 10,5 cm : la N y entrerait, mais ce n'est pas celle qui est posée
+    expect(findConstraintIssues(lowDrawer(), dims).map((issue) => issue.message)).toEqual([
+      'Tiroir Merivox M : compartiment de 10,5 cm de haut (min 10,8 cm).',
+    ]);
+    expect(findConstraintIssues(lowDrawer({ drawerModelId: 'N' }), dims)).toEqual([]);
+    expect(findConstraintIssues(lowDrawer({ drawerModelId: 'K' }), dims).map((issue) => issue.message)).toEqual([
+      'Tiroir Merivox K : compartiment de 10,5 cm de haut (min 14,6 cm).',
+    ]);
+  });
+
+  it('annonce plutôt la limite du meuble quand aucune référence ne tient, sans la répéter', () => {
+    expect(findConstraintIssues(lowDrawer(), { ...dims, depth: 350 }).map((issue) => issue.message)).toEqual([
+      'Tiroir de 96 cm de large : Hauteur min 10,8 cm.',
+    ]);
+  });
+
+  it('est levée par « Ignorer les limites physiques »', () => {
+    expect(findConstraintIssues(lowDrawer({ drawerModelId: 'K' }), dims, { ignoreRules: true })).toEqual([]);
   });
 });
 

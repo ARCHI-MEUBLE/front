@@ -98,6 +98,64 @@ describe('Corriger : porte trop large sur un groupe de colonnes', () => {
   });
 });
 
+describe('Corriger : tiroirs trop peu profonds pour le montage', () => {
+  const stack = (): Zone => ({ id: 'root', type: 'horizontal', children: [leaf('a', { content: 'drawer' }), leaf('b', { content: 'drawer' })] });
+  // 310 mm : assez pour des tiroirs en applique (299 mm), pas en encastré (326 mm)
+  const dims = { width: 1000, height: 800, depth: 310 };
+
+  it('leaves the drawers alone when the furniture is deep enough for the mounting', () => {
+    expect(findConstraintIssues(stack(), dims)).toEqual([]);
+    expect(fixConstraintIssues(stack(), { ...dims, mountingStyle: 'applique' }).changes).toEqual([]);
+  });
+
+  it('removes them in flush mounting with the real minimum, and then finds nothing left to fix', () => {
+    const flush = { ...dims, mountingStyle: 'encastre' as const };
+    expect(findConstraintIssues(stack(), flush)).toHaveLength(2);
+
+    const fix = fixConstraintIssues(stack(), flush);
+
+    expect(fix.root.children!.map((child) => child.content)).toEqual(['empty', 'empty']);
+    expect(fix.changes).toEqual(['Retiré : tiroir de 96 cm de large (profondeur min 33 cm).']);
+    expect(fix.remaining).toEqual([]);
+  });
+});
+
+describe('Corriger : tiroirs plus hauts que leur compartiment', () => {
+  // 20 % de (H − 57) : tiroir de 120 mm pour H = 657, de 105 mm pour H = 582 ; le reste est vide
+  const drawerOver = (extra: Partial<Zone> = {}): Zone => ({
+    id: 'root',
+    type: 'horizontal',
+    splitRatio: 20,
+    children: [leaf('a', { content: 'drawer', ...extra }), leaf('b')],
+  });
+
+  it('replaces the reference with the tallest one that fits, and keeps the drawer', () => {
+    const dims = { width: 1000, height: 657, depth: 450 };
+    expect(findConstraintIssues(drawerOver({ drawerModelId: 'K' }), dims)).toHaveLength(1);
+
+    const fix = fixConstraintIssues(drawerOver({ drawerModelId: 'K' }), dims);
+
+    expect(fix.root.children![0]).toMatchObject({ content: 'drawer', drawerModelId: 'M' });
+    expect(fix.changes).toEqual(['Tiroir Merivox K remplacé par un Merivox M : compartiment de 12 cm de haut (min 14,6 cm).']);
+    expect(fix.remaining).toEqual([]);
+  });
+
+  it('leaves a reference that fits alone', () => {
+    const dims = { width: 1000, height: 657, depth: 450 };
+    expect(fixConstraintIssues(drawerOver({ drawerModelId: 'M' }), dims).changes).toEqual([]);
+  });
+
+  it('removes the drawer when no reference fits both the depth and the height', () => {
+    // 35 cm de profondeur : ni la N, ni la E Boxcover ; la M demande 10,8 cm et le compartiment en fait 10,5
+    const dims = { width: 1000, height: 582, depth: 350 };
+    const fix = fixConstraintIssues(drawerOver(), dims);
+
+    expect(fix.root.children![0].content).toBe('empty');
+    expect(fix.changes).toEqual(['Retiré : tiroir de 96 cm de large (hauteur min 10,8 cm).']);
+    expect(fix.remaining).toEqual([]);
+  });
+});
+
 describe('describeConstraintFix', () => {
   it('never shows « undefined »', () => {
     expect(describeConstraintFix([])).toBe('Meuble corrigé.');
