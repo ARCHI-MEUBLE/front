@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 import { groupModelsByCategory, toModelCardData } from "@/components/models/modelGroups";
 import type { Category, FurnitureModel } from "@/lib/apiClient";
 
@@ -40,7 +40,7 @@ export function buildProjectTiles(models: FurnitureModel[], categories: Category
 // `tiles` : null si le backend n'a pas répondu ; la section renvoie alors vers tous les modèles
 export function ProjectTypes({ tiles }: { tiles: ProjectTile[] | null }) {
   return (
-    <section id="projets" aria-labelledby="projets-title" className={HOME_SECTION}>
+    <section id="projets" aria-labelledby="projets-title" className={HOME_SECTION_COMPACT}>
       <div className="mb-9 flex flex-wrap items-end justify-between gap-4">
         <h2 id="projets-title" className="m-0 text-title text-black">Que voulez-vous aménager ?</h2>
         <p className="m-0 max-w-[36ch] text-[17px] text-black/75">

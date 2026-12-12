@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, Trash2, Lightbulb, Plug, DoorClosed, BoxSelect, PanelBottomClose, SquareDashed } from 'lucide-react';
+import { Rows3, Columns3, Archive, ArrowLeftRight, Shirt, Minus, MoveVertical, Trash2, Lightbulb, Plug, DoorClosed, BoxSelect, PanelBottomClose, SquareDashed } from 'lucide-react';
 import { Zone, ZoneContent } from './types';
 import { canKeepDividers, drawerPairs, getChildRatios } from '@/lib/configurator/zoneStats';
 import { PANEL_THICKNESS_MM, facadeAvailability, hangingRailAvailability, partSize, splitAvailability } from '@/lib/configurator/constraints';
@@ -10,14 +10,22 @@ import { DrawerModelPreview } from '@/components/drawers/DrawerModelPreview';
 import ColorCheckBadge from '../ColorCheckBadge';
 import { DoubleDoorIcon } from './DoubleDoorIcon';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
+import { useLimitRules } from '../LimitRulesContext';
 
 // Familles de réglages d'une zone : chaque étape du configurateur en affiche une partie (les poignées ont leur
-// propre sélecteur à l'étape Ouvertures, voir HandleSelector)
+// propre sélecteur à l'étape Poignées, voir HandleSelector)
 export type ZoneControlSection = 'division' | 'facades' | 'accessories';
 
 export const ALL_ZONE_SECTIONS: ZoneControlSection[] = ['facades', 'accessories', 'division'];
 
 
+
+// Étagère qui borde le compartiment sélectionné, repérée par la zone qui la surmonte (voir lib/configurator/movableShelves.ts)
+export interface AdjacentShelf {
+  zoneId: string;
+  // Tablette mobile : ses plaques latérales sont percées de trous de perçage
+  mobile: boolean;
+}
 
 interface ZoneControlsProps {
   selectedZone: Zone;
@@ -35,6 +43,11 @@ interface ZoneControlsProps {
   onSelectParent?: () => void;
   onToggleLight?: (zoneId: string) => void;
   onToggleCableHole?: (zoneId: string) => void;
+  // Étagères au-dessus et en dessous du compartiment sélectionné (null : le dessus ou le dessous du meuble, ou deux
+  // tiroirs sans planche entre eux). Absent : l'option « Tablette mobile » n'est pas proposée.
+  adjacentShelves?: { above: AdjacentShelf | null; below: AdjacentShelf | null };
+  // Pose ou retire la tablette mobile d'une étagère (id de la zone qui la surmonte)
+  onToggleMovableShelf?: (shelfZoneId: string) => void;
   // Garder la planche entre deux tiroirs empilés (id de la division horizontale)
   onToggleKeepDividers?: (zoneId: string) => void;
   onToggleDressing?: (zoneId: string) => void;
@@ -541,6 +554,8 @@ export default function ZoneControls({
   onSelectParent,
   onToggleLight,
   onToggleCableHole,
+  adjacentShelves,
+  onToggleMovableShelf,
   onToggleKeepDividers,
   onToggleDressing,
   onApplyNoBack,
@@ -559,6 +574,8 @@ export default function ZoneControls({
   const visibleSections = sections ?? ALL_ZONE_SECTIONS;
   const show = (section: ZoneControlSection) => visibleSections.includes(section);
   const isMultiSelection = selectedZoneIds.length > 1;
+  // Choix admin « Ignorer les limites physiques » : portes, tiroirs, penderie et étagères de toute taille
+  const limitRules = useLimitRules();
 
   // Limites physiques : une taille inconnue n'impose aucune restriction
   const zoneWidth = zoneWidthMm ?? 0;
@@ -569,7 +586,7 @@ export default function ZoneControls({
   const drawerUsableDepthMm = Number.isFinite(depth) ? Math.max(depth - 20, 0) : Infinity;
   const knownSize = zoneWidth > 0 && zoneHeight > 0;
   const facadeReason = (content: ZoneContent, width = zoneWidth) =>
-    width > 0 ? facadeAvailability(content, width, depth).reason : undefined;
+    width > 0 ? facadeAvailability(content, width, depth, limitRules).reason : undefined;
   // Colonnes : chaque rangée garde la largeur de la zone. Étagères : elles se posent dans chaque colonne,
   // c'est donc la colonne la plus contraignante qui fixe le maximum. Impossible quand des groupes sont
   // imbriqués dans l'autre sens : il faut alors choisir la colonne à régler.
@@ -580,13 +597,13 @@ export default function ZoneControls({
   const shelvesSplit = (() => {
     if (!knownSize || !shelvesGrid) return { maxParts: 1, reason: '' };
     return shelfColumnWidths(selectedZone, zoneWidth)
-      .map((width) => splitAvailability('horizontal', width, zoneHeight))
+      .map((width) => splitAvailability('horizontal', width, zoneHeight, PANEL_THICKNESS_MM, limitRules))
       .reduce((tightest, option) => (option.maxParts < tightest.maxParts ? option : tightest));
   })();
   const columnCount = getDivisionCount(selectedZone, 'vertical');
   const shelfCount = getDivisionCount(selectedZone, 'horizontal');
   const cmLabel = (mm: number) => `${Math.round(mm / 10)} cm`;
-  const railReason = knownSize ? hangingRailAvailability(zoneWidth, zoneHeight, depth).reason : undefined;
+  const railReason = knownSize ? hangingRailAvailability(zoneWidth, zoneHeight, depth, limitRules).reason : undefined;
   const currentFacade = isLeaf ? (selectedZone.content ?? 'empty') : (selectedZone.doorContent ?? 'empty');
   // Division horizontale où deux tiroirs se touchent : c'est elle qui décide de garder ou non les planches.
   // Sur un compartiment, l'option n'apparaît que si ce tiroir touche un autre tiroir (au-dessus ou en dessous).
@@ -908,6 +925,37 @@ export default function ZoneControls({
                 disabledReason={railReason}
                 onClick={() => onToggleDressing?.(selectedZone.id)}
               />
+              {adjacentShelves && onToggleMovableShelf && (
+                <>
+                  {([['above', 'du dessus'], ['below', 'du dessous']] as const).map(([side, text]) => {
+                    const shelf = adjacentShelves[side];
+                    return (
+                      shelf && (
+                        <ToggleRow
+                          key={side}
+                          icon={MoveVertical}
+                          iconActiveClass="text-am-navy"
+                          label={`Tablette mobile · étagère ${text}`}
+                          desc="Trous de perçage pour changer sa hauteur"
+                          active={shelf.mobile}
+                          onClick={() => onToggleMovableShelf(shelf.zoneId)}
+                        />
+                      )
+                    );
+                  })}
+                  {!adjacentShelves.above && !adjacentShelves.below && (
+                    <ToggleRow
+                      icon={MoveVertical}
+                      iconActiveClass="text-am-navy"
+                      label="Tablette mobile"
+                      desc=""
+                      active={false}
+                      disabledReason="Pas d'étagère au-dessus ni en dessous de ce compartiment : ajoutez-en à l'étape Division"
+                      onClick={() => {}}
+                    />
+                  )}
+                </>
+              )}
             </div>
           ) : (
             <InfoNote>Ce groupe est divisé : cliquez sur l&apos;un de ses compartiments pour y ajouter des accessoires.</InfoNote>

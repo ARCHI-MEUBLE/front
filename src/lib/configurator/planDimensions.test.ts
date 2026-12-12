@@ -120,13 +120,15 @@ describe('resizeFromPlan', () => {
     if (tooSmall?.kind !== 'zone') throw new Error('zone attendue');
     expect(tooSmall.appliedMm).toBeGreaterThan(20);
     expect(planResizeNotice(tooSmall)).toBe(`Hauteur réglée sur ${tooSmall.appliedMm} mm, la plus petite possible pour cette case.`);
+    // Saisie sur une cote extérieure : la phrase donne elle aussi la taille extérieure, planches comprises
+    expect(planResizeNotice(tooSmall, 38)).toBe(`Hauteur réglée sur ${tooSmall.appliedMm + 38} mm, la plus petite possible pour cette case.`);
   });
 
   it('keeps the furniture within its limits', () => {
     const single: Zone = { id: 'root', type: 'leaf', content: 'empty' };
-    const result = resizeFromPlan(single, 'root', 'width', 6000, FRAME);
-    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 5000, appliedMm: 5000 - 38 - 330 });
-    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 4632 mm : le meuble entier mesure au plus 5000 mm.');
+    const result = resizeFromPlan(single, 'root', 'width', 7000, FRAME);
+    expect(result).toMatchObject({ kind: 'furniture', furnitureMm: 6000, appliedMm: 6000 - 38 - 330 });
+    expect(planResizeNotice(result!)).toBe('Largeur réglée sur 5632 mm : le meuble entier mesure au plus 6000 mm.');
   });
 
   it('ignores an unknown zone or a value that is not a length', () => {
@@ -148,27 +150,32 @@ describe('clampFurnitureDimension', () => {
 });
 
 describe('planChain', () => {
-  it('measures each column inside, then the rounded side, along the whole width', () => {
+  it('measures each caisson outside, then the rounded side, along the whole width', () => {
     const chain = planChain(twoColumns(), 'width', FRAME, { leftMm: 0, rightMm: 330 });
     expect(chain.map((segment) => segment.key)).toEqual(['root-0', 'root-1', 'rounded-right']);
     expect(chain[0].startMm).toBe(0);
     expect(chain[2].endMm).toBe(1840);
-    // Mêmes valeurs que dans les cases : tailles intérieures, planches déduites
-    expect(chain[0].valueMm).toBe(Math.round(interior(twoColumns(), 'root-0').width));
-    expect(chain[0].zoneId).toBe('root-0');
+    // Taille extérieure : l'intérieur affiché dans la case, plus la planche de chaque côté (le côté du meuble et la
+    // paroi propre du caisson, la cloison entre deux caissons étant double)
+    expect(chain[0].valueMm).toBe(Math.round(interior(twoColumns(), 'root-0').width + 38));
+    expect(chain[0].valueMm).toBe(755);
+    expect(chain[0]).toMatchObject({ zoneId: 'root-0', extraMm: 38, name: 'Largeur extérieure du caisson 1' });
+    // Les deux caissons et l'arrondi font la largeur du meuble
+    expect(chain[0].valueMm + chain[1].valueMm + chain[2].valueMm).toBe(1840);
     expect(chain[2]).toMatchObject({ valueMm: 330, locked: 'rounded' });
   });
 
-  it('measures the carcass inside and the base along the height', () => {
+  it('measures the carcass outside and the base along the height', () => {
     const chain = planChain(twoColumns(), 'height', FRAME);
     expect(chain).toHaveLength(2);
-    expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 960, valueMm: 922, zoneId: 'root' });
+    // 922 mm utiles + le dessus et le dessous : toute la hauteur du caisson, socle exclu
+    expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 960, valueMm: 960, extraMm: 38, zoneId: 'root' });
     expect(chain[1]).toMatchObject({ key: 'socle', startMm: 960, endMm: 1060, valueMm: 100, locked: 'socle' });
   });
 
   it('measures the base at the plinth height chosen for a wood box, the carcass losing it', () => {
     const chain = planChain(twoColumns(), 'height', { ...FRAME, plinthHeightMm: 150 });
-    expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 910, valueMm: 872 });
+    expect(chain[0]).toMatchObject({ key: 'carcass', startMm: 0, endMm: 910, valueMm: 910 });
     expect(chain[1]).toMatchObject({ key: 'socle', startMm: 910, endMm: 1060, valueMm: 150, locked: 'socle' });
   });
 
@@ -182,10 +189,38 @@ describe('planChain', () => {
     const chain = planChain(twoColumns(), 'height', WITH_WORKTOP);
     expect(chain.map((segment) => segment.key)).toEqual(['worktop', 'carcass', 'socle']);
     expect(chain[0]).toMatchObject({ startMm: 0, endMm: 19, valueMm: 19, locked: 'worktop' });
-    expect(chain[1]).toMatchObject({ startMm: 19, endMm: 960, valueMm: 922 - 19, zoneId: 'root' });
+    expect(chain[1]).toMatchObject({ startMm: 19, endMm: 960, valueMm: 960 - 19, zoneId: 'root' });
     expect(chain[2]).toMatchObject({ startMm: 960, endMm: 1060, valueMm: 100 });
     // Le plateau ne compte pas dans la largeur
     expect(planChain(twoColumns(), 'width', WITH_WORKTOP).map((segment) => segment.key)).toEqual(['root-0', 'root-1']);
+  });
+
+  it('measures each level outside, with the shelves that frame it', () => {
+    const levels = (children: Zone['children']): Zone => ({ id: 'root', type: 'horizontal', children });
+    const noBase: PlanFrame = { usableWidthMm: 1000, heightMm: 800, hasSocle: false, roundedWidthMm: 0 };
+
+    // Trois niveaux : le premier a le dessus et une étagère, le dernier une étagère et le dessous, celui du milieu deux étagères
+    const shelves = levels([
+      { id: 'a', type: 'leaf', content: 'empty' },
+      { id: 'b', type: 'leaf', content: 'empty' },
+      { id: 'c', type: 'leaf', content: 'empty' },
+    ]);
+    const chain = planChain(shelves, 'height', noBase);
+    // (800 - 2 × 19 - 2 × 19) / 3 = 241,33 mm à l'intérieur de chaque niveau
+    expect(chain.map((segment) => segment.valueMm)).toEqual([279, 279, 279]);
+    expect(chain.map((segment) => segment.extraMm)).toEqual([38, 38, 38]);
+    expect(chain[1].name).toBe('Hauteur extérieure du niveau 2');
+
+    // Deux tiroirs l'un sur l'autre n'ont pas de planche entre eux : le niveau n'en compte qu'une côté étagère
+    const drawers = levels([
+      { id: 'a', type: 'leaf', content: 'drawer' },
+      { id: 'b', type: 'leaf', content: 'drawer' },
+      { id: 'c', type: 'leaf', content: 'empty' },
+    ]);
+    const stacked = planChain(drawers, 'height', noBase);
+    expect(stacked.map((segment) => segment.extraMm)).toEqual([19, 19, 38]);
+    // (800 - 2 × 19 - 19) / 3 = 247,67 mm à l'intérieur de chaque niveau
+    expect(stacked.map((segment) => segment.valueMm)).toEqual([267, 267, 286]);
   });
 
   it('has a single segment when nothing divides that side', () => {

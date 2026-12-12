@@ -17,11 +17,13 @@ function leaf(id: string, extra: Partial<Zone> = {}): Zone {
 }
 
 describe('dimensions', () => {
-  it('caps the height at 2.2 m and the width at 5 m', () => {
-    expect(DIMENSION_LIMITS.height.max).toBe(2200);
-    expect(clampDimension('height', 2200)).toBe(2200);
-    expect(clampDimension('height', 2400)).toBe(2200);
-    expect(clampDimension('width', 6000)).toBe(5000);
+  it('caps the height at 2.5 m and the width at 6 m', () => {
+    expect(DIMENSION_LIMITS.height.max).toBe(2500);
+    expect(DIMENSION_LIMITS.width.max).toBe(6000);
+    expect(clampDimension('height', 2500)).toBe(2500);
+    expect(clampDimension('height', 2700)).toBe(2500);
+    expect(clampDimension('width', 6000)).toBe(6000);
+    expect(clampDimension('width', 6500)).toBe(6000);
     expect(clampDimension('width', 3200)).toBe(3200);
     expect(clampDimension('depth', 50)).toBe(200);
   });
@@ -105,7 +107,7 @@ describe('findConstraintIssues', () => {
       splitRatios: [45, 45, 10],
       children: [leaf('wide-drawer', { content: 'drawer' }), leaf('wide-door', { content: 'door' }), tiny],
     };
-    const issues = findConstraintIssues(root, { width: 2100, height: 2500, depth: 390 });
+    const issues = findConstraintIssues(root, { width: 2100, height: 2600, depth: 390 });
     const kinds = issues.map((issue) => issue.kind);
 
     expect(kinds).toContain('dimensions');

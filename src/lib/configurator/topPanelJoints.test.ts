@@ -29,6 +29,14 @@ describe('topPanelJoints', () => {
     for (let i = 1; i < cuts.length; i++) expect(cuts[i] - cuts[i - 1]).toBeLessThanOrEqual(PANEL_MAX_LENGTH_MM);
   });
 
+  it('joins the top twice when the furniture is wider than two panels', () => {
+    const width = 6000;
+    const joints = topPanelJoints(columns([20, 20, 20, 20, 20]), width)!;
+    expect(joints).toHaveLength(2);
+    const cuts = [0, ...joints, width];
+    for (let i = 1; i < cuts.length; i++) expect(cuts[i] - cuts[i - 1]).toBeLessThanOrEqual(PANEL_MAX_LENGTH_MM);
+  });
+
   it('returns null when a part without separator is longer than a panel', () => {
     expect(topPanelJoints(leaf('root'), 3500)).toBeNull();
     expect(topPanelJoints(columns([90, 10]), 4000)).toBeNull();

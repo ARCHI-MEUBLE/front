@@ -34,6 +34,7 @@ import {
   getZoneFacade,
   isDoorContent,
   isDrawerContent,
+  isMovableDivider,
   isPushContent,
   isSlidingDoor,
   listLeafZones,
@@ -313,7 +314,7 @@ function modelText(model: HandleModel): string {
 
 function resolvedHandleText(resolved: ResolvedHandle, zone: Zone): string {
   if (resolved.hidden) {
-    return 'système sans poignée (aucune poignée)';
+    return "système push lâche (aucune poignée, la façade s'ouvre d'une pression)";
   }
   if (resolved.legacyType) {
     return `${LEGACY_HANDLE_LABELS[resolved.legacyType]} (ancien type de poignée, sans modèle)`;
@@ -398,6 +399,13 @@ function describeZone(zone: Zone, ctx: TreeContext, label: string, depth: number
       zone.keepDividers
         ? `planche de ${THICKNESS_MM} mm gardée entre les tiroirs voisins (choix du client)`
         : `pas de planche entre les tiroirs voisins (niveaux ${touching.join(', ')}) : chaque tiroir coulisse sur ses glissières`
+    );
+  }
+  // Tablette mobile : l'étagère sous un niveau a ses plaques latérales percées de petits trous, pour en changer la hauteur
+  const mobileShelves = rows ? children.flatMap((_, index) => (isMovableDivider(zone, index) ? [index + 1] : [])) : [];
+  if (mobileShelves.length > 0) {
+    parts.push(
+      `${mobileShelves.length > 1 ? 'tablettes mobiles' : 'tablette mobile'} : étagère sous ${mobileShelves.length > 1 ? 'les niveaux' : 'le niveau'} ${mobileShelves.join(', ')}, plaques latérales percées de petits trous au-dessus et en dessous (à 5 mm de ses faces) pour en changer la hauteur`
     );
   }
   if (zone.doorContent && zone.doorContent !== 'empty') parts.push(`façade sur tout ce groupe : ${contentLabel(zone.doorContent)}`);
@@ -564,6 +572,7 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
       stats.dressings > 0 && plural(stats.dressings, 'penderie'),
       stats.lights > 0 && `${stats.lights} éclairage${stats.lights > 1 ? 's' : ''} LED`,
       stats.cableHoles > 0 && plural(stats.cableHoles, 'passe-câble'),
+      stats.movableShelves > 0 && plural(stats.movableShelves, 'tablette mobile'),
     ].filter(Boolean);
     lines.push('', 'ÉQUIPEMENTS');
     lines.push(`- ${plural(stats.compartments, 'compartiment')}${equipment.length > 0 ? ` : ${equipment.join(', ')}` : ', sans équipement'}`);
@@ -576,7 +585,7 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     } else {
       const furnitureModel = defaultHandleModel(models, defaults);
       if (defaults.noHandles) {
-        lines.push('- Modèle pour tout le meuble : système sans poignée (aucune poignée, sauf façade avec son propre choix)');
+        lines.push('- Modèle pour tout le meuble : système push lâche (aucune poignée, sauf façade avec son propre choix et porte coulissante, qui garde sa poignée encastrée)');
       } else {
         lines.push(`- Modèle pour tout le meuble : ${furnitureModel ? modelText(furnitureModel) : 'poignée standard (aucun modèle enregistré)'}`);
         if (!furnitureModel || shapeHasOrientation(furnitureModel.shape)) {

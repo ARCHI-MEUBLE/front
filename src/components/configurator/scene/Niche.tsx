@@ -30,7 +30,8 @@ export function NicheLining({
     return (
         <group position={position}>
             <mesh position={[0, 0, -depth / 2 + LINING / 2]} receiveShadow>
-                <PanelGeometry args={[width, height, LINING]} />
+                {/* Fond de la niche : fil vertical, comme le fond du meuble */}
+                <PanelGeometry args={[width, height, LINING]} grain="vertical" />
                 {material}
             </mesh>
             {[1, -1].map((side) => (

@@ -45,7 +45,7 @@ const JOINTS: { id: WorktopJoint; label: string; description: string; visual: Re
   },
 ];
 
-// Plateau de meuble : un seul interrupteur pour tout le meuble, sous le montage des façades (étape Portes & tiroirs).
+// Plateau de meuble : un seul interrupteur pour tout le meuble, sous les coins avant (étape Base & bords).
 // Activé, une planche se pose sur le dessus, comme un plan de travail de cuisine (voir lib/configurator/worktop.ts).
 // En applique, un mini sous-menu propose comment elle rejoint les façades (portes et tiroirs). Même présentation que la pose et le
 // montage (InstallationToggle) pour l'interrupteur, et que le montage des façades pour les deux pictogrammes.

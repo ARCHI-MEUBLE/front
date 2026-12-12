@@ -4,6 +4,7 @@ import type { Zone, ZoneContent } from './ZoneEditor/types';
 import ColorCheckBadge from './ColorCheckBadge';
 import { HandleModelPreview } from '@/components/handles/HandleModelPreview';
 import {
+  canRemoveHandle,
   clearZoneHandles,
   defaultHandleModel,
   firstFlushModel,
@@ -43,21 +44,20 @@ interface HandleSelectorProps {
   onDefaultsChange: (defaults: HandleDefaults) => void;
   // Toujours par l'historique de la page (annuler / rétablir)
   onRootZoneChange: (root: Zone) => void;
-  // Étape Ouvertures (provisoire) : type d'ouverture affiché au-dessus du reste du menu, qui n'ouvre son sous-menu
-  // (le même qu'ici, pour l'instant) que pour un type autre que « Système sans poignée ». Absent : étape Poignées,
-  // menu inchangé.
+  // Étape Poignées : type d'ouverture affiché au-dessus du reste du menu, qui n'ouvre son sous-menu (les modèles de
+  // l'admin, restreints par forme) que pour un type autre que « Système push lâche ». Absent : menu sans types.
   openingType?: HandleOpeningType | null;
   onOpeningTypeChange?: (type: HandleOpeningType) => void;
 }
 
 type HandleField = 'model' | 'orientation';
 
-// Les 6 choix de l'étape Ouvertures. Pour l'instant, les 5 premiers ouvrent tous le même sous-menu de poignées
-// (modèles de l'admin) ; une future étape les filtrera par forme. Seul « none » retire la poignée, y compris en 3D.
+// Les 6 choix de l'étape Poignées : les 5 premiers ouvrent le sous-menu des modèles de leur forme (modèles de
+// l'admin). Seul « none » retire la poignée, y compris en 3D, mais jamais sur une porte coulissante.
 export type HandleOpeningType = 'none' | 'round' | 'vertical' | 'horizontal' | 'recessed_horizontal' | 'recessed_vertical';
 
 const OPENING_TYPE_OPTIONS: Array<{ id: HandleOpeningType; icon: typeof Ban; label: string }> = [
-  { id: 'none', icon: Ban, label: 'Système sans poignée' },
+  { id: 'none', icon: Ban, label: 'Système push lâche' },
   { id: 'round', icon: Circle, label: 'Poignée ronde' },
   { id: 'vertical', icon: RectangleVertical, label: 'Poignée verticale' },
   { id: 'horizontal', icon: RectangleHorizontal, label: 'Poignée horizontale' },
@@ -108,11 +108,16 @@ function OpeningTypeTile({
   icon: Icon,
   label,
   active,
+  disabled = false,
+  title,
   onClick,
 }: {
   icon: typeof Ban;
   label: string;
   active: boolean;
+  // Refusé : grisé et sans effet, la raison est dans `title`
+  disabled?: boolean;
+  title?: string;
   onClick: () => void;
 }) {
   return (
@@ -120,8 +125,14 @@ function OpeningTypeTile({
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      disabled={disabled}
+      title={title}
       className={`flex flex-col items-center justify-center gap-1.5 border-2 p-3 text-center transition-all ${
-        active ? 'border-am-navy bg-am-navy text-white' : 'border-black/10 bg-white text-black hover:border-am-navy'
+        active
+          ? 'border-am-navy bg-am-navy text-white'
+          : disabled
+            ? 'cursor-not-allowed border-black/10 bg-white text-black opacity-40'
+            : 'border-black/10 bg-white text-black hover:border-am-navy'
       }`}
       style={{ borderRadius: '4px' }}
     >
@@ -285,6 +296,10 @@ function Note({ children }: { children: React.ReactNode }) {
   return <p className="text-xs leading-relaxed text-black/65">{children}</p>;
 }
 
+// Une porte coulissante se tire par sa poignée encastrée : sans elle, rien pour pousser ni tirer le vantail
+const SLIDING_KEEPS_HANDLE = 'Une porte coulissante ne s’ouvre pas d’une pression : elle garde sa poignée encastrée.';
+const SLIDING_KEEP_THEIR_HANDLE = 'Les portes coulissantes gardent leur poignée encastrée : elles ne s’ouvrent pas d’une pression.';
+
 // Portée du réglage : tout le meuble, seulement ses portes ou seulement ses tiroirs, ou la façade sélectionnée
 export type HandleScope = 'furniture' | 'doors' | 'drawers' | 'zone';
 
@@ -344,7 +359,7 @@ export default function HandleSelector({
     ({ zone, kind }) => resolveZoneHandle(zone, kind, models, defaults).customized
   ).length;
 
-  // Étape Ouvertures, type « verticale »/« horizontale » (encastrée ou non) : le sens de pose est déjà dans la
+  // Étape Poignées, type « verticale »/« horizontale » (encastrée ou non) : le sens de pose est déjà dans la
   // tuile choisie, le bouton vertical/horizontal du reste du menu disparaît. « round » et l'étape Poignées (pas
   // de type) gardent le bouton, comme avant.
   const autoOrientationFallback: HandleOrientation | null =
@@ -360,6 +375,20 @@ export default function HandleSelector({
   const [scopeChoice, setScopeChoice] = useState<{ zoneId: string | null; scope: HandleScope } | null>(null);
   const autoScope: HandleScope = selectedKind !== null || customizedCount > 0 ? 'zone' : 'furniture';
   const scope = scopeChoice && scopeChoice.zoneId === selectedId ? scopeChoice.scope : autoScope;
+
+  // « Système push lâche » : refusé quand tout ce qu'il viserait est une porte coulissante, qui ne s'ouvre qu'avec sa
+  // poignée encastrée. Les façades visées sont celles de la portée choisie (meuble, portes, tiroirs ou façade
+  // sélectionnée) ; mêlées à d'autres façades, les portes coulissantes sont seulement laissées de côté.
+  const scopeFacades =
+    scope === 'doors'
+      ? facades.filter((facade) => facade.kind === 'door')
+      : scope === 'drawers'
+        ? facades.filter((facade) => facade.kind === 'drawer')
+        : scope === 'zone' && selectedZone && selectedKind
+          ? facades.filter((facade) => facade.zone.id === selectedZone.id)
+          : facades;
+  const pushLatchBlocked = scopeFacades.length > 0 && scopeFacades.every(({ zone }) => !canRemoveHandle(zone));
+  const hasSlidingFacades = facades.some(({ zone }) => !canRemoveHandle(zone));
 
   // Retire le choix propre des façades seulement s'il y en a un : pas d'étape d'historique pour rien
   const clearOwnChoices = (fields: HandleField[], only?: HandleFacadeKind) => {
@@ -390,9 +419,9 @@ export default function HandleSelector({
     clearOwnChoices(['orientation'], kind);
   };
 
-  // Étape Ouvertures : les tuiles de type restent visibles, mais leur sous-menu (le reste de ce composant,
+  // Étape Poignées : les tuiles de type restent visibles, mais leur sous-menu (le reste de ce composant,
   // restreint au catalogue de la forme choisie, voir effectiveModels) n'ouvre que pour un type choisi autre
-  // que « Système sans poignée », qui elle ne montre jamais de poignée
+  // que « Système push lâche », qui lui ne montre jamais de poignée
   const openingTypeSelector = showOpeningTypes && (
     <div className="space-y-3">
       <div>
@@ -400,10 +429,23 @@ export default function HandleSelector({
         <p className="mt-1 text-xs text-black/65">Choisissez le système de préhension des portes et des tiroirs.</p>
       </div>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-        {OPENING_TYPE_OPTIONS.map(({ id, icon, label }) => (
-          <OpeningTypeTile key={id} icon={icon} label={label} active={openingType === id} onClick={() => onOpeningTypeChange?.(id)} />
-        ))}
+        {OPENING_TYPE_OPTIONS.map(({ id, icon, label }) => {
+          // Déjà choisi, il reste actif : son panneau explique pourquoi il ne retire rien ici
+          const refused = id === 'none' && pushLatchBlocked && openingType !== 'none';
+          return (
+            <OpeningTypeTile
+              key={id}
+              icon={icon}
+              label={label}
+              active={openingType === id}
+              disabled={refused}
+              title={refused ? `${label} impossible : ${SLIDING_KEEPS_HANDLE}` : undefined}
+              onClick={() => onOpeningTypeChange?.(id)}
+            />
+          );
+        })}
       </div>
+      {pushLatchBlocked && openingType !== 'none' && <Note>Système push lâche impossible ici : {SLIDING_KEEPS_HANDLE}</Note>}
     </div>
   );
 
@@ -456,11 +498,16 @@ export default function HandleSelector({
                     Retirer toutes les poignées
                   </button>
                 )}
+                {hasSlidingFacades && <Note>{SLIDING_KEEP_THEIR_HANDLE}</Note>}
               </div>
             ) : scope === 'doors' || scope === 'drawers' ? (
               <KindHiddenPanel rootZone={rootZone} kind={scope === 'doors' ? 'door' : 'drawer'} onRootZoneChange={onRootZoneChange} />
             ) : selectedZone && selectedKind ? (
-              <ZoneHiddenPanel rootZone={rootZone} zone={selectedZone} kind={selectedKind} onRootZoneChange={onRootZoneChange} />
+              canRemoveHandle(selectedZone) ? (
+                <ZoneHiddenPanel rootZone={rootZone} zone={selectedZone} kind={selectedKind} onRootZoneChange={onRootZoneChange} />
+              ) : (
+                <Note>{SLIDING_KEEPS_HANDLE}</Note>
+              )
             ) : selectedIsPush ? (
               <Note>Cette façade s&apos;ouvre par pression : pas de poignée.</Note>
             ) : (
@@ -615,7 +662,7 @@ export default function HandleSelector({
   );
 }
 
-// « Système sans poignée », portée « Porte ou tiroir sélectionné » : retire (ou remet) la poignée d'une seule façade
+// « Système push lâche », portée « Porte ou tiroir sélectionné » : retire (ou remet) la poignée d'une seule façade
 function ZoneHiddenPanel({
   rootZone,
   zone,
@@ -635,7 +682,7 @@ function ZoneHiddenPanel({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-black">Poignée · {label}</p>
-          <p className="truncate text-xs text-black/65">{hidden ? 'Sans poignée (personnalisé)' : 'Comme le reste du meuble'}</p>
+          <p className="truncate text-xs text-black/65">{hidden ? 'Système push lâche (personnalisé)' : 'Comme le reste du meuble'}</p>
         </div>
         {hidden && (
           <button
@@ -662,8 +709,9 @@ function ZoneHiddenPanel({
   );
 }
 
-// « Système sans poignée », portée « Pour toutes les portes »/« Pour tous les tiroirs » : retire (ou remet) la
-// poignée de chaque façade de ce type à la fois, un raccourci pour ne pas les retirer une par une
+// « Système push lâche », portée « Pour toutes les portes »/« Pour tous les tiroirs » : retire (ou remet) la
+// poignée de chaque façade de ce type à la fois, un raccourci pour ne pas les retirer une par une. Les portes
+// coulissantes sont laissées de côté (voir setZoneHandle) ; s'il n'y a qu'elles, le bouton ne fait rien.
 function KindHiddenPanel({
   rootZone,
   kind,
@@ -674,17 +722,21 @@ function KindHiddenPanel({
   onRootZoneChange: (root: Zone) => void;
 }) {
   const labelLower = kind === 'door' ? 'les portes' : 'les tiroirs';
+  const facades = listHandleFacades(rootZone).filter((facade) => facade.kind === kind);
+  const removable = facades.filter(({ zone }) => canRemoveHandle(zone)).length;
   return (
     <div className="space-y-3">
       <p className="text-xs text-black/65">Retire la poignée de {labelLower}, même celles qui avaient leur propre choix.</p>
       <button
         type="button"
         onClick={() => onRootZoneChange(setKindHidden(rootZone, kind, true))}
-        className="w-full border-2 border-black/10 bg-white py-2.5 text-sm font-medium text-black transition-all hover:border-am-navy"
+        disabled={removable === 0}
+        className="w-full border-2 border-black/10 bg-white py-2.5 text-sm font-medium text-black transition-all hover:border-am-navy disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-black/10"
         style={{ borderRadius: '4px' }}
       >
         Retirer la poignée de {labelLower}
       </button>
+      {removable < facades.length && <Note>{SLIDING_KEEP_THEIR_HANDLE}</Note>}
       <button
         type="button"
         onClick={() => onRootZoneChange(clearZoneHandles(rootZone, ['model', 'orientation'], kind))}
@@ -768,7 +820,7 @@ function ZoneHandlePanel({
   choiceModels: HandleModel[];
   defaults: HandleDefaults;
   onRootZoneChange: (root: Zone) => void;
-  // Étape Ouvertures, type « verticale »/« horizontale » : même sens imposé que pour le meuble, pas de bouton ici
+  // Étape Poignées, type « verticale »/« horizontale » : même sens imposé que pour le meuble, pas de bouton ici
   autoOrientationFallback?: HandleOrientation | null;
 }) {
   const resolved = resolveZoneHandle(zone, kind, models, defaults);

@@ -7,7 +7,7 @@
 // pourcentages, ils donnaient une penderie de 10 m dans un meuble de 2 m.
 
 import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/types';
-import { findConstraintIssues } from './constraints';
+import { findConstraintIssues, type LimitOptions } from './constraints';
 import { promptWoodPlinth } from './plinth';
 import { leafHandleFromPrompt, matchGroupDoor } from './promptHandles';
 import { getUsableWidthMm, ROUNDED_EDGE_DEFAULT_WIDTH_MM } from './zoneBounds';
@@ -266,8 +266,8 @@ function roundedEdgeWidths(options: string): [number, number] {
 
 // Problèmes d'un texte de génération saisi à la main : écriture (le configurateur et le générateur ne le liraient
 // pas comme prévu) puis limites de fabrication, les mêmes que celles qui bloquent le configurateur. Vide : le texte
-// peut devenir un modèle du catalogue.
-export function checkModelPrompt(prompt: string): string[] {
+// peut devenir un modèle du catalogue. `limitRules.ignoreRules` : choix admin « Ignorer les limites physiques »
+export function checkModelPrompt(prompt: string, limitRules: LimitOptions = {}): string[] {
   const compact = prompt.replace(/\s+/g, '');
   const head = /^M[1-5]\((\d+),(\d+),(\d+)\)/.exec(compact);
   if (!head) return ['Le prompt doit commencer par M1(largeur,profondeur,hauteur), en millimètres.'];
@@ -290,6 +290,6 @@ export function checkModelPrompt(prompt: string): string[] {
     hasSocle: socle !== undefined,
     hasWorktop: options.includes('W'),
     plinthMm: socle === undefined || socle === 'S' ? undefined : promptWoodPlinth(socle) ?? undefined,
-  });
+  }, limitRules);
   return Array.from(new Set([...issues, ...limits.map((issue) => issue.message)]));
 }

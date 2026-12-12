@@ -82,8 +82,8 @@ describe('cotes du plan 2D', () => {
     const { onFurnitureDimensionChange } = renderPlan();
     fireEvent.doubleClick(screen.getByRole('button', { name: /^Hauteur du meuble : 1060 mm/ }));
     typeAndPress('3 m', 'Enter');
-    expect(onFurnitureDimensionChange).toHaveBeenCalledWith('height', 2200);
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Hauteur réglée sur 2200 mm'), expect.anything());
+    expect(onFurnitureDimensionChange).toHaveBeenCalledWith('height', 2500);
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Hauteur réglée sur 2500 mm'), expect.anything());
   });
 
   it('sets the inside width of a compartment from the number in its cell', () => {
@@ -97,11 +97,44 @@ describe('cotes du plan 2D', () => {
     expect(getZoneInteriorSizeMm(next, 'root-0', 1510, 1060, true)?.width).toBeCloseTo(800, 0);
   });
 
-  it('lists the inside width of each column, and the rounded side, between the overall line and the plan', () => {
+  it('lists the outside width of each caisson, and the rounded side, between the overall line and the plan', () => {
     renderPlan();
     const chain = document.querySelector('[data-dimension-chain="horizontal"]') as HTMLElement;
-    expect(within(chain).getAllByRole('button').map((value) => value.textContent)).toEqual(['717', '717']);
+    // 717 mm utiles dans chaque case + la planche de chaque côté : le caisson mesure 755 mm, deux fois 755 + 330 = 1840
+    expect(within(chain).getAllByRole('button').map((value) => value.textContent)).toEqual(['755', '755']);
+    expect(within(chain).getByTitle(/Largeur extérieure du caisson 2 : 755 mm/)).toBeInTheDocument();
     expect(within(chain).getByTitle(/Largeur de l'arrondi droit : 330 mm/)).toBeInTheDocument();
+
+    const height = document.querySelector('[data-dimension-chain="vertical"]') as HTMLElement;
+    expect(within(height).getByTitle(/Hauteur extérieure du caisson : 960 mm/)).toBeInTheDocument();
+  });
+
+  it('sets a caisson from its outside width, the planks coming off the typed value', () => {
+    const { onRootZoneChange } = renderPlan();
+    const chain = document.querySelector('[data-dimension-chain="horizontal"]') as HTMLElement;
+    fireEvent.doubleClick(within(chain).getByRole('button', { name: /^Largeur extérieure du caisson 1 : 755 mm/ }));
+    expect(editor()).toHaveValue('755');
+    typeAndPress('838', 'Enter');
+
+    // 838 mm dehors, 800 mm dedans
+    const next = onRootZoneChange.mock.calls[0][0] as Zone;
+    expect(getZoneInteriorSizeMm(next, 'root-0', 1510, 1060, true)?.width).toBeCloseTo(800, 0);
+  });
+
+  it('gives the smallest caisson, outside size included, when the typed width cannot even hold its planks', () => {
+    const { onRootZoneChange } = renderPlan();
+    const chain = document.querySelector('[data-dimension-chain="horizontal"]') as HTMLElement;
+    fireEvent.doubleClick(within(chain).getByRole('button', { name: /^Largeur extérieure du caisson 1 : 755 mm/ }));
+    typeAndPress('30', 'Enter');
+
+    expect(onRootZoneChange).toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Largeur réglée sur \d+ mm, la plus petite possible pour cette case\.$/), expect.anything());
+  });
+
+  it('puts a help button next to the title of the plan', () => {
+    renderPlan();
+    expect(screen.getByRole('heading', { name: 'Plan du meuble' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Aide : comment lire le plan du meuble' })).toHaveLength(1);
   });
 
   it('explains instead of editing what the plan does not set', () => {

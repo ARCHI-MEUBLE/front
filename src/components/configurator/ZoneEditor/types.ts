@@ -24,12 +24,17 @@ export type Zone = {
   // Couleur du boîtier du spot LED, quand hasLight (voir lib/configurator/zoneLight.ts) ; absente : blanc
   lightColor?: LedColor;
   hasCableHole?: boolean;
+  // Tablette mobile : l'étagère juste sous cette zone (entre elle et la suivante, dans une division horizontale) est
+  // percée de petits trous de perçage dans les plaques latérales, pour la monter ou la descendre. Une étagère se
+  // repère par la zone qui la surmonte : le choix suit cette zone quand on ajoute ou retire des sections. Sans effet
+  // sur la dernière zone d'un groupe, qui n'a pas d'étagère dessous (voir lib/configurator/movableShelves.ts).
+  movableShelfBelow?: boolean;
   hasDressing?: boolean;
   handleType?: HandleType; // Ancien type de poignée (configurations enregistrées avant les modèles de poignées)
   // Poignée propre à cette porte ou ce tiroir (sinon celle du meuble, voir lib/configurator/handles.ts)
   handleModelId?: number;
   handleOrientation?: 'horizontal' | 'vertical';
-  // « Système sans poignée », posé sur cette seule porte ou ce seul tiroir (étape Ouvertures, portée « Porte ou
+  // « Système push lâche », posé sur cette seule porte ou ce seul tiroir (étape Poignées, portée « Porte ou
   // tiroir sélectionné ») : aucune poignée ne se dessine, quel que soit le modèle ou l'ancien type ci-dessus
   handleHidden?: boolean;
   // Référence de caisson de tiroir posée sur ce compartiment (voir lib/configurator/drawerModels.ts) ;

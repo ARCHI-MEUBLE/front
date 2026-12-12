@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
 import {
+  canRemoveHandle,
   clearZoneHandles,
   DEFAULT_HANDLE_DEFAULTS,
   firstFlushModel,
@@ -10,6 +11,7 @@ import {
   listHandleFacades,
   parseHandleDefaults,
   resolveZoneHandle,
+  setKindHidden,
   setZoneHandle,
   shapeHasOrientation,
   summarizeHandles,
@@ -213,5 +215,58 @@ describe('summarizeHandles', () => {
     const knobbed = setZoneHandle(leaf('d', { content: 'door' }), 'd', { modelId: 3, orientation: null });
     expect(summarizeHandles(knobbed, MODELS, defaults)).toBe('Bouton');
     expect(summarizeHandles(leaf('x', { content: 'push_door' }), MODELS, defaults)).toBeNull();
+  });
+});
+
+describe('push latch system and sliding doors', () => {
+  const POUSSOIR_FLUSH: HandleModel = { id: 9, name: 'Cuvette ronde', shape: 'recessed', finish_hex: '#C9CCCF', length_mm: null, image_url: null, position: 9 };
+  const models = [BAR, POUSSOIR_FLUSH];
+  const noHandles = { ...DEFAULT_HANDLE_DEFAULTS, noHandles: true };
+  const sliding = () => leaf('s', { content: 'sliding_door' });
+  const mixed = (): Zone => ({
+    id: 'root',
+    type: 'vertical',
+    children: [leaf('door', { content: 'door' }), leaf('s', { content: 'sliding_door' }), leaf('drawer', { content: 'drawer' })],
+  });
+
+  it('refuses to remove the handle of a sliding door only', () => {
+    expect(canRemoveHandle(sliding())).toBe(false);
+    expect(canRemoveHandle(leaf('d', { content: 'door' }))).toBe(true);
+    expect(canRemoveHandle(leaf('t', { content: 'drawer' }))).toBe(true);
+    expect(canRemoveHandle({ id: 'g', type: 'vertical', doorContent: 'sliding_door', children: [] })).toBe(false);
+  });
+
+  it('keeps the recessed handle of a sliding door when the whole furniture goes handle-free', () => {
+    const resolved = resolveZoneHandle(sliding(), 'door', models, noHandles);
+    expect(resolved.hidden).toBeUndefined();
+    expect(resolved.model).toBe(POUSSOIR_FLUSH);
+    // Les autres façades, elles, perdent la leur
+    expect(resolveZoneHandle(leaf('d', { content: 'door' }), 'door', models, noHandles).hidden).toBe(true);
+    expect(resolveZoneHandle(leaf('t', { content: 'drawer' }), 'drawer', models, noHandles).hidden).toBe(true);
+  });
+
+  it('ignores a removal left on a door that is now a sliding door', () => {
+    const resolved = resolveZoneHandle(leaf('s', { content: 'sliding_door', handleHidden: true }), 'door', models, DEFAULT_HANDLE_DEFAULTS);
+    expect(resolved.hidden).toBeUndefined();
+    expect(resolved.model).toBe(POUSSOIR_FLUSH);
+  });
+
+  it('does not write the removal on a sliding door', () => {
+    const root = mixed();
+    expect(setZoneHandle(root, 's', { modelId: null, orientation: null, hidden: true })).toBe(root);
+    // Une porte ordinaire, elle, le prend
+    expect(setZoneHandle(root, 'door', { modelId: null, orientation: null, hidden: true }).children![0].handleHidden).toBe(true);
+  });
+
+  it('removes the handle of every door but the sliding ones', () => {
+    const root = setKindHidden(mixed(), 'door', true);
+    expect(root.children![0].handleHidden).toBe(true);
+    expect(root.children![1].handleHidden).toBeUndefined();
+    expect(setKindHidden(mixed(), 'drawer', true).children![2].handleHidden).toBe(true);
+  });
+
+  it('names the system in the summary, never for a sliding door', () => {
+    expect(summarizeHandles(leaf('d', { content: 'door' }), models, noHandles)).toBe('Système push lâche');
+    expect(summarizeHandles(sliding(), models, noHandles)).toBe('Cuvette ronde');
   });
 });

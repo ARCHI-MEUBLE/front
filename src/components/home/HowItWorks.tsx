@@ -1,7 +1,7 @@
-import { HOME_MONO, HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_MONO, HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 
 // Le déroulé d'un projet, tel que la FAQ le décrit : dessin (ou photo), maquette et devis puis mesures sur place,
-// fabrication en environ 30 jours, pose
+// fabrication, pose. Aucun délai chiffré : il est donné sur le devis
 const STEPS = [
   {
     when: "En ligne",
@@ -14,9 +14,9 @@ const STEPS = [
     text: "Votre interlocuteur vous envoie une maquette 3D et un devis détaillé, puis prend les mesures sur place.",
   },
   {
-    when: "≈ 30 jours",
+    when: "À l'atelier",
     title: "Nous fabriquons",
-    text: "Découpes et perçages en usine, à vos cotes. Le meuble est prêt environ 30 jours après validation.",
+    text: "Découpes et perçages en usine, à vos cotes, une fois le devis validé.",
   },
   {
     when: "Chez vous",
@@ -27,7 +27,7 @@ const STEPS = [
 
 export function HowItWorks() {
   return (
-    <section id="etapes" aria-labelledby="etapes-title" className={HOME_SECTION}>
+    <section id="etapes" aria-labelledby="etapes-title" className={HOME_SECTION_COMPACT}>
       <h2 id="etapes-title" className="m-0 mb-10 max-w-[16ch] text-title text-black">
         Du dessin à la pose, en quatre étapes.
       </h2>

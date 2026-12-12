@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { IconArrowLeft, IconLoader2 } from "@tabler/icons-react";
+import { IconArrowLeft, IconEye, IconEyeOff, IconLoader2 } from "@tabler/icons-react";
 
 interface LoginForm {
   email: string;
@@ -40,6 +40,7 @@ export default function AdminLoginPage() {
   const [form, setForm] = useState<LoginForm>(INITIAL_FORM);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
@@ -161,17 +162,28 @@ export default function AdminLoginPage() {
                   <Label htmlFor="password" className="text-sm font-medium text-[#1A1917]">
                     Mot de passe
                   </Label>
-                  <Input
-                    id="password"
-                    name="password"
-                    type="password"
-                    placeholder="••••••••"
-                    autoComplete="current-password"
-                    required
-                    value={form.password}
-                    onChange={handleChange}
-                    className="h-11 bg-white border-[#E8E6E3] rounded-md focus:ring-[#1A1917]"
-                  />
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      placeholder="••••••••"
+                      autoComplete="current-password"
+                      required
+                      value={form.password}
+                      onChange={handleChange}
+                      className="h-11 bg-white border-[#E8E6E3] rounded-md focus:ring-[#1A1917] pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                      aria-pressed={showPassword}
+                      className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-zinc-500 hover:text-[#1A1917] transition-colors"
+                    >
+                      {showPassword ? <IconEyeOff className="h-5 w-5" /> : <IconEye className="h-5 w-5" />}
+                    </button>
+                  </div>
                 </div>
 
                 <Button

@@ -1,8 +1,8 @@
 // Plateau de meuble : une planche posée sur le dessus du meuble, comme un plan de travail de cuisine. D'une seule pièce,
 // il couvre toute la largeur, bords arrondis compris (ses angles avant suivent leur courbe, voir worktopOutline dans
 // scene/roundedBase.ts), et toute la profondeur. Il compte dans la hauteur totale comme le socle : le caisson et les bords
-// arrondis perdent son épaisseur (voir WORKTOP_THICKNESS_M dans zoneBounds.ts). Il se règle à l'étape Portes & tiroirs,
-// avec le montage des façades : en applique, le client choisit comment le plateau rejoint les portes (WorktopJoint).
+// arrondis perdent son épaisseur (voir WORKTOP_THICKNESS_M dans zoneBounds.ts). Il se règle à l'étape Base & bords :
+// en applique (montage choisi à l'étape Portes & tiroirs), le client choisit comment le plateau rejoint les portes (WorktopJoint).
 //
 // Enregistré dans config_data.features.worktop, que le backend compte dans le prix (Worktop.php). Texte de génération :
 // « W » (voir char=="W" dans procedure_real.py), juste après les cotes, avant les bords arrondis (« Zg(…) », « Zd(…) »)

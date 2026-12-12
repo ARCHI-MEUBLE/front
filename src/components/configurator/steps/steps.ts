@@ -9,7 +9,7 @@ export const STEP = {
   DIVISION: 3,
   DOORS: 4,
   MATERIALS: 5,
-  OPENINGS: 6,
+  HANDLES: 6,
   FINISHES: 7,
 } as const satisfies Record<string, ConfigStep>;
 
@@ -66,10 +66,10 @@ export const CONFIG_STEPS: StepDefinition[] = [
     view: '3d',
   },
   {
-    id: STEP.OPENINGS,
+    id: STEP.HANDLES,
     icon: GripHorizontal,
-    label: 'Ouvertures',
-    title: 'Ouvertures',
+    label: 'Poignées',
+    title: 'Poignées',
     hint: 'Choisissez la poignée de tout le meuble, puis, si vous le souhaitez, celle d’une porte ou d’un tiroir en cliquant dessus.',
     view: '3d',
   },
