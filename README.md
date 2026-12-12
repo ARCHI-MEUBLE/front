@@ -208,46 +208,164 @@ le modèle du générateur Python (`src/lib/ar/`).
 
 ## Format des prompts
 
-Le backend décrit un meuble par un **prompt**, une chaîne de caractères que lit le générateur Python
-(`back/python/procedure_real.py`). Le configurateur la construit à partir de l'arbre de zones
-(`buildPromptFromZoneTree`) et sait la relire (`parsePromptToConfig`) : c'est elle qui est enregistrée avec chaque
-modèle et chaque configuration.
+Un meuble est décrit par un **prompt**, une chaîne de caractères que lit le générateur Python
+(`back/python/procedure_real.py`) pour produire le GLB et le DXF.
+
+- **Écriture** : `src/lib/configurator/promptWriter.ts` (`buildFurniturePromptText`, `buildZonePrompt`), à partir de
+  l'arbre de zones et des options du configurateur. C'est le seul endroit qui écrit un prompt : le même texte sert
+  au générateur, à la configuration enregistrée, au lien de partage et au modèle du catalogue.
+- **Relecture** : `src/lib/configurator/promptZones.ts` (`parsePromptRootZone`, `parsePromptWholeDoor`), appelé par
+  `parsePromptToConfig` dans `src/pages/configurator/[id].tsx`. Les deux fichiers vont ensemble : un code ajouté
+  d'un côté doit l'être de l'autre (et dans `procedure_real.py`).
+- **Contrôle** : `checkModelPrompt` (même fichier) vérifie un prompt saisi à la main pour un modèle du catalogue
+  (écriture, puis limites de fabrication).
+
+Le prompt ne porte que la géométrie. Les couleurs, les modèles de poignées et de caissons de tiroirs, l'éclairage,
+les panneaux retirés, le montage (applique ou encastré)… sont dans `config_data`, enregistré à côté.
+
+### Structure
 
 ```
-M1(largeur,profondeur,hauteur)EbF[S|S2]<zones>
+M1(largeur,profondeur,hauteur) [Zg(l,p)][Zd(l,p)] [W] EbF [S | S2(h)] [P2 | Pg | Pd] <découpage>
 ```
+
+Les options sont écrites dans cet ordre, celui qu'attend le générateur. Le prompt enregistré garde le type du modèle
+de départ (`M1` à `M5`), mais celui envoyé au générateur commence toujours par `M1` : le générateur lit `M2` et `M3`
+comme des meubles à 4 cotes (sous mansarde, sous escalier), que le configurateur ne sait pas faire.
+
+### Options du meuble
 
 | Code | Signification |
 |---|---|
-| `M1(1500,500,730)` | Création du meuble : largeur, profondeur, hauteur en mm |
-| `E` | Enveloppe extérieure du meuble |
+| `M1(1500,500,730)` | Création du meuble : largeur, profondeur, hauteur en mm (100 à 6000 mm, contrôlé par le backend) |
+| `Zg(l,p)`, `Zd(l,p)` | Bord avant arrondi plein, sur toute la hauteur, à gauche ou à droite : `l` = largeur (comprise dans la largeur totale du meuble), `p` = profondeur de la courbe, en mm (60 et 60 par défaut) ; `Z` seul (anciens textes) : les deux côtés |
+| `W` | Plateau posé sur le dessus ; le caisson se construit dessous |
+| `E` | Côtés et dessus du meuble, toujours écrits |
 | `b` | Planche du bas |
 | `F` | Planche de fond |
-| `S` / `S2` | Socle métal / socle bois (rien : sans socle) |
-| `V3(…)`, `H3(…)` | 3 colonnes (`V`) ou 3 étagères (`H`) de taille égale |
-| `V[30,70](…)` | Colonnes en proportions (pourcentages) |
-| `HI…`, `VI…` | Séparations invisibles : pas de planche entre les parties (piles de tiroirs) |
-| `T`, `To` | Tiroir, tiroir push |
-| `D` | Penderie |
-| `c` | Passe-câble |
+| `S` | Socle à pieds métal |
+| `S2(h)` | Socle caisson bois de `h` mm (80, 100, 120 ou 150) ; `S2` sans hauteur (anciens textes) : 100 mm dans le configurateur |
+| `P2`, `Pg`, `Pd` | Porte du meuble entier (double, ouvrant à gauche, à droite), écrite seulement si aucune porte n'est posée dans le découpage |
+
+Rien après `EbF` : pas de socle, pas de porte du meuble entier.
+
+### Découpage
+
+| Code | Signification |
+|---|---|
+| `V3(…)`, `H3(…)` | 3 colonnes (`V`) ou 3 niveaux (`H`) de taille égale |
+| `V[300,700](…)` | Colonnes en **poids relatifs** : le générateur divise chaque poids par leur somme. Le configurateur écrit les pourcentages ×10 (précision de 0,1 %) ; les poids doivent être des entiers supérieurs à 0 |
+| `HI…`, `VI…` | Division sans planches : piles de tiroirs, ou division dont le client a retiré toutes les planches |
+| `H[…](HI[…](T,T),…)` | Tiroirs voisins dans une division à planches : ils sont regroupés en bloc sans planche entre eux |
+| `Pg(…)`, `P2(H2(,))`… | Porte posée sur tout un groupe de zones |
+
+Dans une division, les parties sont séparées par des virgules ; une partie vide est un compartiment vide. Les niveaux
+(`H`) sont écrits **du bas vers le haut**, les colonnes (`V`) de gauche à droite.
+
+### Contenu d'une case
+
+Une case s'écrit dans cet ordre : sa porte, son contenu, puis `n`, `c` et `D` (par exemple `PgT`, une porte devant un
+tiroir, ou `PcD`, une porte coulissante devant une penderie).
+
+| Code | Signification |
+|---|---|
 | `Pg`, `Pd`, `P2` | Porte ouvrant à gauche, à droite, double porte |
-| `Pm`, `Po` | Porte vitrée, porte push |
-| `1` à `4` après une porte ou un tiroir | Poignée : barre verticale, barre horizontale, bouton, encastrée |
-| `P2(H2(,))` | Porte posée sur tout un groupe de zones |
+| `Pc` | Porte coulissante (2 ou 3 vantaux selon la largeur, choisis par le générateur) |
+| `Pm`, `Po` | Porte vitrée, porte push (le prompt ne porte pas leur sens d'ouverture) |
+| `T`, `To` | Tiroir, tiroir push |
+| `D` | Penderie (seule, ou tringle derrière une porte) |
+| `n`, `n(-20)` | Niche : affleurante, ou décalée en mm (négatif : encastrée, positif : débordante) |
+| `c` | Passe-câble |
+| Chiffre après une porte ou `T` | Poignée : `0` aucune, `1` barre verticale, `2` barre horizontale, `3` bouton, `4` encastrée |
 
-Dans un groupe, les parties sont séparées par des virgules ; une partie vide est un compartiment vide. Les étagères
-(`H`) sont écrites **du bas vers le haut**, les colonnes (`V`) de gauche à droite.
+Le chiffre de poignée n'est écrit que si la façade a son propre réglage ; sinon, c'est celui du meuble
+(`config_data.handles`) qui s'applique. `To` et `Po` n'ont pas de poignée. Le générateur lit le chiffre mais ne
+dessine pas les poignées. À la relecture, `P2` suivi d'un chiffre (`P21`) est une double porte avec poignée, jamais
+une porte `P` à poignée horizontale.
 
-Exemple : `M1(1000,400,2000)EbFSV[33,33,34](,T,H2(,D))` — meuble de 1 m × 40 cm × 2 m sur socle métal, en trois
-colonnes : la première vide, la deuxième avec un tiroir, la troisième en deux étagères avec une penderie en haut.
+Codes encore relus pour les anciens textes, que le configurateur n'écrit plus : `G(…)` (groupe sans porte), `P` seul
+(porte à gauche). `p` (panneau perforé) et `v` (étagère en verre) sont ignorés à la relecture ; le mode longueur
+(`VL`, `HL`) est refusé par `checkModelPrompt`.
+
+### Lire un prompt
+
+1. Lire les cotes de `M1(…)` : largeur, profondeur, hauteur en mm.
+2. Lire les options jusqu'au premier `V`, `H` ou à la première porte de groupe : bords arrondis, plateau, socle,
+   porte du meuble entier. Une porte suivie d'une parenthèse (`Pg(V2(,))`) est une porte de groupe, posée sur le
+   découpage ; sans parenthèse (`EbFPdV2(,)`), c'est la porte du meuble entier.
+3. Découper le reste en arbre : chaque `V`/`H` ouvre une division, ses enfants sont séparés par les virgules de
+   premier niveau (les virgules entre crochets ou dans une sous-division n'en séparent pas).
+4. Pour chaque division, calculer la part de chaque enfant : poids ÷ somme des poids (parts égales sans crochets).
+   Ces parts s'appliquent à l'espace intérieur, une fois retirés les panneaux et le socle : les tailles obtenues sont
+   donc approximatives.
+5. Remettre les niveaux `H` dans l'ordre visuel : le **premier enfant est en bas**.
+6. Lire chaque case : porte, contenu, puis `n`, `c`, `D` et le chiffre de poignée.
+
+### Exemple simple
+
+`M1(1000,400,2000)EbFS2(100)V[330,330,340](,T,H2(,PgD))` : meuble de 1 m × 40 cm × 2 m sur caisson bois de 100 mm,
+en trois colonnes : la première vide, la deuxième avec un tiroir, la troisième en deux niveaux, avec en haut une
+penderie derrière une porte ouvrant à gauche.
+
+### Exemple complet : armoire
+
+```
+M1(2000,600,2200)Zd(60,60)EbFS2(100)V[300,400,300](H[300,700](HI[150,150](T,T),PgD),P21(H4(,,,)),H[300,200,500](n(-20)c,HI[100,100](To,To),Pd(H2(,))))
+```
+
+Décomposition :
+
+```
+M1(2000,600,2200)      armoire de 2 m de large, 60 cm de profondeur, 2,20 m de haut
+Zd(60,60)              bord avant arrondi à droite, 60 mm de large (compris dans les 2 m)
+E b F                  côtés et dessus, planche du bas, fond
+S2(100)                socle caisson bois de 100 mm
+V[300,400,300]         3 colonnes : 30 % / 40 % / 30 % (≈ 60 / 80 / 60 cm)
+├─ colonne gauche : H[300,700]               2 niveaux, de bas en haut
+│  ├─ bas, 30 %  : HI[150,150](T,T)          2 tiroirs empilés sans planche entre eux, 15 % chacun
+│  └─ haut, 70 % : PgD                       penderie derrière une porte ouvrant à gauche
+├─ colonne centrale : P21(H4(,,,))           double porte (poignées en barre verticale) devant
+│                                            4 niveaux égaux vides, donc 3 étagères
+└─ colonne droite : H[300,200,500]           3 niveaux, de bas en haut
+   ├─ bas, 30 %    : n(-20)c                 niche ouverte, en retrait de 20 mm, avec passe-câble
+   ├─ milieu, 20 % : HI[100,100](To,To)      2 tiroirs push empilés, 10 % chacun
+   └─ haut, 50 %   : Pd(H2(,))               porte ouvrant à droite devant 2 niveaux vides (1 étagère)
+```
+
+Ce qui se voit de face : à gauche, une porte haute au-dessus de deux tiroirs ; au centre, une grande double porte
+sur toute la hauteur ; à droite, une niche ouverte en bas, deux tiroirs sans poignée, puis une porte. Le chiffre `1`
+de `P21` ne s'écrit que parce que ces portes ont leur propre sens de poignée ; les autres façades suivent le réglage
+du meuble (`config_data.handles`), qui n'est pas dans le prompt.
+
+### Exemple complet : buffet bas
+
+```
+M1(1600,450,800)Zg(60,60)Zd(60,60)WEbFSV3(Po,HI2(T2,T2),Po)
+```
+
+```
+M1(1600,450,800)       buffet de 1,60 m × 45 cm × 80 cm
+Zg(60,60)Zd(60,60)     bords avant arrondis des deux côtés
+W                      plateau posé sur le dessus
+E b F                  côtés et dessus, planche du bas, fond
+S                      pieds métal
+V3(…)                  3 colonnes égales (≈ 50 cm chacune)
+├─ Po                  porte push (sans poignée), compartiment vide derrière
+├─ HI2(T2,T2)          2 tiroirs de même hauteur sans planche entre eux, poignées en barre horizontale
+└─ Po                  porte push
+```
+
+Ces deux exemples ont été vérifiés : `checkModelPrompt` les accepte, et le configurateur, après les avoir relus,
+réécrit exactement le même texte.
 
 ## Visualisation 3D et fichiers générés
 
 - **Configurateur** : la 3D est calculée dans le navigateur avec React Three Fiber (`src/components/configurator/`),
   à partir de l'arbre de zones. Elle se met à jour instantanément, sans passer par le backend.
-- **Génération** : le prompt est aussi envoyé au générateur du backend (`apiClient.generate` →
-  `/api/generate` → `generate.php`), qui produit le fichier 3D **GLB** et le fichier de découpe **DXF** pour
-  l'atelier. Les GLB sont écrits dans `public/models/` (dossier monté par Docker) et servis à l'adresse `/models/…`.
+- **Génération** : au moment d'enregistrer (« Valider »), le prompt est envoyé au générateur du backend
+  (`apiClient.generate` → `/api/generate` → `GenerateRoutes.php`), qui produit le fichier 3D **GLB** et le fichier
+  de découpe **DXF** pour l'atelier. Si la génération échoue, la configuration est enregistrée quand même, sans ces
+  fichiers. Les GLB sont écrits dans `public/models/` (dossier monté par Docker) et servis à l'adresse `/models/…`.
 - **`<model-viewer>`** n'est chargé que sur les pages qui le déclarent (`needsModelViewer`, voir `src/pages/_app.tsx`),
   comme le panier.
 
@@ -393,22 +511,26 @@ curl -I http://localhost:3000/models/<fichier>.glb
  │         mountingStyle, installation, finish, couleurs (unique / multi / par zone),
  │         handleDefaults, deletedPanelIds
  │
- ├─(A) À CHAQUE CHANGEMENT (debounce 300 ms) → generateModel()
- │      prompt "génération" = M1(w,d,h) + flags du template (sans P/T/D, sans S)
- │                            + S/S2 + P2/Pg/Pd (porte globale) + buildPromptFromZoneTree()
+ ├─ VUE 3D : calculée dans le navigateur depuis rootZone, sans appel au backend
+ │
+ ├─(A) À L'ENREGISTREMENT (« Valider », étape D) → generateManufacturingFiles()
+ │      prompt = buildFurniturePromptText({ forGenerator: true })   (lib/configurator/promptWriter.ts)
+ │             = M1(w,d,h) [Zg/Zd] [W] EbF [S|S2(h)] [P2|Pg|Pd] + découpage (buildZonePrompt)
  │      POST /api/generate {prompt, closed, color|colors, deletedPanels?, zones?}
- │        └ GenerateRoutes.php : regex du prompt, bornes 100–6000 mm, throttle 10/60 min
+ │        └ GenerateRoutes.php : regex du prompt, bornes 100–6000 mm, throttle 60 / 10 min par IP
  │            └ python/procedure_real.py <prompt> <out.glb> [--closed] [--colors] [--deleted-panels] [--zones]
  │                 process() (parse M/E/F/V/H/P/T/S/D/c…) → planches → textures/couleurs
  │                 → scene.export(.glb)  +  DXF (contours, alésages par diamètre)  + python/pieces/piece_general.dxf
- │        ← {glb_url, dxf_url}  → stockés dans l'état front (glbUrl, dxfUrl)
+ │        ← {glb_url, dxf_url}  → transmis à save.php (échec : enregistrement sans GLB ni DXF)
  │
  ├─(B) PRIX : currentPriceOrReason() → POST /api/pricing/estimate (FurniturePriceCalculator)
  │
  ├─(C) PARTAGE : buildConfigPayload() → configurations/share.php (code court) → request.php (e-mail devis)
  │
  └─(D) « VALIDER » : buildConfigPayload() → { fullPrompt, configData }
-        prompt "sauvegarde" = M1(w,d,h)EbF + S/S2 + buildPromptFromZoneTree()   ← différent du prompt (A)
+        prompt enregistré = buildFurniturePromptText({ forGenerator: false })
+                          = même texte que (A), en gardant le type du modèle de départ (M1 à M5)
+        + generateManufacturingFiles() (A) → glb_url, dxf_url
         POST /backend/api/configurations/save.php  {prompt, config_data, glb_url, dxf_url, price, status}
           └ ConfigurationSaveService : recalcule le prix depuis config_data (ignore le prix du front),
             valide glb/dxf_url (/models/*.glb|dxf), INSERT configurations (status en_attente_validation),
