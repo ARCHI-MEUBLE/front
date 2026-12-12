@@ -42,6 +42,7 @@ import ZoneColorPicker from '@/components/configurator/ZoneColorPicker';
 import SocleSelector from '@/components/configurator/SocleSelector';
 import RoundedEdgesSelector from '@/components/configurator/RoundedEdgesSelector';
 import InstallationToggle from '@/components/configurator/InstallationToggle';
+import { LimitRulesProvider } from '@/components/configurator/LimitRulesContext';
 import WorktopToggle from '@/components/configurator/WorktopToggle';
 import MaterialSelector, { ComponentColors, type ColorComponent } from '@/components/configurator/MaterialSelector';
 import PriceDisplay from '@/components/configurator/PriceDisplay';
@@ -349,17 +350,21 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const isViewMode = mode === 'view' && (queryConfigId || typeof router.query[SHARE_QUERY_PARAM] === 'string');
   const configIdToEdit = queryConfigId ? Number(queryConfigId) : null;
 
+  // Session admin vérifiée par le backend : ?fromAdmin=true seul (que n'importe qui peut taper) ne suffit pas pour les
+  // réglages réservés à l'admin, comme « Ignorer les limites physiques »
+  const [hasAdminSession, setHasAdminSession] = useState(false);
+
   useEffect(() => {
     const checkAdmin = async () => {
       if (fromAdmin === 'true') {
         setIsAdmin(true);
-        return;
       }
 
       try {
         const data = await apiClient.adminAuth.getSession();
         if (data.admin) {
           setIsAdmin(true);
+          setHasAdminSession(true);
         }
       } catch (e) {
         if (!(e instanceof Error && 'statusCode' in e && e.statusCode === 401)) {
@@ -426,7 +431,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // Défonce pour plinthe (mm) : seulement affichée/utile pour un caisson bois (socle === 'wood')
   const [plintheDefonceHeight, setPlintheDefonceHeight] = useState(PLINTHE_DEFONCE_DEFAULT_HEIGHT_MM);
   const [plintheDefonceWidth, setPlintheDefonceWidth] = useState(PLINTHE_DEFONCE_DEFAULT_WIDTH_MM);
-  // Plateau de meuble (étape Portes & tiroirs) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
+  // Plateau de meuble (étape Base & bords) : une planche posée sur le dessus, comprise dans la hauteur totale comme le
   // socle (voir lib/configurator/worktop.ts)
   const [worktop, setWorktop] = useState(false);
   // Jonction du plateau avec les portes, en applique seulement : il avance sur leur façade, ou elles montent le couvrir
@@ -460,8 +465,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [handleModels, setHandleModels] = useState<HandleModel[]>([]);
   const [handleModelsLoading, setHandleModelsLoading] = useState(true);
   const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
-  // Étape Ouvertures : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le même
-  // menu que l'étape Poignées, restreint par forme. « Système sans poignée » écrit directement dans handleDefaults
+  // Étape Poignées : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le menu
+  // des poignées, restreint par forme. « Système push lâche » écrit directement dans handleDefaults
   // (noHandles) ou dans la zone sélectionnée (handleHidden, voir handles.ts) : un vrai retrait, enregistré comme le reste.
   const [openingType, setOpeningType] = useState<HandleOpeningType | null>(null);
 
@@ -988,8 +993,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           setZoneTouched(true);
         }
       }
-    } else if (step === STEP.OPENINGS) {
-      // Ouvertures : sans façade à poignée sélectionnée, on part du choix pour tout le
+    } else if (step === STEP.HANDLES) {
+      // Poignées : sans façade à poignée sélectionnée, on part du choix pour tout le
       // meuble ; un clic sur une porte ou un tiroir règle ensuite sa poignée à part
       const facadeSelected = selectedZoneIds.length === 1 && !!selectedZone && handleFacadeKind(selectedZone) !== null;
       if (!facadeSelected && selectedZoneIds.length > 0) setSelectedZoneIds([]);
@@ -1133,8 +1138,25 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     }),
     [width, height, depth, usableWidthMm, roundedWidthMm, socle, socleHeight, worktop]
   );
-  const constraintIssues = useMemo(() => findConstraintIssues(rootZone, constraintDims), [rootZone, constraintDims]);
+  // Admin : « Ignorer les limites physiques » lève les règles de fabrication du configurateur (portes, tiroirs,
+  // penderies, étagères : voir LimitOptions) ; les cotes du meuble et la taille minimale d'une case restent imposées.
+  // Désactivé à chaque ouverture du configurateur. Seulement dans le configurateur ouvert depuis l'admin (modèle créé
+  // ou modifié, configuration client), avec une session admin : jamais sur le site public, même connecté en admin.
+  const [ignoreLimits, setIgnoreLimits] = useState(false);
+  const openedFromAdmin = isAdminCreateModel || isAdminEditModel || fromAdmin === 'true';
+  const canIgnoreLimits = hasAdminSession && openedFromAdmin;
+  const limitRules = useMemo(() => ({ ignoreRules: canIgnoreLimits && ignoreLimits }), [canIgnoreLimits, ignoreLimits]);
+  const constraintIssues = useMemo(
+    () => findConstraintIssues(rootZone, constraintDims, limitRules),
+    [rootZone, constraintDims, limitRules]
+  );
   const hasZoneIssues = constraintIssues.length > 0;
+  // Points hors des limites habituelles que l'admin a permis : signalés sous l'interrupteur, sans rien bloquer
+  const liftedIssues = useMemo(() => {
+    if (!limitRules.ignoreRules) return [];
+    const blocking = new Set(constraintIssues.map((issue) => `${issue.zoneId}|${issue.message}`));
+    return findConstraintIssues(rootZone, constraintDims).filter((issue) => !blocking.has(`${issue.zoneId}|${issue.message}`));
+  }, [limitRules, rootZone, constraintDims, constraintIssues]);
 
   // Ouvre l'étape où se corrige un problème, avec la zone concernée sélectionnée
   const focusIssue = useCallback((issue: ConstraintIssue | undefined) => {
@@ -2457,7 +2479,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   };
 
   return (
-    <>
+    <LimitRulesProvider value={limitRules}>
       {/* Repli quand le serveur n'a pas pu lire le modèle */}
       {!serverSeo && <Seo {...modelSeo(model)} image={model.image_url} noindex={isAdminCreateModel} />}
       <Toaster position="top-center" />
@@ -3052,6 +3074,32 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
 
                 <div ref={stepContentRef} className="px-4 pb-24 pt-5 sm:px-6 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pb-0">
                   <div className="space-y-6 pb-6">
+                    {canIgnoreLimits && (
+                      <div className="border border-dashed border-am-navy/40 bg-am-navy/5 px-4 py-3 text-xs" style={{ borderRadius: '2px' }}>
+                        <label className="flex cursor-pointer items-start gap-3">
+                          <input
+                            type="checkbox"
+                            checked={ignoreLimits}
+                            onChange={(event) => setIgnoreLimits(event.target.checked)}
+                            className="mt-0.5 h-4 w-4 flex-shrink-0 accent-am-navy"
+                          />
+                          <span className="min-w-0 flex-1 leading-relaxed text-black/65">
+                            <span className="font-semibold text-black">Ignorer les limites physiques</span> (admin) : portes,
+                            tiroirs, penderies et étagères de toute taille. Les cotes du meuble et la taille minimale
+                            d&apos;une case restent imposées.
+                          </span>
+                        </label>
+                        {liftedIssues.length > 0 && (
+                          <ul className="mt-2 space-y-0.5 pl-7 leading-relaxed text-am-navy">
+                            {liftedIssues.slice(0, 3).map((issue, index) => (
+                              <li key={`${issue.zoneId}-${index}`}>Hors norme : {issue.message}</li>
+                            ))}
+                            {liftedIssues.length > 3 && <li>Et {liftedIssues.length - 3} autre(s) point(s).</li>}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+
                     {hasZoneIssues && (
                       <div className="flex items-start gap-3 border border-am-wine/30 bg-am-wine/5 px-4 py-3" style={{ borderRadius: '2px' }} role="alert">
                         <IconInfoCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-am-wine" />
@@ -3140,6 +3188,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                             furnitureDepthMm={depth}
                           />
                         </StepSection>
+
+                        <StepSection title="Plateau" aside="Pour tout le meuble">
+                          <WorktopToggle
+                            checked={worktop}
+                            onChange={setWorktop}
+                            mountingStyle={mountingStyle}
+                            joint={worktopJoint}
+                            onJointChange={setWorktopJoint}
+                          />
+                        </StepSection>
                       </>
                     )}
 
@@ -3163,16 +3221,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       <>
                         <StepSection title="Montage des façades" aside="Pour tout le meuble">
                           <MountingStyleSelector value={mountingStyle} onChange={setMountingStyle} />
-                        </StepSection>
-
-                        <StepSection title="Plateau" aside="Pour tout le meuble">
-                          <WorktopToggle
-                            checked={worktop}
-                            onChange={setWorktop}
-                            mountingStyle={mountingStyle}
-                            joint={worktopJoint}
-                            onJointChange={setWorktopJoint}
-                          />
                         </StepSection>
 
                         <StepSection title="Portes & tiroirs" aside="Pour le compartiment sélectionné">
@@ -3253,8 +3301,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                       </>
                     )}
 
-                    {activeStep === STEP.OPENINGS && (
-                      <StepSection title="Ouvertures" aside="Tout le meuble ou une façade">
+                    {activeStep === STEP.HANDLES && (
+                      <StepSection title="Poignées" aside="Tout le meuble ou une façade">
                         {hasHandleFacades ? (
                           <HandleSelector
                             rootZone={rootZone}
@@ -3281,7 +3329,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                         <StepSection title="Accessoires" aside="Pour le compartiment sélectionné">
                           {selectedZoneIds.length === 0 ? (
                             <ZoneEmptyState>
-                              Cliquez sur un compartiment du meuble pour y ajouter un éclairage, une penderie ou un passe-câble.
+                              Cliquez sur un compartiment du meuble pour y ajouter un éclairage, une penderie ou un passe-câble, ou rendre mobile une étagère voisine.
                             </ZoneEmptyState>
                           ) : (
                             <ZoneEditor
@@ -3292,13 +3340,16 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                           )}
                         </StepSection>
 
-                        <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
-                          <InstallationToggle
-                            checked={installation}
-                            onChange={setInstallation}
-                            price={priceEstimate?.installation ?? null}
-                          />
-                        </StepSection>
+                        {/* Sur ordinateur, ce choix est sous le prix du pied de page (PriceDisplay) */}
+                        <div className="lg:hidden">
+                          <StepSection title="En kit ou posé par un artisan ?" aside="Pour tout le meuble">
+                            <InstallationToggle
+                              checked={installation}
+                              onChange={setInstallation}
+                              price={priceEstimate?.installation ?? null}
+                            />
+                          </StepSection>
+                        </div>
 
                         <StepSection title="Récapitulatif">
                           <ConfigRecap
@@ -3362,6 +3413,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
                     estimate={priceEstimate}
                     error={priceError}
                     savedQuote={isEditMode ? savedQuote : null}
+                    installation={installation}
+                    onInstallationChange={setInstallation}
                     onAddToCart={(isAdminCreateModel || isAdminEditModel) ? () => setIsCreateModelDialogOpen(true) : validateConfiguration}
                     isAdmin={isAdmin}
                     isAdminCreateModel={isAdminCreateModel}
@@ -3663,6 +3716,6 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
           </div>
         </div>
       )}
-    </>
+    </LimitRulesProvider>
   );
 }

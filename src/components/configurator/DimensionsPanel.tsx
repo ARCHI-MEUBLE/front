@@ -175,7 +175,7 @@ export default function DimensionsPanel({
         max={DIMENSION_LIMITS.width.max}
         step={10}
         unit="mm"
-        hint={`De ${DIMENSION_LIMITS.width.min} à ${DIMENSION_LIMITS.width.max} mm. Au-delà de ${PANEL_MAX_LENGTH_MM} mm, le dessus et le dessous sont en deux panneaux, joints au-dessus d'une séparation.`}
+        hint={`De ${DIMENSION_LIMITS.width.min} à ${DIMENSION_LIMITS.width.max} mm. Au-delà de ${PANEL_MAX_LENGTH_MM} mm, le dessus et le dessous sont en plusieurs panneaux, joints au-dessus d'une séparation.`}
       />
 
       <DimensionInput

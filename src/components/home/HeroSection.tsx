@@ -4,9 +4,8 @@ import { HOME_MONO, HOME_MONO_SM, HOME_PILL_OUTLINE, HOME_PILL_WINE, HOME_SECTIO
 
 // Repères lus d'un coup d'œil sous le bandeau : ce qui distingue un meuble sur mesure d'un meuble de magasin
 const KEY_FACTS = [
-  { label: "Dimensions", value: "Au millimètre, jusqu'à 5 m" },
-  { label: "Fabrication", value: "Dans notre atelier à Lille" },
-  { label: "Délai", value: "Environ 30 jours" },
+  { label: "Dimensions", value: "Au millimètre, jusqu'à 6 m" },
+  { label: "Fabrication", value: "Dans la métropole Lilloise" },
   { label: "Pose", value: "Chez vous, ou en kit" },
 ];
 
@@ -66,7 +65,7 @@ export function HeroSection() {
       </div>
 
       <div className={`${HOME_SECTION_NO_TOP} pt-[clamp(40px,5vw,64px)]`}>
-        <dl className="m-0 grid grid-cols-2 border-y border-black/15 lg:grid-cols-4">
+        <dl className="m-0 grid grid-cols-1 border-y border-black/15 sm:grid-cols-3">
           {KEY_FACTS.map((fact) => (
             <div key={fact.label} className="py-5 pr-4">
               <dt className={HOME_MONO_SM}>{fact.label}</dt>

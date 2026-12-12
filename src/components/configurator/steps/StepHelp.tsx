@@ -18,7 +18,7 @@ const PHONE_QUERY = '(max-width: 639px)';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-function usePhone() {
+export function usePhone() {
   const [phone, setPhone] = useState(false);
   useEffect(() => {
     const media = window.matchMedia?.(PHONE_QUERY);

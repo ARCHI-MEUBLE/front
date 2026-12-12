@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
 import { useRoomLights, WARM_LIGHT } from './roomLights';
+import { CABLE_HOLE_DISC_Z_M, CABLE_HOLE_RADIUS_M, CABLE_HOLE_RIM_TUBE_M, CABLE_HOLE_RIM_Z_M } from '@/lib/configurator/cableHole';
 import { LED_HOUSING_HEX, LED_LIGHT_HEX, LED_LIT_SIZE_M, LED_SENSOR_SIZE_M, LED_SIZE_M, type LedColor } from '@/lib/configurator/zoneLight';
 
 export function Book({ position, color, rotation = [0, 0, 0], height = 0.22, thickness = 0.028, bookDepth = 0.14 }: any) {
@@ -411,15 +412,18 @@ export function CompartmentLight({ depth, position, color = 'white' }: { depth: 
     );
 }
 
-export function CableHole({ width, height, depth, position }: any) {
+// Passe-câble : `position` est le centre du trou sur la face avant de la plaque du fond (voir cableHoleCenter). Le
+// disque noir est posé 1 mm devant la plaque, pour ne pas scintiller avec elle ; l'anneau est enfoncé dedans de 5 mm
+// (voir CABLE_HOLE_RIM_Z_M) : le trou paraît creusé, sans bourrelet.
+export function CableHole({ position }: { position: [number, number, number] }) {
     return (
         <group position={position}>
-            <mesh position={[0, 0, -depth / 2 + 0.005]}>
-                <circleGeometry args={[0.03, 32]} />
+            <mesh position={[0, 0, CABLE_HOLE_DISC_Z_M]}>
+                <circleGeometry args={[CABLE_HOLE_RADIUS_M, 32]} />
                 <meshStandardMaterial color="#111" roughness={1} />
             </mesh>
-            <mesh position={[0, 0, -depth / 2 + 0.006]}>
-                <torusGeometry args={[0.03, 0.005, 16, 32]} />
+            <mesh position={[0, 0, CABLE_HOLE_RIM_Z_M]}>
+                <torusGeometry args={[CABLE_HOLE_RADIUS_M, CABLE_HOLE_RIM_TUBE_M, 16, 32]} />
                 <meshStandardMaterial color="#222" roughness={0.5} />
             </mesh>
         </group>

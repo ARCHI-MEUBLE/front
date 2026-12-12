@@ -29,6 +29,19 @@ describe('InstallationToggle', () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('fits under the price in its compact form, the description moved to a tooltip', () => {
+    const onChange = vi.fn();
+    render(<InstallationToggle compact checked={false} onChange={onChange} price={90} />);
+    const kit = screen.getByRole('radio', { name: /En kit/ });
+    const artisan = screen.getByRole('radio', { name: /Posé par un artisan/ });
+
+    expect(kit.getAttribute('aria-checked')).toBe('true');
+    expect(plain(artisan.textContent)).toBe('Posé par un artisan+ 90 €');
+    expect(artisan.getAttribute('title')).toContain('Un menuisier vient le monter');
+    fireEvent.click(artisan);
+    expect(onChange).toHaveBeenLastCalledWith(true);
+  });
+
   it('hides the price until the estimate gives it', () => {
     render(<InstallationToggle checked={false} onChange={() => {}} price={null} />);
     expect(screen.getByRole('radio', { name: /Posé par un artisan/ }).textContent).not.toContain('€');

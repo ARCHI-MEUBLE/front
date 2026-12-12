@@ -21,7 +21,7 @@ export type Gesture = [gesture: string, effect: string];
 
 // Typographie française : espace insécable dans les guillemets et devant « : ? ! ; », sans quoi une ligne de la
 // bulle peut commencer par un guillemet fermant ou un deux-points
-const typeset = (text: string) => text.replace(/« /g, '« ').replace(/ ([»:?!;])/g, ' $1');
+export const typeset = (text: string) => text.replace(/« /g, '« ').replace(/ ([»:?!;])/g, ' $1');
 
 function typesetContent<T extends StepHelpContent>(content: T): T {
   return {
@@ -81,8 +81,12 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
       'Avec un caisson bois, réglez sa hauteur : 80, 100, 120 ou 150 mm. Elle est comprise dans la hauteur totale du meuble.',
       'Dans « Coins avant », arrondissez le bord gauche, le bord droit ou les deux.',
       'Pour chaque bord arrondi, choisissez la forme : petit arrondi, demi-arrondi ou arrondi élancé.',
+      'Dans « Plateau », activez « Plateau de meuble » pour poser une planche sur le dessus, comme un plan de travail.',
     ],
-    tips: ['La largeur totale ne change pas : les arrondis prennent leur place sur l’espace de rangement.'],
+    tips: [
+      'La largeur totale ne change pas : les arrondis prennent leur place sur l’espace de rangement.',
+      'Le plateau compte dans la hauteur totale, comme le socle : les compartiments perdent son épaisseur (19 mm). Avec des façades en applique (choix fait à l’étape Portes & tiroirs), choisissez s’il avance sur la face des portes et des tiroirs ou si ceux du haut montent couvrir son côté.',
+    ],
   },
   [STEP.DIVISION]: {
     purpose: 'Organisez l’intérieur : des caissons côte à côte, des étagères dans chaque caisson, des compartiments dans chaque étagère.',
@@ -101,7 +105,6 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     purpose: 'Fermez les compartiments qui doivent l’être : porte, tiroir, ou niche ouverte.',
     actions: [
       'Dans « Montage des façades », choisissez « En applique » (les façades recouvrent le cadre) ou « Encastré » (elles affleurent dedans).',
-      'Dans « Plateau », activez « Plateau de meuble » pour poser une planche sur le dessus, comme un plan de travail.',
       'Cliquez sur un compartiment du meuble, puis choisissez sa façade : porte, double porte, coulissante, tiroir ou niche.',
       'Pour une seule porte sur plusieurs compartiments, cliquez ensuite sur un voisin, entouré de pointillés dans la Vue 3D.',
       'Recommencez pour chaque compartiment. « Aucune » le laisse ouvert.',
@@ -110,7 +113,6 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
       'Le bouton « Groupe parent », dans le petit menu de la sélection, prend tout un caisson pour lui poser une seule porte.',
       'Les versions « Push » s’ouvrent d’une pression, sans poignée.',
       '« Ouvrir les portes », sur la vue, montre l’intérieur du meuble.',
-      'Le plateau compte dans la hauteur totale, comme le socle : les compartiments perdent son épaisseur (19 mm). En applique, choisissez s’il avance sur la face des portes et des tiroirs ou si ceux du haut montent couvrir son côté.',
     ],
   },
   [STEP.MATERIALS]: {
@@ -123,28 +125,31 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
     ],
     tips: ['Un doute sur une teinte ? « Commander des échantillons » vous permet de la voir en vrai.'],
   },
-  [STEP.OPENINGS]: {
+  [STEP.HANDLES]: {
     purpose: 'Choisissez comment s’ouvrent vos portes et vos tiroirs : le type de poignée, puis son modèle.',
     actions: [
-      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système sans poignée ».',
+      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système push lâche » (sans poignée, la façade s’ouvre d’une pression).',
       'Choisissez ensuite un modèle : il se pose sur toutes les portes et tous les tiroirs du meuble.',
       'Pour une poignée différente, cliquez sur une porte ou un tiroir du meuble et choisissez son modèle.',
     ],
     tips: [
       'Les portes et tiroirs « Push » s’ouvrent d’une pression : ils n’ont pas de poignée.',
-      'Les portes coulissantes ne prennent qu’une poignée encastrée.',
+      'Les portes coulissantes ne prennent qu’une poignée encastrée : le « Système push lâche » leur est refusé, elles se tirent par leur poignée.',
       'Sans porte ni tiroir, rien à choisir ici : passez à l’étape suivante.',
     ],
   },
   [STEP.FINISHES]: {
     purpose: 'Ajoutez les derniers détails, vérifiez tout, puis demandez votre devis.',
     actions: [
-      'Cliquez sur un compartiment pour y ajouter un éclairage LED, une penderie ou un passe-câble.',
+      'Cliquez sur un compartiment pour y ajouter un éclairage LED, une penderie ou un passe-câble, ou pour rendre mobile l’étagère au-dessus ou en dessous de lui.',
       'Choisissez « En kit » pour le monter vous-même, ou « Posé par un artisan » pour qu’un menuisier le monte et l’installe chez vous.',
       'Relisez le récapitulatif : mesures, matière, façades, poignées et prix.',
       'Tout est bon ? Demandez votre devis avec le bouton à côté du prix.',
     ],
-    tips: ['« Voir chez moi » montre le meuble dans votre pièce, à taille réelle, avec un téléphone ou une tablette.'],
+    tips: [
+      'Une tablette mobile a de petits trous de perçage dans les plaques latérales, au-dessus et en dessous : on peut la monter ou la descendre. Le choix se fait étagère par étagère.',
+      '« Voir chez moi » montre le meuble dans votre pièce, à taille réelle, avec un téléphone ou une tablette.',
+    ],
   },
 };
 

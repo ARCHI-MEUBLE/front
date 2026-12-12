@@ -6,7 +6,7 @@ import { HOME_MONO, HOME_PILL_WINE, HOME_SECTION } from "@/components/home/homeL
 // en un geste ce que veut dire sur mesure. Plan indicatif : le configurateur règle ensuite chaque colonne.
 
 const MIN_MM = 600;
-const MAX_MM = 5000;
+const MAX_MM = 6000;
 const START_MM = 3120;
 const MAX_COLUMN_MM = 800;
 const VIEW_W = 560;
@@ -60,7 +60,7 @@ export function SurMesureTry() {
           />
           <div className="flex justify-between font-mono text-[12px] text-black/60">
             <span>60 cm</span>
-            <span>5 m</span>
+            <span>6 m</span>
           </div>
           <Link href="/models" className={`mt-7 ${HOME_PILL_WINE}`}>Dessiner le mien →</Link>
         </div>

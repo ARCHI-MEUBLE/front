@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { HOME_SECTION } from "@/components/home/homeLayout";
+import { HOME_SECTION_COMPACT } from "@/components/home/homeLayout";
 
 export function FinalCtaSection() {
   return (
-    <section aria-labelledby="cta-title" className={HOME_SECTION}>
+    <section aria-labelledby="cta-title" className={HOME_SECTION_COMPACT}>
       <div className="flex flex-col gap-8 rounded-[20px] bg-black p-[clamp(32px,6vw,80px)] text-white">
         <h2 id="cta-title" className="m-0 max-w-[14ch] text-display text-white">
           Mesurez votre mur. On s&apos;occupe du reste.

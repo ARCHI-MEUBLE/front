@@ -2,17 +2,15 @@ import { useEffect, useState } from "react";
 import type { GetServerSideProps } from "next";
 import { Seo } from "@/components/Seo";
 import { PUBLIC_PAGE_CACHE, fetchBackend } from "@/lib/backendServer";
-import { AnimatePresence } from "framer-motion";
 import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
-import { ImageGalleryLightbox } from "@/components/facades/RealisationCarousel";
 import { RealisationsHero } from "@/components/realisations/RealisationsHero";
 import { RealisationsSavoirFaire } from "@/components/realisations/RealisationsSavoirFaire";
 import {
   RealisationsCollectionSection,
   RealisationCategory,
 } from "@/components/realisations/RealisationsCollectionSection";
-import { RealisationData, RealisationImage } from "@/components/realisations/RealisationCard";
+import { RealisationData } from "@/components/realisations/RealisationCard";
 import { ContactUniqueSection } from "@/components/shared/ContactUniqueSection";
 import { RealisationsDelaiCta } from "@/components/realisations/RealisationsDelaiCta";
 
@@ -49,7 +47,6 @@ export default function RealisationsPage({ initialRealisations, initialCategorie
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState("all");
-  const [galleryData, setGalleryData] = useState<{ images: RealisationImage[]; startIndex: number } | null>(null);
 
   useEffect(() => {
     if (initialCategories) return;
@@ -102,7 +99,6 @@ export default function RealisationsPage({ initialRealisations, initialCategorie
       <Header />
       <main className="flex-1">
         <RealisationsHero />
-        <RealisationsSavoirFaire />
         <RealisationsCollectionSection
           realisations={filteredRealisations}
           categories={categories}
@@ -111,22 +107,13 @@ export default function RealisationsPage({ initialRealisations, initialCategorie
           onRetry={() => setReloadKey((key) => key + 1)}
           selectedCategory={selectedCategory}
           onCategoryChange={setSelectedCategory}
-          onGalleryOpen={(images, startIndex) => setGalleryData({ images, startIndex })}
         />
+        <RealisationsSavoirFaire />
         <ContactUniqueSection />
         <RealisationsDelaiCta />
       </main>
       <Footer />
 
-      <AnimatePresence>
-        {galleryData && (
-          <ImageGalleryLightbox
-            images={galleryData.images}
-            startIndex={galleryData.startIndex}
-            onClose={() => setGalleryData(null)}
-          />
-        )}
-      </AnimatePresence>
     </div>
   );
 }

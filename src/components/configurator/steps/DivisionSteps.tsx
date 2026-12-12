@@ -8,6 +8,7 @@ import { getDivisionCount, isShelfGrid, setDivisionCount, shelfColumnWidths, typ
 import { getZoneInteriorSizeMm } from '@/lib/configurator/zoneBounds';
 import { dimensionFieldHandlers, setActiveDimension } from '@/lib/configurator/activeDimension';
 import { useEffect } from 'react';
+import { useLimitRules } from '../LimitRulesContext';
 
 // Le plan 2D éclaire, dans la zone sélectionnée, la cote que change le compteur : largeur des caissons et des
 // compartiments, hauteur des casiers
@@ -125,6 +126,7 @@ export default function DivisionSteps({
   onOpenStepChange,
 }: DivisionStepsProps) {
   const { caisson, shelf, compartment } = resolveLevels(rootZone, selectedZoneIds[0] ?? 'root');
+  const limitRules = useLimitRules();
   useEffect(() => () => setActiveDimension(null), []);
 
   // Toutes les limites se jugent sur la taille intérieure (planches déduites)
@@ -150,7 +152,7 @@ export default function DivisionSteps({
   const shelfCount = getDivisionCount(caisson, 'horizontal');
   const shelvesSplit = shelvesGrid
     ? shelfColumnWidths(caisson, caissonSize.width)
-        .map((w) => splitAvailability('horizontal', w, caissonSize.height))
+        .map((w) => splitAvailability('horizontal', w, caissonSize.height, PANEL_THICKNESS_MM, limitRules))
         .reduce((a, b) => (b.maxParts < a.maxParts ? b : a))
     : { maxParts: 1, reason: '' };
 
