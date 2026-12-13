@@ -2,6 +2,9 @@ import type { Zone, ZoneContent } from '@/components/configurator/ZoneEditor/typ
 import { getChildRatios, isDoorContent, isDrawerContent, totalHorizontalGap, verticalGapAt } from './zoneStats';
 import { PLINTH_HEIGHT_M, getCarcassHeightMm } from './zoneBounds';
 import { SLIDING_DOOR, SLIDING_DOOR_MIN_WIDTH_MM } from './slidingDoor';
+import { drawerMinFurnitureDepthMm, drawerMinZoneHeightMm } from './drawerFacade';
+import { formatCm, formatCmUp, resolveZoneDrawerModel } from './drawerModels';
+import type { MountingStyle } from './worktop';
 
 /**
  * Limites physiques du meuble, appliquées directement dans le configurateur : les options qui ne
@@ -38,12 +41,16 @@ export const MIN_COMPARTMENT_HEIGHT_MM = 100;
 export const MAX_SHELF_SPAN_MM = 1000;
 // Largeur d'un vantail de porte battante (charnières, poids, débattement)
 export const DOOR_LEAF_WIDTH = { min: 150, max: 600 } as const;
-// Coulisses de tiroir du marché
-export const DRAWER_LIMITS = { minWidth: 200, maxWidth: 1200, minDepth: 250 } as const;
+// Coulisses de tiroir du marché : largeur du compartiment. Il n'y a pas de profondeur minimale fixe : elle se déduit du
+// catalogue de glissières, de la façade, du fond et du montage (drawerMinFurnitureDepthMm, voir drawerFacade.ts).
+export const DRAWER_LIMITS = { minWidth: 200, maxWidth: 1200 } as const;
 // Penderie : hauteur d'un vêtement sur cintre, largeur d'un cintre, flèche de la tringle
 export const HANGING_RAIL_LIMITS = { minHeight: 800, minDepth: 500, maxWidth: 1200 } as const;
 
 const cm = (mm: number) => `${Math.round(mm / 10)} cm`;
+// Valeur minimale annoncée, arrondie au cm SUPÉRIEUR : « min 30 cm » ne doit jamais être en dessous de la vraie limite
+// (299 mm s'annonce 30 cm, 326 mm 33 cm). Le curseur de profondeur avance par pas de 10 mm.
+const cmUp = (mm: number) => `${Math.ceil(mm / 10 - 1e-9)} cm`;
 const length = (mm: number) => (mm >= 1000 ? `${(mm / 1000).toLocaleString('fr-FR')} m` : cm(mm));
 
 export interface Availability {
@@ -127,12 +134,22 @@ export function splitAvailability(
   return { maxParts, reason: maxParts < 2 ? `Trop petit pour ${unit}.` : `Au plus ${maxParts} : ${unit}.` };
 }
 
+// Ce que la façade d'un tiroir demande en plus de la largeur et de la profondeur du meuble
+export interface FacadeContext {
+  // Montage des façades (applique sans valeur) : la façade prend de la profondeur au meuble (son épaisseur, et son retrait
+  // en encastré), ce qui fixe la profondeur minimale d'un tiroir
+  mountingStyle?: MountingStyle;
+  // Hauteur intérieure du compartiment (mm), quand on la connaît : chaque référence de tiroir a une hauteur minimale
+  zoneHeightMm?: number;
+}
+
 // Une porte ou un tiroir peut-il occuper une zone de cette taille ?
 export function facadeAvailability(
   content: ZoneContent,
   zoneWidthMm: number,
   depthMm: number,
-  options: LimitOptions = {}
+  options: LimitOptions = {},
+  context: FacadeContext = {}
 ): Availability {
   if (options.ignoreRules) return ALLOWED;
   // Porte coulissante : pas de largeur maximale (2 puis 3 vantaux), mais deux vantaux qui se chevauchent au minimum
@@ -155,7 +172,15 @@ export function facadeAvailability(
   if (isDrawerContent(content)) {
     if (zoneWidthMm > DRAWER_LIMITS.maxWidth + 0.5) return { allowed: false, reason: `Max ${length(DRAWER_LIMITS.maxWidth)}` };
     if (zoneWidthMm < DRAWER_LIMITS.minWidth - 0.5) return { allowed: false, reason: `Min ${cm(DRAWER_LIMITS.minWidth)}` };
-    if (depthMm < DRAWER_LIMITS.minDepth - 0.5) return { allowed: false, reason: `Profondeur min ${cm(DRAWER_LIMITS.minDepth)}` };
+    const { mountingStyle = 'applique', zoneHeightMm } = context;
+    const minDepth = drawerMinFurnitureDepthMm(mountingStyle);
+    if (depthMm < minDepth - 0.5) return { allowed: false, reason: `Profondeur min ${cmUp(minDepth)}` };
+    // Aucune référence ne tient à la fois dans cette profondeur de meuble et dans ce compartiment : la plus basse de celles
+    // qui tiennent dans la profondeur donne la hauteur minimale
+    if (zoneHeightMm !== undefined) {
+      const minHeight = drawerMinZoneHeightMm(depthMm, mountingStyle);
+      if (minHeight !== null && zoneHeightMm < minHeight - 0.5) return { allowed: false, reason: `Hauteur min ${formatCmUp(minHeight)}` };
+    }
     return ALLOWED;
   }
   return ALLOWED;
@@ -213,6 +238,8 @@ export function findConstraintIssues(
     hasSocle?: boolean;
     hasWorktop?: boolean;
     plinthMm?: number;
+    // Montage des façades (applique sans valeur) : il décide de la profondeur minimale d'un tiroir
+    mountingStyle?: MountingStyle;
   },
   options: LimitOptions = {}
 ): ConstraintIssue[] {
@@ -226,11 +253,24 @@ export function findConstraintIssues(
     if (dims[key] < min) issues.push({ kind: 'dimensions', zoneId: null, message: `${label} inférieure à ${cm(min)}.` });
   });
 
-  const checkFacade = (zone: Zone, content: ZoneContent | undefined, w: number) => {
+  const checkFacade = (zone: Zone, content: ZoneContent | undefined, w: number, h: number) => {
     if (!content || content === 'empty') return;
-    const availability = facadeAvailability(content, w, dims.depth, options);
+    const availability = facadeAvailability(content, w, dims.depth, options, { mountingStyle: dims.mountingStyle, zoneHeightMm: h });
     if (!availability.allowed) {
       issues.push({ kind: 'facade', zoneId: zone.id, message: `${FACADE_LABELS[content] ?? 'Façade'} de ${cm(w)} de large : ${availability.reason}.` });
+      return;
+    }
+    // Un tiroir a sa propre référence : une référence plus haute que le compartiment dépasserait de partout
+    // (compartiment rétréci après le choix de la référence, ancienne configuration)
+    if (!ignoreRules && zone.content === content && isDrawerContent(content)) {
+      const model = resolveZoneDrawerModel(zone);
+      if (h < model.minHeightMm - 0.5) {
+        issues.push({
+          kind: 'facade',
+          zoneId: zone.id,
+          message: `${FACADE_LABELS[content] ?? 'Tiroir'} ${model.name} : compartiment de ${formatCm(h)} de haut (min ${formatCmUp(model.minHeightMm)}).`,
+        });
+      }
     }
   };
 
@@ -250,7 +290,7 @@ export function findConstraintIssues(
       } else if (!zone.isOpenSpace && h < MIN_COMPARTMENT_HEIGHT_MM - 0.5) {
         issues.push({ kind: 'division', zoneId: parent?.id ?? zone.id, message: `Compartiment de ${cm(h)} de haut (min ${cm(MIN_COMPARTMENT_HEIGHT_MM)}).` });
       }
-      checkFacade(zone, zone.content, w);
+      checkFacade(zone, zone.content, w, h);
       if (zone.hasDressing || zone.content === 'dressing') {
         const rail = hangingRailAvailability(w, h, dims.depth, options);
         if (!rail.allowed) issues.push({ kind: 'accessory', zoneId: zone.id, message: `Penderie impossible : ${rail.reason}.` });
@@ -263,7 +303,7 @@ export function findConstraintIssues(
     if (!ignoreRules && zone.type === 'horizontal' && !allDrawers && w > MAX_SHELF_SPAN_MM + 0.5) {
       issues.push({ kind: 'division', zoneId: zone.id, message: `Étagères de ${length(w)} (max ${length(MAX_SHELF_SPAN_MM)}) : divisez d'abord en colonnes.` });
     }
-    checkFacade(zone, zone.doorContent, w);
+    checkFacade(zone, zone.doorContent, w, h);
 
     const sizes = childInteriorSizes(zone, w, h);
     zone.children.forEach((child, i) => visit(child, zone, sizes[i].width, sizes[i].height));
