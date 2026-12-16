@@ -114,12 +114,34 @@ export function hasDividerBetween(zone: Zone, index: number): boolean {
   return zone.keepDividers === true || !drawerPairs(zone)[index];
 }
 
-// Une planche existe sous le niveau `index` d'une division horizontale, et le client en a fait une tablette mobile
-// (`movableShelfBelow` sur le niveau qui la surmonte, voir movableShelves.ts)
+// Ce qui empêche un compartiment de border une tablette mobile : elle monte et descend, il ne peut donc y avoir de chaque
+// côté qu'un compartiment vide (ou sans fond, `noBack`), rien qu'elle puisse heurter.
+// - 'divided' : il est découpé en plusieurs compartiments ;
+// - 'filled'  : il porte une façade (porte, tiroir, porte coulissante...), une niche, une penderie, un éclairage...
+// Le passe-câble ne gêne pas (c'est un trou dans le fond), pas plus que le fond retiré.
+export type ShelfNeighbourBlocker = 'divided' | 'filled';
+
+export function movableShelfBlocker(zone: Zone): ShelfNeighbourBlocker | null {
+  if (zone.type !== 'leaf' || zone.children?.length) return 'divided';
+  const hasContent = !!zone.content && zone.content !== 'empty';
+  return hasContent || zone.doorContent || zone.hasDressing || zone.hasLight || zone.isOpenSpace ? 'filled' : null;
+}
+
+// Une planche existe sous le niveau `index` d'une division horizontale, le client en a fait une tablette mobile
+// (`movableShelfBelow` sur le niveau qui la surmonte, voir movableShelves.ts), et les deux compartiments qu'elle sépare
+// sont libres (movableShelfBlocker) : un choix resté sur une étagère devenue impossible est sans objet, il ne compte pas
 export function isMovableDivider(zone: Zone, index: number): boolean {
   const children = zone.children ?? [];
   // La dernière zone d'un groupe n'a pas d'étagère dessous : son choix, s'il en reste un, est sans objet
-  return zone.type === 'horizontal' && index >= 0 && index < children.length - 1 && children[index].movableShelfBelow === true && hasDividerBetween(zone, index);
+  return (
+    zone.type === 'horizontal' &&
+    index >= 0 &&
+    index < children.length - 1 &&
+    children[index].movableShelfBelow === true &&
+    hasDividerBetween(zone, index) &&
+    movableShelfBlocker(children[index]) === null &&
+    movableShelfBlocker(children[index + 1]) === null
+  );
 }
 
 // Nombre de tablettes mobiles du meuble (un choix devenu sans objet, faute de planche dessous, ne compte pas)

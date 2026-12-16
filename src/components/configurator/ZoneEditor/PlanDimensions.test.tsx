@@ -148,6 +148,37 @@ describe('cotes du plan 2D', () => {
     );
   });
 
+  it('shows the usable depth, up to the back panel, next to the depth, and does not let it be edited', () => {
+    const { onFurnitureDimensionChange } = renderPlan();
+    expect(screen.getByText('Profondeur utile')).toBeInTheDocument();
+    // 500 − 20 de rainure − 4 de fond
+    const usable = screen.getByText('476 mm');
+    expect(usable).toBeInTheDocument();
+    expect(usable).not.toHaveAttribute('role', 'button');
+
+    fireEvent.doubleClick(usable);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(onFurnitureDimensionChange).not.toHaveBeenCalled();
+  });
+
+  it('writes no text under the plan: the help bubble explains the planks and the double click', () => {
+    renderPlan();
+    expect(screen.queryByText(/Cliquez sur une zone/)).toBeNull();
+    expect(screen.queryByText(/Les bandes hachurées sont les planches/)).toBeNull();
+    expect(screen.queryByText(/Double-cliquez sur une mesure/)).toBeNull();
+    expect(screen.queryByText(/Touchez deux fois une mesure/)).toBeNull();
+  });
+
+  it('keeps the legend of the numbered plan, which nothing else explains', () => {
+    renderPlan({ showNumbers: true });
+    expect(screen.getByText("Les numéros correspondent à l'inventaire détaillé")).toBeInTheDocument();
+  });
+
+  it('follows the depth when it changes', () => {
+    renderPlan({ depth: 650 });
+    expect(screen.getByText('626 mm')).toBeInTheDocument();
+  });
+
   it('cancels with Escape and refuses what is not a length', () => {
     const { onFurnitureDimensionChange } = renderPlan();
     fireEvent.doubleClick(screen.getByRole('button', { name: /^Profondeur du meuble : 500 mm/ }));

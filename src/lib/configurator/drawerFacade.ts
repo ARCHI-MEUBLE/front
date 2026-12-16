@@ -69,6 +69,12 @@ export const BACK_PANEL_GROOVE_M = 0.02;
 export const BACK_PANEL_RENDER_THICKNESS_M = 0.004;
 export const BACK_PANEL_THICKNESS_M = BACK_PANEL_GROOVE_M + BACK_PANEL_RENDER_THICKNESS_M;
 
+// Profondeur utile (mm) du meuble : de l'avant du caisson au début (la face avant) de la plaque du fond, soit la profondeur
+// du meuble moins la rainure et l'épaisseur du fond. C'est la place qu'ont à l'intérieur les tiroirs, étagères et cloisons.
+export function furnitureUsableDepthMm(furnitureDepthMm: number): number {
+  return Math.max(0, Math.round(furnitureDepthMm - BACK_PANEL_THICKNESS_M * 1000));
+}
+
 // Jeu (m) laissé entre l'arrière du caisson et le fond du meuble
 export const DRAWER_BACK_CLEARANCE_M = 0.004;
 

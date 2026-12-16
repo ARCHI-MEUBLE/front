@@ -44,6 +44,7 @@ describe('PlanHelp', () => {
     expect(screen.getByText('Le fond')).toBeInTheDocument();
     expect(screen.getByText(/en retrait de 20 mm/)).toBeInTheDocument();
     expect(screen.getByText(/La profondeur utile à l'intérieur est donc plus courte/)).toBeInTheDocument();
+    expect(screen.getByText(/au début de la plaque du fond, soit 20 mm de rainure et 4 mm de fond en moins/)).toBeInTheDocument();
   });
 
   it('only mentions changing a measure when the plan can change it', () => {

@@ -266,7 +266,7 @@ describe('push latch system and sliding doors', () => {
   });
 
   it('names the system in the summary, never for a sliding door', () => {
-    expect(summarizeHandles(leaf('d', { content: 'door' }), models, noHandles)).toBe('Système push lâche');
+    expect(summarizeHandles(leaf('d', { content: 'door' }), models, noHandles)).toBe('Système push');
     expect(summarizeHandles(sliding(), models, noHandles)).toBe('Cuvette ronde');
   });
 });

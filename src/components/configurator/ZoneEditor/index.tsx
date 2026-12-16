@@ -13,7 +13,7 @@ import { removeSection } from '@/lib/configurator/zoneRemoval';
 import { applySplitRatios } from '@/lib/configurator/zoneResize';
 import type { DimensionKey } from '@/lib/configurator/constraints';
 import { clampFurnitureDimension, planResizeNotice, resizeFromPlan } from '@/lib/configurator/planDimensions';
-import { isMovableShelf, shelvesAround, toggleMovableShelf } from '@/lib/configurator/movableShelves';
+import { isMovableShelf, movableShelfBlockReason, shelvesAround, toggleMovableShelf } from '@/lib/configurator/movableShelves';
 import type { MountingStyle } from '@/lib/configurator/worktop';
 
 export { default as PanelPlanCanvas } from './PanelPlanCanvas';
@@ -397,9 +397,14 @@ export default function ZoneEditor({
   const adjacentShelves = useMemo(() => {
     if (selectedZoneIds.length !== 1 || selectedZone.type !== 'leaf') return undefined;
     const around = shelvesAround(rootZone, selectedZone.id);
-    const withChoice = (shelf: { zoneId: string } | null): AdjacentShelf | null =>
-      shelf && { zoneId: shelf.zoneId, mobile: isMovableShelf(rootZone, shelf) };
-    return { above: withChoice(around.above), below: withChoice(around.below) };
+    // Seulement entre deux compartiments vides (ou sans fond) : sinon la raison s'affiche, et un choix resté sur une
+    // étagère devenue impossible n'est plus montré comme actif (il revient si les compartiments se vident)
+    const withChoice = (shelf: { zoneId: string } | null, side: 'above' | 'below'): AdjacentShelf | null => {
+      if (!shelf) return null;
+      const blockedReason = movableShelfBlockReason(rootZone, shelf, selectedZone.id, side);
+      return { zoneId: shelf.zoneId, mobile: !blockedReason && isMovableShelf(rootZone, shelf), blockedReason };
+    };
+    return { above: withChoice(around.above, 'above'), below: withChoice(around.below, 'below') };
   }, [rootZone, selectedZone, selectedZoneIds.length]);
 
   const toggleMovableShelfOf = useCallback(

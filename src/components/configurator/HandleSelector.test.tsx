@@ -4,7 +4,7 @@ import HandleSelector, { type HandleOpeningType } from './HandleSelector';
 import { DEFAULT_HANDLE_DEFAULTS, type HandleModel } from '@/lib/configurator/handles';
 import type { Zone } from './ZoneEditor/types';
 
-// Les vignettes de poignées chargent la 3D ; ces tests n'ouvrent que le choix du type et le panneau du système push lâche
+// Les vignettes de poignées chargent la 3D ; ces tests n'ouvrent que le choix du type et le panneau du système push
 vi.mock('@/components/handles/HandleModelPreview', () => ({ HandleModelPreview: () => null }));
 
 const MODELS: HandleModel[] = [
@@ -43,9 +43,9 @@ function renderSelector({
   return { onOpeningTypeChange, onRootZoneChange, onDefaultsChange };
 }
 
-const tile = () => screen.getByRole('button', { name: 'Système push lâche' });
+const tile = () => screen.getByRole('button', { name: 'Système push' });
 
-describe('HandleSelector : système push lâche', () => {
+describe('HandleSelector : système push', () => {
   it('offers the system under its new name, and no longer the old one', () => {
     renderSelector({ root: furniture(leaf('a', 'door'), leaf('b', 'drawer')) });
     expect(tile()).toBeEnabled();
@@ -62,7 +62,7 @@ describe('HandleSelector : système push lâche', () => {
     const { onOpeningTypeChange } = renderSelector({ root: furniture(leaf('a', 'sliding_door'), leaf('b', 'sliding_door')) });
     expect(tile()).toBeDisabled();
     expect(tile()).toHaveAttribute('title', expect.stringContaining('garde sa poignée encastrée'));
-    expect(screen.getByText(/Système push lâche impossible ici/)).toBeInTheDocument();
+    expect(screen.getByText(/Système push impossible ici/)).toBeInTheDocument();
     fireEvent.click(tile());
     expect(onOpeningTypeChange).not.toHaveBeenCalled();
   });

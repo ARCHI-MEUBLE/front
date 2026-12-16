@@ -6,6 +6,8 @@ import {
   countMovableShelves,
   isMovableDivider,
   isMovableShelf,
+  movableShelfBlockReason,
+  movableShelfBlocker,
   shelfPinHoles,
   shelvesAround,
   toggleMovableShelf,
@@ -82,7 +84,93 @@ describe('toggleMovableShelf', () => {
   });
 });
 
+describe('movableShelfBlocker', () => {
+  it('accepts an empty compartment, with or without its back, and a passe-câble', () => {
+    expect(movableShelfBlocker(leaf('a'))).toBeNull();
+    expect(movableShelfBlocker({ id: 'a', type: 'leaf' })).toBeNull();
+    expect(movableShelfBlocker(leaf('a', { noBack: true }))).toBeNull();
+    expect(movableShelfBlocker(leaf('a', { hasCableHole: true }))).toBeNull();
+  });
+
+  it('refuses a compartment that holds a drawer, a door, a niche, a sliding door or a rail', () => {
+    for (const content of ['drawer', 'push_drawer', 'door', 'door_double', 'push_door', 'mirror_door', 'niche', 'sliding_door', 'dressing', 'shelf'] as const) {
+      expect(movableShelfBlocker(leaf('a', { content }))).toBe('filled');
+    }
+    expect(movableShelfBlocker(leaf('a', { hasDressing: true }))).toBe('filled');
+    expect(movableShelfBlocker(leaf('a', { hasLight: true }))).toBe('filled');
+    // Une porte posée sur un compartiment vide
+    expect(movableShelfBlocker(leaf('a', { doorContent: 'door' }))).toBe('filled');
+  });
+
+  it('refuses a compartment that is split into others', () => {
+    expect(movableShelfBlocker(columns('a', [leaf('x'), leaf('y')]))).toBe('divided');
+    expect(movableShelfBlocker(levels('a', [leaf('x'), leaf('y')]))).toBe('divided');
+  });
+});
+
+describe('movableShelfBlockReason', () => {
+  const root = (below: Zone, above: Zone = leaf('a')) => levels('root', [above, below]);
+
+  it('has no reason between two empty compartments, from either side', () => {
+    expect(movableShelfBlockReason(root(leaf('b')), { zoneId: 'a' }, 'b', 'above')).toBeUndefined();
+    expect(movableShelfBlockReason(root(leaf('b')), { zoneId: 'a' }, 'a', 'below')).toBeUndefined();
+    expect(movableShelfBlockReason(root(leaf('b', { noBack: true })), { zoneId: 'a' }, 'a', 'below')).toBeUndefined();
+  });
+
+  it('blames the compartment on the other side of the shelf, by its position', () => {
+    const drawerAbove = root(leaf('b'), leaf('a', { content: 'drawer' }));
+    expect(movableShelfBlockReason(drawerAbove, { zoneId: 'a' }, 'b', 'above')).toMatch(/le compartiment du dessus doit être vide ou sans fond/);
+    const doorBelow = root(leaf('b', { content: 'door' }));
+    expect(movableShelfBlockReason(doorBelow, { zoneId: 'a' }, 'a', 'below')).toMatch(/le compartiment du dessous doit être vide ou sans fond/);
+  });
+
+  it('blames the selected compartment when it is the one that is not free', () => {
+    const niche = root(leaf('b', { content: 'niche' }));
+    expect(movableShelfBlockReason(niche, { zoneId: 'a' }, 'b', 'above')).toMatch(/ce compartiment doit être vide/);
+  });
+
+  it('blames the whole level when the selected compartment sits in a level split into columns', () => {
+    const split = levels('root', [columns('level', [leaf('x'), leaf('y')]), leaf('z')]);
+    expect(movableShelfBlockReason(split, { zoneId: 'level' }, 'x', 'below')).toMatch(/le niveau de ce compartiment doit être vide/);
+    expect(movableShelfBlockReason(split, { zoneId: 'level' }, 'z', 'above')).toMatch(/le compartiment du dessus doit être vide/);
+  });
+
+  it('has no reason for a shelf that does not exist', () => {
+    expect(movableShelfBlockReason(root(leaf('b')), { zoneId: 'unknown' }, 'b', 'above')).toBeUndefined();
+  });
+});
+
+describe('toggleMovableShelf between compartments that are not free', () => {
+  it('does not make a shelf mobile next to a drawer, a door, a niche or a split compartment', () => {
+    for (const next of [leaf('b', { content: 'drawer' }), leaf('b', { content: 'niche' }), leaf('b', { doorContent: 'door' }), columns('b', [leaf('x'), leaf('y')])]) {
+      const stack = levels('root', [leaf('a'), next]);
+      expect(toggleMovableShelf(stack, { zoneId: 'a' })).toBe(stack);
+    }
+    const drawerAbove = levels('root', [leaf('a', { content: 'drawer' }), leaf('b')]);
+    expect(toggleMovableShelf(drawerAbove, { zoneId: 'a' })).toBe(drawerAbove);
+  });
+
+  it('still lets a choice be removed once the compartments are no longer free', () => {
+    const stale = levels('root', [leaf('a', { movableShelfBelow: true }), leaf('b', { content: 'drawer' })]);
+    expect(toggleMovableShelf(stale, { zoneId: 'a' }).children![0]).not.toHaveProperty('movableShelfBelow');
+  });
+
+  it('does nothing for a shelf that does not exist', () => {
+    const stack = levels('root', [leaf('a'), leaf('b')]);
+    expect(toggleMovableShelf(stack, { zoneId: 'b' })).toBe(stack);
+  });
+});
+
 describe('isMovableDivider', () => {
+  it('ignores a choice left on a shelf whose compartments are no longer free, and takes it back when they empty', () => {
+    const choice = (below: Zone) => levels('root', [leaf('a', { movableShelfBelow: true }), below]);
+    expect(isMovableDivider(choice(leaf('b')), 0)).toBe(true);
+    expect(isMovableDivider(choice(leaf('b', { noBack: true })), 0)).toBe(true);
+    expect(isMovableDivider(choice(leaf('b', { content: 'drawer' })), 0)).toBe(false);
+    expect(isMovableDivider(levels('root', [leaf('a', { movableShelfBelow: true, content: 'door' }), leaf('b')]), 0)).toBe(false);
+    expect(isMovableDivider(choice(columns('b', [leaf('x'), leaf('y')])), 0)).toBe(false);
+  });
+
   it('is only true under a level that has a shelf below it', () => {
     const root = levels('root', [leaf('a', { movableShelfBelow: true }), leaf('b', { movableShelfBelow: true })]);
     expect(isMovableDivider(root, 0)).toBe(true);

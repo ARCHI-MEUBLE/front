@@ -15,6 +15,7 @@ import {
   drawerFacadeHeightM,
   drawerMinFurnitureDepthMm,
   drawerMinZoneHeightMm,
+  furnitureUsableDepthMm,
   tallestDrawerModelFitting,
 } from './drawerFacade';
 import { DRAWER_MODELS, resolveDrawerDepthMm } from './drawerModels';
@@ -147,6 +148,21 @@ describe('drawerBoxBottomM', () => {
     // En encastré la façade n'a pas de recouvrement mais gagne de la hauteur vers le haut : son bas reste à 1,5 mm de la planche
     const bottom = drawerBoxBottomM(roomy, 0, extra, facade, sideHeight);
     expect(bottom + facade / 2).toBeCloseTo(DRAWER_BOX_LIFT_M, 6);
+  });
+});
+
+describe('profondeur utile du meuble', () => {
+  it('va de l’avant du meuble au début de la plaque du fond : la rainure de 20 mm et le fond de 4 mm en moins', () => {
+    expect(furnitureUsableDepthMm(500)).toBe(476);
+    expect(furnitureUsableDepthMm(800)).toBe(776);
+  });
+
+  it('est celle que la scène 3D laisse aux étagères, devant le fond', () => {
+    expect(furnitureUsableDepthMm(500)).toBe(Math.round(500 - BACK_PANEL_THICKNESS_M * 1000));
+  });
+
+  it('ne passe jamais sous zéro', () => {
+    expect(furnitureUsableDepthMm(10)).toBe(0);
   });
 });
 

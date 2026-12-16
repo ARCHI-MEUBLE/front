@@ -70,6 +70,22 @@ describe('ZoneControls tablette mobile', () => {
     expect(onToggleMovableShelf).toHaveBeenLastCalledWith('b');
   });
 
+  it('greys out a shelf that cannot be mobile, with the reason, and does not toggle it', () => {
+    const reason = 'Pour une tablette mobile, le compartiment du dessus doit être vide ou sans fond (ni tiroir, porte, niche, penderie, éclairage ou autre compartiment dedans).';
+    const { onToggleMovableShelf } = renderAccessories(zone, {
+      adjacentShelves: { above: { zoneId: 'a', mobile: false, blockedReason: reason }, below: { zoneId: 'b', mobile: false } },
+    });
+    const above = screen.getByRole('button', { name: /Tablette mobile · étagère du dessus/ });
+    expect(above).toBeDisabled();
+    expect(above).toHaveAttribute('title', reason);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+
+    fireEvent.click(above);
+    expect(onToggleMovableShelf).not.toHaveBeenCalled();
+    // L'autre étagère n'est pas concernée
+    expect(screen.getByRole('button', { name: /Tablette mobile · étagère du dessous/ })).toBeEnabled();
+  });
+
   it('offers only the shelf that exists on the top or bottom compartment', () => {
     renderAccessories(zone, { adjacentShelves: { above: null, below: { zoneId: 'b', mobile: false } } });
     expect(screen.queryByRole('button', { name: /étagère du dessus/ })).toBeNull();
