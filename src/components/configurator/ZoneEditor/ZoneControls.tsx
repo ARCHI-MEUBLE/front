@@ -27,6 +27,8 @@ export interface AdjacentShelf {
   zoneId: string;
   // Tablette mobile : ses plaques latérales sont percées de trous de perçage
   mobile: boolean;
+  // Pourquoi elle ne peut pas en devenir une (un compartiment de chaque côté doit être vide ou sans fond) ; absent : elle peut
+  blockedReason?: string;
 }
 
 interface ZoneControlsProps {
@@ -948,6 +950,7 @@ export default function ZoneControls({
                           label={`Tablette mobile · étagère ${text}`}
                           desc="Trous de perçage pour changer sa hauteur"
                           active={shelf.mobile}
+                          disabledReason={shelf.blockedReason}
                           onClick={() => onToggleMovableShelf(shelf.zoneId)}
                         />
                       )

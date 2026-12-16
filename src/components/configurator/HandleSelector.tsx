@@ -45,7 +45,7 @@ interface HandleSelectorProps {
   // Toujours par l'historique de la page (annuler / rétablir)
   onRootZoneChange: (root: Zone) => void;
   // Étape Poignées : type d'ouverture affiché au-dessus du reste du menu, qui n'ouvre son sous-menu (les modèles de
-  // l'admin, restreints par forme) que pour un type autre que « Système push lâche ». Absent : menu sans types.
+  // l'admin, restreints par forme) que pour un type autre que « Système push ». Absent : menu sans types.
   openingType?: HandleOpeningType | null;
   onOpeningTypeChange?: (type: HandleOpeningType) => void;
 }
@@ -57,7 +57,7 @@ type HandleField = 'model' | 'orientation';
 export type HandleOpeningType = 'none' | 'round' | 'vertical' | 'horizontal' | 'recessed_horizontal' | 'recessed_vertical';
 
 const OPENING_TYPE_OPTIONS: Array<{ id: HandleOpeningType; icon: typeof Ban; label: string }> = [
-  { id: 'none', icon: Ban, label: 'Système push lâche' },
+  { id: 'none', icon: Ban, label: 'Système push' },
   { id: 'round', icon: Circle, label: 'Poignée ronde' },
   { id: 'vertical', icon: RectangleVertical, label: 'Poignée verticale' },
   { id: 'horizontal', icon: RectangleHorizontal, label: 'Poignée horizontale' },
@@ -376,7 +376,7 @@ export default function HandleSelector({
   const autoScope: HandleScope = selectedKind !== null || customizedCount > 0 ? 'zone' : 'furniture';
   const scope = scopeChoice && scopeChoice.zoneId === selectedId ? scopeChoice.scope : autoScope;
 
-  // « Système push lâche » : refusé quand tout ce qu'il viserait est une porte coulissante, qui ne s'ouvre qu'avec sa
+  // « Système push » : refusé quand tout ce qu'il viserait est une porte coulissante, qui ne s'ouvre qu'avec sa
   // poignée encastrée. Les façades visées sont celles de la portée choisie (meuble, portes, tiroirs ou façade
   // sélectionnée) ; mêlées à d'autres façades, les portes coulissantes sont seulement laissées de côté.
   const scopeFacades =
@@ -421,7 +421,7 @@ export default function HandleSelector({
 
   // Étape Poignées : les tuiles de type restent visibles, mais leur sous-menu (le reste de ce composant,
   // restreint au catalogue de la forme choisie, voir effectiveModels) n'ouvre que pour un type choisi autre
-  // que « Système push lâche », qui lui ne montre jamais de poignée
+  // que « Système push », qui lui ne montre jamais de poignée
   const openingTypeSelector = showOpeningTypes && (
     <div className="space-y-3">
       <div>
@@ -445,7 +445,7 @@ export default function HandleSelector({
           );
         })}
       </div>
-      {pushLatchBlocked && openingType !== 'none' && <Note>Système push lâche impossible ici : {SLIDING_KEEPS_HANDLE}</Note>}
+      {pushLatchBlocked && openingType !== 'none' && <Note>Système push impossible ici : {SLIDING_KEEPS_HANDLE}</Note>}
     </div>
   );
 
@@ -662,7 +662,7 @@ export default function HandleSelector({
   );
 }
 
-// « Système push lâche », portée « Porte ou tiroir sélectionné » : retire (ou remet) la poignée d'une seule façade
+// « Système push », portée « Porte ou tiroir sélectionné » : retire (ou remet) la poignée d'une seule façade
 function ZoneHiddenPanel({
   rootZone,
   zone,
@@ -682,7 +682,7 @@ function ZoneHiddenPanel({
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-black">Poignée · {label}</p>
-          <p className="truncate text-xs text-black/65">{hidden ? 'Système push lâche (personnalisé)' : 'Comme le reste du meuble'}</p>
+          <p className="truncate text-xs text-black/65">{hidden ? 'Système push (personnalisé)' : 'Comme le reste du meuble'}</p>
         </div>
         {hidden && (
           <button
@@ -709,7 +709,7 @@ function ZoneHiddenPanel({
   );
 }
 
-// « Système push lâche », portée « Pour toutes les portes »/« Pour tous les tiroirs » : retire (ou remet) la
+// « Système push », portée « Pour toutes les portes »/« Pour tous les tiroirs » : retire (ou remet) la
 // poignée de chaque façade de ce type à la fois, un raccourci pour ne pas les retirer une par une. Les portes
 // coulissantes sont laissées de côté (voir setZoneHandle) ; s'il n'y a qu'elles, le bouton ne fait rien.
 function KindHiddenPanel({

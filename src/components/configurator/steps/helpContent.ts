@@ -128,13 +128,13 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
   [STEP.HANDLES]: {
     purpose: 'Choisissez comment s’ouvrent vos portes et vos tiroirs : le type de poignée, puis son modèle.',
     actions: [
-      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système push lâche » (sans poignée, la façade s’ouvre d’une pression).',
+      'Dans « Type d’ouverture », choisissez un système : poignée ronde, verticale, horizontale, encastrée, ou « Système push » (sans poignée, la façade s’ouvre d’une pression).',
       'Choisissez ensuite un modèle : il se pose sur toutes les portes et tous les tiroirs du meuble.',
       'Pour une poignée différente, cliquez sur une porte ou un tiroir du meuble et choisissez son modèle.',
     ],
     tips: [
       'Les portes et tiroirs « Push » s’ouvrent d’une pression : ils n’ont pas de poignée.',
-      'Les portes coulissantes ne prennent qu’une poignée encastrée : le « Système push lâche » leur est refusé, elles se tirent par leur poignée.',
+      'Les portes coulissantes ne prennent qu’une poignée encastrée : le « Système push » leur est refusé, elles se tirent par leur poignée.',
       'Sans porte ni tiroir, rien à choisir ici : passez à l’étape suivante.',
     ],
   },
@@ -147,7 +147,7 @@ const STEP_HELP_TEXT: Record<ConfigStep, StepHelpContent> = {
       'Tout est bon ? Demandez votre devis avec le bouton à côté du prix.',
     ],
     tips: [
-      'Une tablette mobile a de petits trous de perçage dans les plaques latérales, au-dessus et en dessous : on peut la monter ou la descendre. Le choix se fait étagère par étagère.',
+      'Une tablette mobile a de petits trous de perçage dans les plaques latérales, au-dessus et en dessous : on peut la monter ou la descendre. Le choix se fait étagère par étagère, et seulement entre deux compartiments vides (ou sans fond) : sans tiroir, porte, niche ni division.',
       '« Voir chez moi » montre le meuble dans votre pièce, à taille réelle, avec un téléphone ou une tablette.',
     ],
   },

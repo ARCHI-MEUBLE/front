@@ -70,7 +70,7 @@ export interface HandleDefaults {
   modelId: number | null;
   doorOrientation: HandleOrientation;
   drawerOrientation: HandleOrientation;
-  // « Système push lâche » (étape Poignées), portée « Pour tout le meuble » : enregistré avec la
+  // « Système push » (étape Poignées), portée « Pour tout le meuble » : enregistré avec la
   // configuration, comme le reste de ces choix. Absent ou faux : comme avant. Une façade garde sa poignée si
   // elle a son propre modèle ou sens de pose (voir resolveZoneHandle), ou son propre retrait (zone.handleHidden).
   // Une porte coulissante la garde toujours : ses vantaux se tirent par leur poignée encastrée.
@@ -92,7 +92,7 @@ export interface ResolvedHandle {
   orientation: HandleOrientation;
   // La porte ou le tiroir a son propre choix (sinon : celui du meuble)
   customized: boolean;
-  // « Système push lâche » choisi à l'étape Poignées : aucune poignée ne se dessine, même sans modèle ni
+  // « Système push » choisi à l'étape Poignées : aucune poignée ne se dessine, même sans modèle ni
   // ancien type (sinon la vue 3D retombe sur une barre par défaut, voir Handle dans StructuralElements.tsx)
   hidden?: boolean;
 }
@@ -132,7 +132,7 @@ export function hasSlidingDoor(zone: Zone): boolean {
   return isSlidingDoor(facadeOf(zone));
 }
 
-// « Système push lâche » (façade sans poignée, ouverte d'une pression) : refusé sur une porte coulissante, dont les
+// « Système push » (façade sans poignée, ouverte d'une pression) : refusé sur une porte coulissante, dont les
 // vantaux ne se tirent que par leur poignée encastrée
 export function canRemoveHandle(zone: Zone): boolean {
   return !hasSlidingDoor(zone);
@@ -199,7 +199,7 @@ export function resolveZoneHandle(
   const ownOrientation = isHandleOrientation(zone.handleOrientation) ? zone.handleOrientation : null;
   const customized = zone.handleModelId != null || ownOrientation !== null;
 
-  // « Système push lâche » posé sur cette seule façade (étape Poignées) : rien ne se dessine, avant même de
+  // « Système push » posé sur cette seule façade (étape Poignées) : rien ne se dessine, avant même de
   // regarder un éventuel modèle ou ancien type, qui ne comptent plus tant que ce choix tient. Jamais sur une porte
   // coulissante : un retrait resté dans une configuration enregistrée (la porte était autre avant) est ignoré.
   if (zone.handleHidden && canRemoveHandle(zone)) {
@@ -210,7 +210,7 @@ export function resolveZoneHandle(
   // sinon la ronde encastrée de base (voir firstFlushModel ; aucune encastrée : pas de poignée, plutôt qu'une barre
   // qui bloquerait le vantail)
   if (hasSlidingDoor(zone)) {
-    // Le « système push lâche » du meuble ne la concerne pas : elle garde sa poignée encastrée
+    // Le « système push » du meuble ne la concerne pas : elle garde sa poignée encastrée
     const furnitureModel = defaultHandleModel(models, defaults);
     const model = [ownModel, furnitureModel].find(isFlushHandle) ?? firstFlushModel(models);
     return {
@@ -231,7 +231,7 @@ export function resolveZoneHandle(
     };
   }
 
-  // « Système push lâche » pour tout le meuble (étape Poignées) : rien ne se dessine sur cette façade, sauf
+  // « Système push » pour tout le meuble (étape Poignées) : rien ne se dessine sur cette façade, sauf
   // si elle a son propre modèle ou sens de pose (ci-dessus, zone.handleHidden gagne toujours en premier)
   if (!customized && defaults.noHandles) {
     return { model: null, legacyType: null, orientation: furnitureOrientation, customized: false, hidden: true };
@@ -247,12 +247,12 @@ export function resolveZoneHandle(
 
 // Chiffre de poignée du texte de génération (« Pg1 », « T2 »…), lu par le générateur Python (qui ne dessine plus les
 // poignées) et par la relecture des anciens textes. Émis seulement quand la façade a son propre choix, comme avant.
-// 0 sans poignée (« Système push lâche » posé sur cette seule façade), 1 verticale, 2 horizontale, 3 bouton,
+// 0 sans poignée (« Système push » posé sur cette seule façade), 1 verticale, 2 horizontale, 3 bouton,
 // 4 encastrée (ancien type). Le générateur garde le chiffre sans s'en servir : 0 ne change rien au plan.
 export function handlePromptCode(zone: Zone, kind: HandleFacadeKind, models: HandleModel[], defaults: HandleDefaults): string {
   const resolved = resolveZoneHandle(zone, kind, models, defaults);
   if (!resolved.customized) return '';
-  // « Système push lâche » pour tout le meuble (config_data.handles) ne s'écrit pas : seule la façade qui l'a elle-même
+  // « Système push » pour tout le meuble (config_data.handles) ne s'écrit pas : seule la façade qui l'a elle-même
   if (resolved.hidden) return zone.handleHidden ? '0' : '';
   if (resolved.legacyType === 'knob' || resolved.model?.shape === 'knob') return '3';
   if (resolved.legacyType === 'recessed' || resolved.model?.shape === 'recessed') return '4';
@@ -323,7 +323,7 @@ export function clearZoneHandles(
   return visit(root);
 }
 
-// Pose (ou retire, avec null) le choix propre d'une porte ou d'un tiroir. hidden : « Système push lâche »
+// Pose (ou retire, avec null) le choix propre d'une porte ou d'un tiroir. hidden : « Système push »
 // posé sur cette seule façade, qui écrase le modèle et le sens de pose (ignorés quand il est présent). Refusé sur
 // une porte coulissante : la zone reste telle quelle.
 export function setZoneHandle(
@@ -392,7 +392,7 @@ export function summarizeHandles(root: Zone, models: HandleModel[], defaults: Ha
   for (const { zone, kind } of facades) {
     const resolved = resolveZoneHandle(zone, kind, models, defaults);
     const name = resolved.hidden
-      ? 'Système push lâche'
+      ? 'Système push'
       : resolved.model?.name ?? (resolved.legacyType ? LEGACY_HANDLE_LABELS[resolved.legacyType] : 'Poignée standard');
     const hasOrientation =
       !resolved.hidden &&

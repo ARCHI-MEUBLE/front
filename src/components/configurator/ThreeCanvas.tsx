@@ -398,7 +398,7 @@ export function Furniture({
         () => ({ modelId: furnitureHandleModelId, doorOrientation: doorHandleOrientation, drawerOrientation: drawerHandleOrientation, noHandles: furnitureNoHandles }),
         [furnitureHandleModelId, doorHandleOrientation, drawerHandleOrientation, furnitureNoHandles]
     );
-    // Poignée d'une porte ou d'un tiroir : « Système push lâche » (étape Poignées) et le retrait d'une seule
+    // Poignée d'une porte ou d'un tiroir : « Système push » (étape Poignées) et le retrait d'une seule
     // façade s'appliquent déjà dans resolveZoneHandle (defaults.noHandles / zone.handleHidden)
     const resolveHandle = useCallback(
         (zone: Zone, kind: 'door' | 'drawer'): ResolvedHandle => resolveZoneHandle(zone, kind, handleModels, furnitureHandles),

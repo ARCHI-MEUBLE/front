@@ -1,11 +1,15 @@
 import type { Zone } from '@/components/configurator/ZoneEditor/types';
-import { hasDividerBetween } from './zoneStats';
+import { hasDividerBetween, movableShelfBlocker, type ShelfNeighbourBlocker } from './zoneStats';
 
-export { countMovableShelves, isMovableDivider } from './zoneStats';
+export { countMovableShelves, isMovableDivider, movableShelfBlocker } from './zoneStats';
 
 // Tablette mobile : une étagère dont les plaques latérales sont percées de petits trous, au-dessus et en dessous,
 // pour la monter ou la descendre. Le choix se fait étagère par étagère (jamais pour tout le meuble). Les trous ne
 // sont qu'un repère dessiné dans la vue 3D : ni le prix ni le générateur ne les connaissent.
+//
+// Elle n'est possible qu'entre deux compartiments vides (ou sans fond) : ni tiroir, porte, niche, penderie, éclairage
+// ni division à l'intérieur de l'un ou de l'autre (movableShelfBlocker). Un choix resté sur une étagère devenue
+// impossible n'est plus compté ni dessiné (isMovableDivider), et revient si les compartiments se vident.
 //
 // Une étagère est la planche entre deux niveaux d'une division horizontale. Elle se repère par la zone qui la
 // surmonte (`movableShelfBelow` sur cette zone), pas par un numéro : ajouter ou retirer une section ne décale rien.
@@ -63,12 +67,53 @@ export function shelvesAround(root: Zone, zoneId: string): ShelvesAround {
   return { above: above ?? null, below: below ?? null };
 }
 
-// Pose ou retire la tablette mobile de l'étagère. Un choix retiré disparaît de la zone plutôt que de rester à faux.
+// Les deux zones que sépare l'étagère : celle qui la surmonte (`shelf.zoneId`) et celle juste en dessous
+function shelfNeighbours(root: Zone, shelf: ShelfRef): { above: Zone; below: Zone } | null {
+  const children = root.children ?? [];
+  if (root.type === 'horizontal') {
+    const index = children.findIndex((child) => child.id === shelf.zoneId);
+    if (index >= 0 && index < children.length - 1) return { above: children[index], below: children[index + 1] };
+  }
+  for (const child of children) {
+    const found = shelfNeighbours(child, shelf);
+    if (found) return found;
+  }
+  return null;
+}
+
+const blockerOfShelf = (root: Zone, shelf: ShelfRef): ShelfNeighbourBlocker | null => {
+  const around = shelfNeighbours(root, shelf);
+  return around ? movableShelfBlocker(around.above) ?? movableShelfBlocker(around.below) : 'divided';
+};
+
+// Pourquoi l'étagère `side` du compartiment sélectionné ne peut pas être une tablette mobile (undefined : elle peut).
+// `side` : 'above' pour l'étagère au-dessus du compartiment, 'below' pour celle en dessous. Le texte nomme le
+// compartiment fautif, en commençant par celui qu'on a sélectionné.
+export function movableShelfBlockReason(root: Zone, shelf: ShelfRef, selectedZoneId: string, side: 'above' | 'below'): string | undefined {
+  const around = shelfNeighbours(root, shelf);
+  if (!around) return undefined;
+  // La zone du côté du compartiment sélectionné (ou le niveau qui le contient) et celle de l'autre côté de l'étagère
+  const own = side === 'above' ? around.below : around.above;
+  const other = side === 'above' ? around.above : around.below;
+  const culprit = movableShelfBlocker(own) ? own : movableShelfBlocker(other) ? other : null;
+  if (!culprit) return undefined;
+  const subject =
+    culprit === other
+      ? `le compartiment ${side === 'above' ? 'du dessus' : 'du dessous'}`
+      : culprit.id === selectedZoneId
+        ? 'ce compartiment'
+        : 'le niveau de ce compartiment';
+  return `Pour une tablette mobile, ${subject} doit être vide ou sans fond (ni tiroir, porte, niche, penderie, éclairage ou autre compartiment dedans).`;
+}
+
+// Pose ou retire la tablette mobile de l'étagère. Un choix retiré disparaît de la zone plutôt que de rester à faux. On
+// n'en pose pas entre des compartiments qui ne sont pas libres (movableShelfBlocker) : l'arbre revient tel quel.
 export function toggleMovableShelf(root: Zone, shelf: ShelfRef): Zone {
   const visit = (zone: Zone): Zone => {
     if (zone.id === shelf.zoneId) {
       const { movableShelfBelow, ...rest } = zone;
-      return movableShelfBelow ? rest : { ...zone, movableShelfBelow: true };
+      if (movableShelfBelow) return rest;
+      return blockerOfShelf(root, shelf) ? zone : { ...zone, movableShelfBelow: true };
     }
     if (!zone.children) return zone;
     const children = zone.children.map(visit);

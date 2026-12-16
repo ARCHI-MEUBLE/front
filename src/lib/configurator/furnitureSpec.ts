@@ -314,7 +314,7 @@ function modelText(model: HandleModel): string {
 
 function resolvedHandleText(resolved: ResolvedHandle, zone: Zone): string {
   if (resolved.hidden) {
-    return "système push lâche (aucune poignée, la façade s'ouvre d'une pression)";
+    return "système push (aucune poignée, la façade s'ouvre d'une pression)";
   }
   if (resolved.legacyType) {
     return `${LEGACY_HANDLE_LABELS[resolved.legacyType]} (ancien type de poignée, sans modèle)`;
@@ -585,7 +585,7 @@ export function buildFurnitureSpec(input: FurnitureSpecInput): string {
     } else {
       const furnitureModel = defaultHandleModel(models, defaults);
       if (defaults.noHandles) {
-        lines.push('- Modèle pour tout le meuble : système push lâche (aucune poignée, sauf façade avec son propre choix et porte coulissante, qui garde sa poignée encastrée)');
+        lines.push('- Modèle pour tout le meuble : système push (aucune poignée, sauf façade avec son propre choix et porte coulissante, qui garde sa poignée encastrée)');
       } else {
         lines.push(`- Modèle pour tout le meuble : ${furnitureModel ? modelText(furnitureModel) : 'poignée standard (aucun modèle enregistré)'}`);
         if (!furnitureModel || shapeHasOrientation(furnitureModel.shape)) {

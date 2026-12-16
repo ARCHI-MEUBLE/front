@@ -1,11 +1,12 @@
 import { useState, useRef, useCallback, useEffect, SyntheticEvent, KeyboardEvent } from 'react';
-import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Layers, Pencil, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowLeftRight, BoxSelect, DoorClosed, Frame, Hand, Layers, Shirt, Sparkles, SquareDashed, type LucideIcon } from 'lucide-react';
 import { Zone, ZoneContent, ZONE_CONTENT_META } from './types';
 import { DoubleDoorIcon } from './DoubleDoorIcon';
 import { moveDivider } from '@/lib/configurator/zoneResize';
 import { getCarcassHeightMm, getZoneInteriorSizeMm, PLINTH_HEIGHT_M, WORKTOP_THICKNESS_M } from '@/lib/configurator/zoneBounds';
 import { planChain, type ChainSegment, type PlanFrame } from '@/lib/configurator/planDimensions';
 import type { DimensionKey } from '@/lib/configurator/constraints';
+import { furnitureUsableDepthMm } from '@/lib/configurator/drawerFacade';
 import { layoutLeafText } from './leafLayout';
 import { CHAIN_GUTTER_PX, DIMENSION_GUTTER_PX, DimensionChain, DimensionLine, PlanValue, type ChainItem } from './PlanDimensions';
 import { PerimeterPlanks, PlankMark } from './PlankMarks';
@@ -588,6 +589,11 @@ export default function ZoneCanvas({
                                    }: ZoneCanvasProps) {
                                        const canvasContainerRef = useRef<HTMLDivElement>(null);
                                        const [availableWidth, setAvailableWidth] = useState<number | null>(null);
+    // En-tête (titre, Épaisseurs, profondeurs) : sur un plan étroit il passe sur plusieurs lignes. Chaque ligne en plus est
+    // de la hauteur que `maxCanvasHeight` ne prévoyait pas : on la retire du dessin pour que le plan ne déborde pas.
+    const headerRef = useRef<HTMLDivElement>(null);
+    const titleRowRef = useRef<HTMLDivElement>(null);
+    const [headerExtraPx, setHeaderExtraPx] = useState(0);
     // Épaisseur des planches (côtés, dessus, dessous, cloisons, étagères) : visible par défaut, masquable
     const [showThickness, setShowThickness] = useState(true);
     // Largeur ou hauteur du meuble en cours de réglage (étape Dimensions) : sa ligne de cote s'éclaire
@@ -614,7 +620,7 @@ export default function ZoneCanvas({
     // réserve en plus la place des lignes de cote (gutter) pour que l'ensemble tienne dans l'espace alloué.
     const aspectRatio = declaredWidthMm / height;
     const boxWidth = availableWidth === null ? 500 : Math.max(1, Math.min(availableWidth - 32, MAX_CANVAS_WIDTH));
-    const boxHeight = Math.max(1, maxCanvasHeight);
+    const boxHeight = Math.max(1, maxCanvasHeight - headerExtraPx);
     const drawableWidth = Math.max(1, boxWidth - sideGutter);
     const drawableHeight = Math.max(1, boxHeight - topGutter);
 
@@ -656,6 +662,19 @@ export default function ZoneCanvas({
         updateWidth();
         const observer = new ResizeObserver(updateWidth);
         observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+
+    useEffect(() => {
+        const header = headerRef.current;
+        const titleRow = titleRowRef.current;
+        if (!header || !titleRow) return;
+
+        // Sur une seule ligne, l'en-tête a la hauteur de son titre : tout ce qui dépasse sont des lignes en plus
+        const updateExtra = () => setHeaderExtraPx(Math.max(0, header.offsetHeight - titleRow.offsetHeight));
+        updateExtra();
+        const observer = new ResizeObserver(updateExtra);
+        observer.observe(header);
         return () => observer.disconnect();
     }, []);
 
@@ -732,8 +751,8 @@ export default function ZoneCanvas({
     return (
         <div className="border border-black/10 bg-white p-5" style={{ borderRadius: '4px' }}>
             {/* En-tête : la profondeur, seule mesure que le plan vu de face ne peut pas coter */}
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+            <div ref={headerRef} className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div ref={titleRowRef} className="flex items-center gap-2">
                     <h3 className="text-lg font-semibold text-black">Plan du meuble</h3>
                     <PlanHelp editable={!!editing} />
                 </div>
@@ -763,6 +782,16 @@ export default function ZoneCanvas({
                             >
                                 {Math.round(depth)} mm
                             </PlanValue>
+                        </span>
+                    )}
+                    {depth !== undefined && (
+                        // Se déduit de la profondeur : à lire seulement. Le fond glisse dans une rainure, en retrait de l'arrière
+                        <span
+                            className="flex items-center gap-1 text-xs text-black/65"
+                            title={`De l'avant du meuble au début de la plaque du fond : ${Math.round(depth) - furnitureUsableDepthMm(depth)} mm de moins que la profondeur (rainure et épaisseur du fond)`}
+                        >
+                            Profondeur utile
+                            <span className="px-1 py-px font-mono font-semibold text-black">{furnitureUsableDepthMm(depth)} mm</span>
                         </span>
                     )}
                 </div>
@@ -879,22 +908,9 @@ export default function ZoneCanvas({
                 </div>
             </div>
 
-            {/* Instruction claire */}
-            <p className="mt-4 text-center text-base text-black/65">
-                {showNumbers ? "Les numéros correspondent à l'inventaire détaillé" : "Cliquez sur une zone pour la modifier"}
-            </p>
-            {showThickness && (
-                <p className="mt-1 text-center text-sm text-black/65">
-                    {`Les bandes hachurées sont les planches : ${PLANK_THICKNESS_MM} mm d'épaisseur.`}
-                </p>
-            )}
-            {editing && !showNumbers && (
-                <p className="mt-1 flex items-center justify-center gap-1.5 text-center text-sm text-black/65">
-                    <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="pointer-coarse:hidden">Double-cliquez sur une mesure pour la changer</span>
-                    <span className="hidden pointer-coarse:inline">Touchez deux fois une mesure pour la changer</span>
-                </p>
-            )}
+            {/* Seul le récapitulatif (plan numéroté) garde sa ligne : sans elle, les numéros ne s'expliquent pas. Le reste
+                (planches hachurées, double-clic sur une mesure) est dans la bulle d'aide à côté du titre. */}
+            {showNumbers && <p className="mt-4 text-center text-base text-black/65">{"Les numéros correspondent à l'inventaire détaillé"}</p>}
         </div>
     );
 }

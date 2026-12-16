@@ -2,6 +2,7 @@ import { useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Lightbulb, X } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { BACK_PANEL_GROOVE_M, BACK_PANEL_RENDER_THICKNESS_M } from '@/lib/configurator/drawerFacade';
 import { PLANK_THICKNESS_MM } from '@/lib/configurator/planPlanks';
 import { typeset } from '../steps/helpContent';
 import { usePhone } from '../steps/StepHelp';
@@ -11,7 +12,9 @@ import { usePhone } from '../steps/StepHelp';
 
 // Le fond du meuble glisse dans une rainure, en retrait de cette distance (mm) de l'arrière réel (RAINURE_FOND_MM dans
 // procedure_real.py du back, backPanelGroove dans ThreeCanvas) : la profondeur utile d'un tiroir s'en déduit
-const BACK_PANEL_SETBACK_MM = 20;
+const BACK_PANEL_SETBACK_MM = Math.round(BACK_PANEL_GROOVE_M * 1000);
+// Épaisseur du fond tel que le dessine la scène 3D
+const BACK_PANEL_BOARD_MM = Math.round(BACK_PANEL_RENDER_THICKNESS_M * 1000);
 
 // Exemple chiffré : une case de 529 mm de large à l'intérieur, entourée de deux planches
 const EXAMPLE_INSIDE_MM = 529;
@@ -49,10 +52,10 @@ const sections = (editable: boolean): HelpSection[] => [
   {
     title: 'La profondeur',
     entries: [
-      ['Où la lire', "vu de face, le plan ne peut pas la dessiner : elle est écrite en haut à droite du plan. C'est la mesure totale du meuble, de l'avant à l'arrière."],
+      ['Où la lire', "vu de face, le plan ne peut pas la dessiner : elle est écrite en haut à droite du plan, suivie de la profondeur utile. La première est la mesure totale du meuble, de l'avant à l'arrière."],
       [
         'Le fond',
-        `il n'est pas collé à l'arrière : il glisse dans une rainure, en retrait de ${BACK_PANEL_SETBACK_MM} mm. La profondeur utile à l'intérieur est donc plus courte que la profondeur du meuble : ${BACK_PANEL_SETBACK_MM} mm en moins, et l'épaisseur du fond. C'est elle qui limite la longueur d'un tiroir.`,
+        `il n'est pas collé à l'arrière : il glisse dans une rainure, en retrait de ${BACK_PANEL_SETBACK_MM} mm. La profondeur utile à l'intérieur est donc plus courte que la profondeur du meuble : elle va de l'avant du meuble au début de la plaque du fond, soit ${BACK_PANEL_SETBACK_MM} mm de rainure et ${BACK_PANEL_BOARD_MM} mm de fond en moins. C'est elle qui limite la longueur d'un tiroir.`,
       ],
       ...(editable
         ? ([['Changer une mesure', "double-cliquez (ou touchez deux fois) un nombre. Dans une case, tapez la taille intérieure ; sur une mesure extérieure, la taille extérieure : le plan retire les planches pour vous."]] as Entry[])

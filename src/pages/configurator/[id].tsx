@@ -134,7 +134,9 @@ import { applySplitRatios } from '@/lib/configurator/zoneResize';
 const ROOM_SCENE_KEY = 'archimeuble:room-scene';
 
 // Au-delà de cette largeur (mm), un meuble vierge est automatiquement scindé en 2 caissons
-// côte à côte — même règle et même seuil que CAISSON_LARGEUR_MAX_MM dans procedure_real.py.
+// côte à côte — même seuil que CAISSON_LARGEUR_MAX_MM dans procedure_real.py. La largeur jugée est
+// celle du caisson seul, donc sans les bords arrondis (usableWidthMm) : chaque bord arrondi est un
+// bloc à part, qui ne compte pas dans la portée d'un caisson.
 const CAISSON_WIDTH_THRESHOLD_MM = 1000;
 
 // Si l'utilisateur repasse sous le seuil dans ce délai (ms) sans avoir touché au caisson
@@ -466,7 +468,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   const [handleModelsLoading, setHandleModelsLoading] = useState(true);
   const [handleDefaults, setHandleDefaults] = useState<HandleDefaults>(DEFAULT_HANDLE_DEFAULTS);
   // Étape Poignées : type d'ouverture choisi, propre à cette étape et non enregistré ; les tuiles ouvrent le menu
-  // des poignées, restreint par forme. « Système push lâche » écrit directement dans handleDefaults
+  // des poignées, restreint par forme. « Système push » écrit directement dans handleDefaults
   // (noHandles) ou dans la zone sélectionnée (handleHidden, voir handles.ts) : un vrai retrait, enregistré comme le reste.
   const [openingType, setOpeningType] = useState<HandleOpeningType | null>(null);
 
@@ -528,6 +530,8 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
   // CAISSON_WIDTH_THRESHOLD_MM × N (même seuil que CAISSON_LARGEUR_MAX_MM dans
   // procedure_real.py) — un cran à la fois, via ajouterCaisson/enleverCaisson, en boucle pour
   // couvrir aussi bien un petit glissement de curseur qu'un grand saut de largeur d'un coup.
+  // La largeur comparée au seuil est `usableWidthMm` : la largeur déclarée moins celle des bords
+  // arrondis actifs, qui sont chacun un bloc en plus du caisson et ne comptent donc pas dedans.
   //
   // AJOUT et RETRAIT n'ont pas la même règle : tant que la structure ne contient toujours que
   // des colonnes vides (isUntouchedCaissonTree — qu'elle ait été posée par l'automatique ou à la
@@ -569,13 +573,13 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
     let count = caissonCount(zone);
     let changed = false;
 
-    while (width > CAISSON_WIDTH_THRESHOLD_MM * count) {
+    while (usableWidthMm > CAISSON_WIDTH_THRESHOLD_MM * count) {
       zone = ajouterCaisson(zone);
       count = caissonCount(zone);
       changed = true;
     }
     if (autoCaissonPendingRef.current) {
-      while (count > 1 && width <= CAISSON_WIDTH_THRESHOLD_MM * (count - 1)) {
+      while (count > 1 && usableWidthMm <= CAISSON_WIDTH_THRESHOLD_MM * (count - 1)) {
         zone = enleverCaisson(zone);
         count = caissonCount(zone);
         changed = true;
@@ -593,7 +597,7 @@ function ConfiguratorPage({ serverSeo }: { serverSeo: boolean }) {
       autoCaissonPendingRef.current = false;
       caissonTimerRef.current = null;
     }, CAISSON_AUTO_REMOVE_GRACE_MS);
-  }, [width, rootZone, setRootZone]);
+  }, [usableWidthMm, rootZone, setRootZone]);
 
   useEffect(() => () => {
     if (caissonTimerRef.current) clearTimeout(caissonTimerRef.current);

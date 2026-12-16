@@ -81,9 +81,22 @@ describe('computeZoneStats', () => {
       type: 'horizontal',
       children: [leaf('d1', { content: 'drawer', movableShelfBelow: true }), leaf('d2', { content: 'drawer' })],
     };
-    // Deux tiroirs empilés n'ont pas de planche entre eux, sauf si le client la garde
+    // Deux tiroirs empilés n'ont pas de planche entre eux ; gardée, elle ne peut pas devenir une tablette mobile : un
+    // tiroir de chaque côté
     expect(computeZoneStats(drawers).movableShelves).toBe(0);
-    expect(computeZoneStats({ ...drawers, keepDividers: true }).movableShelves).toBe(1);
+    expect(computeZoneStats({ ...drawers, keepDividers: true }).movableShelves).toBe(0);
+  });
+
+  it('counts a mobile shelf only between compartments that are empty or without back', () => {
+    const shelf = (below: Zone): Zone => ({
+      id: 'root',
+      type: 'horizontal',
+      children: [leaf('a', { movableShelfBelow: true }), below],
+    });
+    expect(computeZoneStats(shelf(leaf('b'))).movableShelves).toBe(1);
+    expect(computeZoneStats(shelf(leaf('b', { noBack: true }))).movableShelves).toBe(1);
+    expect(computeZoneStats(shelf(leaf('b', { content: 'drawer' }))).movableShelves).toBe(0);
+    expect(computeZoneStats(shelf(leaf('b', { content: 'niche' }))).movableShelves).toBe(0);
   });
 
   it('counts a door laid over a group through doorContent', () => {
